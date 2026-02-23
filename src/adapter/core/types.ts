@@ -1,0 +1,321 @@
+import type { Atom } from 'jotai/vanilla';
+import type {
+  AdapterOptions,
+  AdapterStore,
+  BucketKey,
+  DeleteEntityPatch,
+  EntityBucketMap,
+  EntityMergePatch,
+  NormalizedPayload,
+  RelationPath
+} from '../common/types';
+import type { EntityCrudUtils } from '../common/crud-utils';
+
+export type GraphBucketMap = EntityBucketMap;
+
+export type GraphBucketKey<TBuckets extends GraphBucketMap> =
+  BucketKey<TBuckets>;
+
+export type GraphAtomSelectors<
+  TBuckets extends GraphBucketMap = GraphBucketMap
+> = {
+  /**
+   * Atom of stable entity-id order for one bucket.
+   * Example: `bucketOrderAtom('posts')` => Atom<['p1', 'p2']>.
+   */
+  bucketOrderAtom: <K extends GraphBucketKey<TBuckets>>(
+    bucketKey: K
+  ) => Atom<string[]>;
+
+  /**
+   * Atom of entity count for one bucket.
+   * Example: `bucketSizeAtom('posts')` => Atom<2>.
+   */
+  bucketSizeAtom: <K extends GraphBucketKey<TBuckets>>(
+    bucketKey: K
+  ) => Atom<number>;
+
+  /**
+   * Atom of one entity record by bucket + id.
+   * Example: `entityAtom('posts', 'p1')` => Atom<{ id: 'p1', ... } | undefined>.
+   */
+  entityAtom: <K extends GraphBucketKey<TBuckets>>(
+    bucketKey: K,
+    id: string
+  ) => Atom<TBuckets[K] | undefined>;
+
+  /**
+   * Atom of relation-path names currently tracked for one entity.
+   * Example: `relationPathListAtom('posts', 'p1')` => Atom<['comments', 'votes']>.
+   */
+  relationPathListAtom: <K extends GraphBucketKey<TBuckets>>(
+    bucketKey: K,
+    id: string
+  ) => Atom<Array<RelationPath<TBuckets[K]>>>;
+
+  /**
+   * Atom of relation ids for one relation path on one entity.
+   * Example: `relationIdListAtom('posts', 'p1', 'comments')` => Atom<['c1', 'c2'] | undefined>.
+   */
+  relationIdListAtom: <K extends GraphBucketKey<TBuckets>>(
+    bucketKey: K,
+    id: string,
+    relationPath: RelationPath<TBuckets[K]>
+  ) => Atom<string[] | undefined>;
+};
+
+export type GraphEntityAtomDebugEntry<
+  TBuckets extends GraphBucketMap = GraphBucketMap
+> = {
+  bucketKey: GraphBucketKey<TBuckets>;
+  id: string;
+  selectorAtomId: number;
+  recordAtomId?: number;
+  relationPaths: string[];
+  value: TBuckets[GraphBucketKey<TBuckets>] | undefined;
+};
+
+export type GraphEntityAtomReuse = {
+  recordAtomId: number;
+  entityKeys: string[];
+};
+
+export type GraphEntityAtomSummary = {
+  bucketKey: string;
+  entityCount: number;
+  uniqueEntityKeyCount: number;
+  uniqueSelectorAtomCount: number;
+  uniqueRecordAtomCount: number;
+  oneSelectorAtomPerEntity: boolean;
+  oneRecordAtomPerEntity: boolean;
+  reusedRecordAtoms: GraphEntityAtomReuse[];
+};
+
+export type GraphEntityAtomVerification = {
+  ok: boolean;
+  violations: string[];
+  summary: GraphEntityAtomSummary;
+};
+
+export type GraphAdapterDebug<
+  TBuckets extends GraphBucketMap = GraphBucketMap
+> = {
+  listEntityAtoms: (
+    bucketKey?: GraphBucketKey<TBuckets>
+  ) => GraphEntityAtomDebugEntry<TBuckets>[];
+  summarizeEntityAtoms: (
+    bucketKey?: GraphBucketKey<TBuckets>
+  ) => GraphEntityAtomSummary;
+  verifyEntityAtoms: (
+    bucketKey?: GraphBucketKey<TBuckets>
+  ) => GraphEntityAtomVerification;
+  logEntityAtoms: (bucketKey?: GraphBucketKey<TBuckets>) => void;
+  logEntityAtomSummary: (bucketKey?: GraphBucketKey<TBuckets>) => void;
+  subscribeEntity: <K extends GraphBucketKey<TBuckets>>(
+    bucketKey: K,
+    id: string,
+    listener: (value: TBuckets[K] | undefined) => void
+  ) => (() => void) | undefined;
+};
+
+export type GraphRelationIdsInput<
+  TBuckets extends GraphBucketMap = GraphBucketMap,
+  K extends GraphBucketKey<TBuckets> = GraphBucketKey<TBuckets>
+> = {
+  bucketKey: K;
+  id: string;
+  relationPath: RelationPath<TBuckets[K]>;
+};
+
+export type GraphRelationIdsWriteInput<
+  TBuckets extends GraphBucketMap = GraphBucketMap,
+  K extends GraphBucketKey<TBuckets> = GraphBucketKey<TBuckets>
+> = GraphRelationIdsInput<TBuckets, K> & {
+  ids: readonly string[];
+};
+
+export type GraphRelationOpsApi<
+  TBuckets extends GraphBucketMap = GraphBucketMap
+> = {
+  /**
+   * Append new unique ids to a relation id list.
+   * Returns `true` only when operation was executed against an existing target entity.
+   * Returns `false` for missing target entity or empty `ids`.
+   */
+  appendIds: <K extends GraphBucketKey<TBuckets>>(
+    input: GraphRelationIdsWriteInput<TBuckets, K>
+  ) => boolean;
+  /**
+   * Prepend unique ids while preserving deterministic order.
+   * Returns `true` only when operation was executed against an existing target entity.
+   * Returns `false` for missing target entity or empty `ids`.
+   */
+  prependIds: <K extends GraphBucketKey<TBuckets>>(
+    input: GraphRelationIdsWriteInput<TBuckets, K>
+  ) => boolean;
+  /**
+   * Remove ids from a relation id list.
+   * Returns `true` only when operation was executed against an existing target entity.
+   * Returns `false` for missing target entity or empty `ids`.
+   */
+  removeIds: <K extends GraphBucketKey<TBuckets>>(
+    input: GraphRelationIdsWriteInput<TBuckets, K>
+  ) => boolean;
+  /**
+   * Replace full relation id list.
+   * Returns `true` only when operation was executed against an existing target entity.
+   * Returns `false` for missing target entity.
+   */
+  replaceIds: <K extends GraphBucketKey<TBuckets>>(
+    input: GraphRelationIdsWriteInput<TBuckets, K>
+  ) => boolean;
+};
+
+export type GraphAdapterRuntime<
+  TBuckets extends GraphBucketMap = GraphBucketMap
+> = {
+  store: AdapterStore;
+  bucketKeysAtom: Atom<string[]>;
+  resultAtom: Atom<unknown>;
+  ingestNormalizedPayload: (payload: NormalizedPayload<TBuckets>) => void;
+  selectors: GraphAtomSelectors<TBuckets>;
+};
+
+export type GraphAdapterIngestApi<
+  TBuckets extends GraphBucketMap = GraphBucketMap
+> = {
+  normalized: (payload: NormalizedPayload<TBuckets>) => void;
+};
+
+export type GraphAdapterQueryApi<
+  TBuckets extends GraphBucketMap = GraphBucketMap
+> = {
+  bucket: <K extends GraphBucketKey<TBuckets>>(
+    bucketKey: K
+  ) => {
+    entityRecord: (id: string) => TBuckets[K] | undefined;
+    relationIdList: (
+      id: string,
+      relationPath: RelationPath<TBuckets[K]>
+    ) => string[];
+    idList: () => string[];
+  };
+  result: () => unknown;
+};
+
+export type GraphAdapterHandle<
+  TBuckets extends GraphBucketMap = GraphBucketMap
+> = {
+  store: AdapterStore;
+  ingest: GraphAdapterIngestApi<TBuckets>;
+
+  /**
+   * Snapshot read API (imperative mode).
+   *
+   * - Reads plain values from current store state.
+   * - Does not create Jotai dependency tracking by itself.
+   * - Use in orchestrators/services/mutation helpers.
+   *
+   * Example (imperative):
+   * ```ts
+   * const post = adapter.query.bucket('posts').entityRecord(postId);
+   * ```
+   */
+  query: GraphAdapterQueryApi<TBuckets>;
+
+  /**
+   * Reactive read API (tracked mode).
+   *
+   * - Returns atoms for entity/relation/bucket reads.
+   * - Read via Jotai `get(...)` / `useAtomValue(...)` to register dependencies.
+   * - Use inside derived atoms / UI subscription paths.
+   *
+   * Example (reactive):
+   * ```ts
+   * const postTitleAtom = atom(get => {
+   *   const post = get(adapter.selectors.entityAtom('posts', postId));
+   *   return post?.title ?? '';
+   * });
+   * ```
+   */
+  selectors: GraphAtomSelectors<TBuckets>;
+
+  /**
+   * Entity lifecycle API (imperative mode).
+   *
+   * - Provides `create/read/update/upsert/remove` for entity records.
+   * - `crud.read(...)` is a snapshot read in the same imperative mode as
+   *   `query` (not a reactive subscription read).
+   * - Use for command-style entity mutations and entity-level existence checks.
+   *
+   * Example:
+   * ```ts
+   * const post = adapter.crud.read({ bucketKey: 'posts', id: postId });
+   * adapter.crud.upsert({
+   *   bucketKey: 'posts',
+   *   id: postId,
+   *   partial: { title: 'Updated' }
+   * });
+   * ```
+   */
+  crud: EntityCrudUtils<TBuckets>;
+
+  /**
+   * Relation-id list mutation API (imperative mode).
+   *
+   * - Mutates relation membership/order with deterministic semantics:
+   *   `appendIds`, `prependIds`, `removeIds`, `replaceIds`.
+   * - Focused on relation array operations (dedupe/order behavior),
+   *   while `crud` focuses on entity record lifecycle.
+   *
+   * Example:
+   * ```ts
+   * adapter.relationOps.appendIds({
+   *   bucketKey: 'posts',
+   *   id: postId,
+   *   relationPath: 'comments',
+   *   ids: [commentId]
+   * });
+   * ```
+   */
+  relationOps: GraphRelationOpsApi<TBuckets>;
+  debug: GraphAdapterDebug<TBuckets>;
+};
+
+export type GraphAdapterOptions = AdapterOptions;
+
+export type GraphAdapterStore = AdapterStore;
+export type GraphNormalizedPayload<
+  TBuckets extends GraphBucketMap = GraphBucketMap
+> = NormalizedPayload<TBuckets>;
+export type GraphRelationOpsPatch<
+  TBuckets extends GraphBucketMap = GraphBucketMap,
+  K extends GraphBucketKey<TBuckets> = GraphBucketKey<TBuckets>
+> = GraphRelationIdsInput<TBuckets, K> &
+  (
+    | {
+        kind?: 'patch';
+        add?: readonly string[];
+        remove?: readonly string[];
+      }
+    | {
+        kind: 'append' | 'prepend' | 'remove' | 'replace';
+        ids: readonly string[];
+      }
+  );
+
+export type GraphRelationOpsPatchByDiff<
+  TBuckets extends GraphBucketMap = GraphBucketMap,
+  K extends GraphBucketKey<TBuckets> = GraphBucketKey<TBuckets>
+> = GraphRelationIdsInput<TBuckets, K> & {
+  add?: readonly string[];
+  remove?: readonly string[];
+};
+export type GraphDeleteEntityPatch<
+  TBuckets extends GraphBucketMap = GraphBucketMap,
+  K extends GraphBucketKey<TBuckets> = GraphBucketKey<TBuckets>
+> = DeleteEntityPatch<TBuckets, K>;
+export type GraphEntityMergePatch<
+  TBuckets extends GraphBucketMap = GraphBucketMap,
+  K extends GraphBucketKey<TBuckets> = GraphBucketKey<TBuckets>
+> = EntityMergePatch<TBuckets, K>;

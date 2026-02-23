@@ -1,0 +1,132 @@
+import { describe, expect, test, vi } from 'vitest';
+import { createStore } from 'jotai/vanilla';
+import {
+  createGraphAdapter,
+  type EntityCrudUtils,
+  type GraphAdapterDebug,
+  type GraphAdapterHandle
+} from '../../../adapter';
+import type { TestScenario } from '../types';
+
+type JotaiSubScenarioInput = {
+  build: () => {
+    adapter: GraphAdapterHandle;
+    crud: EntityCrudUtils;
+    debug: GraphAdapterDebug;
+  };
+  beforeMutation?: (input: {
+    unsubscribe: () => void;
+  }) => void;
+  runMutation: (input: {
+    crud: EntityCrudUtils;
+  }) => void;
+};
+
+type JotaiSubScenarioExpected = {
+  unsubscribeType: 'function';
+  listenerCallCount: number;
+  listenerLastTitle: string;
+  warningCallCount: number;
+};
+
+const createSinglePostPayload = () => {
+  return {
+    entities: {
+      posts: {
+        p1: { id: 'p1', title: 'Post 1' }
+      }
+    },
+    result: 'p1'
+  };
+};
+
+describe('Jotai sub subscription contract', () => {
+  const scenarios: TestScenario<JotaiSubScenarioInput, JotaiSubScenarioExpected>[] =
+    [
+      {
+        id: 'with-store-sub',
+        description:
+          'subscribeEntity uses Jotai store.sub and emits on a subsequent single update',
+        input: {
+          build: () => {
+            const adapter = createGraphAdapter(createStore());
+            const crud = adapter.crud;
+            const debug = adapter.debug;
+            adapter.ingest.normalized(createSinglePostPayload());
+            return { adapter, crud, debug };
+          },
+          runMutation: ({ crud }) => {
+            crud.update({
+              bucketKey: 'posts',
+              id: 'p1',
+              partial: {
+                title: 'Post 1 updated'
+              }
+            });
+          }
+        },
+        expected: {
+          unsubscribeType: 'function',
+          listenerCallCount: 2,
+          listenerLastTitle: 'Post 1 updated',
+          warningCallCount: 0
+        }
+      },
+      {
+        id: 'with-store-sub-unsubscribe',
+        description:
+          'unsubscribe stops subsequent update notifications when Jotai store.sub is available',
+        input: {
+          build: () => {
+            const adapter = createGraphAdapter(createStore());
+            const crud = adapter.crud;
+            const debug = adapter.debug;
+            adapter.ingest.normalized(createSinglePostPayload());
+            return { adapter, crud, debug };
+          },
+          beforeMutation: ({ unsubscribe }) => {
+            unsubscribe();
+          },
+          runMutation: ({ crud }) => {
+            crud.update({
+              bucketKey: 'posts',
+              id: 'p1',
+              partial: {
+                title: 'Post 1 updated'
+              }
+            });
+          }
+        },
+        expected: {
+          unsubscribeType: 'function',
+          listenerCallCount: 1,
+          listenerLastTitle: 'Post 1',
+          warningCallCount: 0
+        }
+      }
+    ];
+
+  test.for(scenarios)('[$id] $description', ({ input, expected }) => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const listener = vi.fn();
+
+    const { crud, debug } = input.build();
+    const unsubscribe = debug.subscribeEntity('posts', 'p1', listener);
+
+    if (!unsubscribe) {
+      throw new Error('Expected unsubscribe function when using Jotai store.sub');
+    }
+
+    input.beforeMutation?.({ unsubscribe });
+    input.runMutation({ crud });
+
+    expect(typeof unsubscribe).toBe(expected.unsubscribeType);
+    expect(listener).toHaveBeenCalledTimes(expected.listenerCallCount);
+    expect(listener).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: 'p1', title: expected.listenerLastTitle })
+    );
+    expect(warnSpy).toHaveBeenCalledTimes(expected.warningCallCount);
+
+    warnSpy.mockRestore();
+  });
+});
