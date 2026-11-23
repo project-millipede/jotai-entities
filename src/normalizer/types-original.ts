@@ -246,7 +246,7 @@ export type EntityIdType<E extends AnyEntitySchema> =
  * definition. The normalized entity includes all processed fields plus an "id"
  * property.
  */
-type NormalizedEntity<
+export type NormalizedEntity<
   Input extends object,
   Definition extends EntitySchemaDefinition<Input>
 > = NormalizedResult<Input, Definition> & { id: EntityId };

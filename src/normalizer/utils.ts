@@ -1,5 +1,6 @@
 import { EntitySchema } from './entity-v2';
-import { AnyEntitySchema, EntityId } from './types';
+// import { AnyEntitySchema, EntityId } from './types';
+import { EntityId } from './types';
 
 /**
  * Determines whether a given value qualifies as an EntityId.
@@ -39,7 +40,23 @@ export const isObject = (v: unknown): v is object => {
  * @param v - The value to test.
  * @returns `true` if the value is an instance of EntitySchema, otherwise `false`.
  */
-export const isEntitySchema = (v: unknown): v is AnyEntitySchema => {
+// export const isEntitySchema = (v: unknown): v is AnyEntitySchema => {
+//   return v instanceof EntitySchema;
+// };
+
+/**
+ * Determines whether a given value is an instance of EntitySchema.
+ *
+ * This function uses the `instanceof` operator to verify that the value is constructed from
+ * the EntitySchema class. As a type guard, it safely narrows the type to an EntitySchema
+ * of generic objects and string keys, completely avoiding `any`.
+ *
+ * @param v - The value to test.
+ * @returns `true` if the value is an instance of EntitySchema, otherwise `false`.
+ */
+export const isEntitySchema = (
+  v: unknown
+): v is EntitySchema<object, string> => {
   return v instanceof EntitySchema;
 };
 

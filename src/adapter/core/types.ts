@@ -20,27 +20,27 @@ export type GraphAtomSelectors<
   TBuckets extends GraphBucketMap = GraphBucketMap
 > = {
   /**
-   * Atom of stable entity-id order for one bucket.
-   * Example: `bucketOrderAtom('posts')` => Atom<['p1', 'p2']>.
+   * Atom of stable entity-id order for one entity type.
+   * Example: `orderAtom('posts')` => Atom<['p1', 'p2']>.
    */
-  bucketOrderAtom: <K extends GraphBucketKey<TBuckets>>(
-    bucketKey: K
+  orderAtom: <K extends GraphBucketKey<TBuckets>>(
+    entityType: K
   ) => Atom<string[]>;
 
   /**
-   * Atom of entity count for one bucket.
-   * Example: `bucketSizeAtom('posts')` => Atom<2>.
+   * Atom of entity count for one entity type.
+   * Example: `sizeAtom('posts')` => Atom<2>.
    */
-  bucketSizeAtom: <K extends GraphBucketKey<TBuckets>>(
-    bucketKey: K
+  sizeAtom: <K extends GraphBucketKey<TBuckets>>(
+    entityType: K
   ) => Atom<number>;
 
   /**
-   * Atom of one entity record by bucket + id.
+   * Atom of one entity record by entity type + id.
    * Example: `entityAtom('posts', 'p1')` => Atom<{ id: 'p1', ... } | undefined>.
    */
   entityAtom: <K extends GraphBucketKey<TBuckets>>(
-    bucketKey: K,
+    entityType: K,
     id: string
   ) => Atom<TBuckets[K] | undefined>;
 
@@ -49,7 +49,7 @@ export type GraphAtomSelectors<
    * Example: `relationPathListAtom('posts', 'p1')` => Atom<['comments', 'votes']>.
    */
   relationPathListAtom: <K extends GraphBucketKey<TBuckets>>(
-    bucketKey: K,
+    entityType: K,
     id: string
   ) => Atom<Array<RelationPath<TBuckets[K]>>>;
 
@@ -58,7 +58,7 @@ export type GraphAtomSelectors<
    * Example: `relationIdListAtom('posts', 'p1', 'comments')` => Atom<['c1', 'c2'] | undefined>.
    */
   relationIdListAtom: <K extends GraphBucketKey<TBuckets>>(
-    bucketKey: K,
+    entityType: K,
     id: string,
     relationPath: RelationPath<TBuckets[K]>
   ) => Atom<string[] | undefined>;
@@ -175,7 +175,7 @@ export type GraphAdapterRuntime<
   TBuckets extends GraphBucketMap = GraphBucketMap
 > = {
   store: AdapterStore;
-  bucketKeysAtom: Atom<string[]>;
+  entityTypeKeysAtom: Atom<string[]>;
   resultAtom: Atom<unknown>;
   ingestNormalizedPayload: (payload: NormalizedPayload<TBuckets>) => void;
   selectors: GraphAtomSelectors<TBuckets>;

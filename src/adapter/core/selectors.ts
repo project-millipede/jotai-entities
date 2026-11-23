@@ -1,18 +1,19 @@
 import { atom, type Atom } from 'jotai/vanilla';
 import {
-  ensureBucketSlotAtom,
+  ensureEntitySlotAtom,
+  ensureOrderAtom,
   ensureEntityRelationSlotAtom,
   type AdapterRegistry
 } from '../common/atom-graph-registry';
-import type { EntityBucketMap, RelationPath } from '../common/types';
+import type { RelationPath } from '../common/types';
 import type { GraphAtomSelectors, GraphBucketKey } from './types';
 import { createCacheKey, getOrCreateCachedAtom } from './cache';
 
-export const createGraphSelectors = <TBuckets extends EntityBucketMap>(
+export const createGraphSelectors = <TBuckets extends Record<string, Record<string, unknown>>>(
   registry: AdapterRegistry
 ): GraphAtomSelectors<TBuckets> => {
-  const bucketOrderSelectorCache = new Map<string, Atom<string[]>>();
-  const bucketSizeSelectorCache = new Map<string, Atom<number>>();
+  const orderSelectorCache = new Map<string, Atom<string[]>>();
+  const sizeSelectorCache = new Map<string, Atom<number>>();
   const entitySelectorCache = new Map<string, Atom<unknown>>();
   const relationPathListSelectorCache = new Map<string, Atom<unknown>>();
   const relationIdListSelectorCache = new Map<
@@ -21,77 +22,72 @@ export const createGraphSelectors = <TBuckets extends EntityBucketMap>(
   >();
 
   const entityAtom = <K extends GraphBucketKey<TBuckets>>(
-    bucketKey: K,
+    entityType: K,
     id: string
   ): Atom<TBuckets[K] | undefined> => {
     return getOrCreateCachedAtom(
       entitySelectorCache,
-      createCacheKey(bucketKey, id),
+      createCacheKey(entityType, id),
       () =>
         atom<TBuckets[K] | undefined>(get => {
-          const bucketSlot = get(ensureBucketSlotAtom(registry, bucketKey));
-          if (!bucketSlot) {
+          const entitySlot = get(ensureEntitySlotAtom(registry, entityType, id));
+          if (!entitySlot) {
             return undefined;
           }
 
-          const recordAtom = get(bucketSlot.entityMapAtom).get(id);
-          return recordAtom ? (get(recordAtom) as TBuckets[K]) : undefined;
+          return get(entitySlot) as TBuckets[K] | undefined;
         })
     ) as Atom<TBuckets[K] | undefined>;
   };
 
-  const bucketOrderAtom = <K extends GraphBucketKey<TBuckets>>(
-    bucketKey: K
+  const orderAtom = <K extends GraphBucketKey<TBuckets>>(
+    entityType: K
   ): Atom<string[]> => {
     return getOrCreateCachedAtom(
-      bucketOrderSelectorCache,
-      createCacheKey(bucketKey),
+      orderSelectorCache,
+      createCacheKey(entityType),
       () =>
         atom(get => {
-          const bucketSlot = get(ensureBucketSlotAtom(registry, bucketKey));
-          if (!bucketSlot) {
-            return [];
-          }
-
-          return get(bucketSlot.orderAtom);
+          const orderAtom = ensureOrderAtom(registry, entityType);
+          return get(orderAtom);
         })
     );
   };
 
-  const bucketSizeAtom = <K extends GraphBucketKey<TBuckets>>(
-    bucketKey: K
+  const sizeAtom = <K extends GraphBucketKey<TBuckets>>(
+    entityType: K
   ): Atom<number> => {
     return getOrCreateCachedAtom(
-      bucketSizeSelectorCache,
-      createCacheKey(bucketKey),
+      sizeSelectorCache,
+      createCacheKey(entityType),
       () =>
         atom(get => {
-          const bucketSlot = get(ensureBucketSlotAtom(registry, bucketKey));
-          if (!bucketSlot) {
+          const orderAtom = registry.orderAtoms.get(entityType);
+          if (!orderAtom) {
             return 0;
           }
 
-          return get(bucketSlot.entityMapAtom).size;
+          return get(orderAtom).length;
         })
     );
   };
 
   const relationPathListAtom = <K extends GraphBucketKey<TBuckets>>(
-    bucketKey: K,
+    entityType: K,
     id: string
   ): Atom<Array<RelationPath<TBuckets[K]>>> => {
     return getOrCreateCachedAtom(
       relationPathListSelectorCache,
-      createCacheKey(bucketKey, id),
+      createCacheKey(entityType, id),
       () =>
         atom(get => {
-          const entity = get(entityAtom(bucketKey, id));
+          const entity = get(entityAtom(entityType, id));
           if (!entity) {
             return [];
           }
 
           const relationMap = get(
-            ensureEntityRelationSlotAtom(registry, bucketKey, id)
+            ensureEntityRelationSlotAtom(registry, entityType, id)
           );
           if (!relationMap) {
             return [];
@@ -103,22 +99,22 @@ export const createGraphSelectors = <TBuckets extends EntityBucketMap>(
   };
 
   const relationIdListAtom = <K extends GraphBucketKey<TBuckets>>(
-    bucketKey: K,
+    entityType: K,
     id: string,
     relationPath: RelationPath<TBuckets[K]>
   ): Atom<string[] | undefined> => {
     return getOrCreateCachedAtom(
       relationIdListSelectorCache,
-      createCacheKey(bucketKey, id, relationPath),
+      createCacheKey(entityType, id, relationPath),
       () =>
         atom(get => {
-          const entity = get(entityAtom(bucketKey, id));
+          const entity = get(entityAtom(entityType, id));
           if (!entity) {
             return undefined;
           }
 
           const relationMap = get(
-            ensureEntityRelationSlotAtom(registry, bucketKey, id)
+            ensureEntityRelationSlotAtom(registry, entityType, id)
           );
           if (!relationMap) {
             return undefined;
@@ -131,8 +127,8 @@ export const createGraphSelectors = <TBuckets extends EntityBucketMap>(
   };
 
   return {
-    bucketOrderAtom,
-    bucketSizeAtom,
+    orderAtom,
+    sizeAtom,
     entityAtom,
     relationPathListAtom,
     relationIdListAtom

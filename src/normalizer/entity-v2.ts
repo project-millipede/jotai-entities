@@ -1,5 +1,6 @@
 import { Denormalizer } from './denormalize';
 import { Normalizer } from './normalize';
+// import type { CircularMark, EntityId, EntitySchemaDefinition } from './types-original';
 import type { CircularMark, EntityId, EntitySchemaDefinition } from './types';
 import { isEntityId, nonNullable } from './utils';
 import {
@@ -8,6 +9,7 @@ import {
   type MergeOptions
 } from '../merge-v2';
 import { stringKeysOf } from '../utils/type-utils';
+import { isRecord } from '../utils/guards';
 
 /**
  * Entity-v2
@@ -263,7 +265,10 @@ export class EntitySchema<
       .map(
         (
           key
-        ): [keyof Definition & string, Definition[keyof Definition & string]] => [
+        ): [
+          keyof Definition & string,
+          Definition[keyof Definition & string]
+        ] => [
           key as keyof Definition & string,
           this.definition[key] as Definition[keyof Definition & string]
         ]
@@ -279,59 +284,134 @@ export class EntitySchema<
   }
 
   /**
-   * Normalizes an input entity.
-   * - The entity's ID is extracted from its "id" property.
-   * - Relationships are recursively normalized.
-   * - Duplicate IDs are merged via merge-v2.
+   * Recursively extracts relation IDs and stores normalized entities.
+   *
+   * Context:
+   * - Called during normalization traversal when an object matches this schema.
+   * - Uses visitor cache to prevent re-processing the same input (cycle detection).
+   *
+   * Behavior:
+   * - Extracts the entity ID from input.id.
+   * - Iterates each relation field defined in this schema.
+   * - Recursively normalizes nested entities via visitor.visit().
+   * - Stores result in visitor.entities (merged if ID already exists).
+   *
+   * Side effects:
+   * - Adds to visitor.cache (input → id mapping).
+   * - Adds/updates visitor.entities[this.key][id].
+   *
+   * Example:
+   *   // Input: nested object with relation objects
+   *   input = {
+   *     id: 'p1',
+   *     title: 'Hello',
+   *     comments: [{ id: 'c1', body: 'First' }, { id: 'c2', body: 'Second' }]
+   *   }
+   *
+   *   // Result: ID returned, normalized entities stored in visitor
+   *   visitor.entities = {
+   *     posts: { p1: { id: 'p1', title: 'Hello', comments: ['c1', 'c2'] } },
+   *     comments: {
+   *       c1: { id: 'c1', body: 'First' },
+   *       c2: { id: 'c2', body: 'Second' }
+   *     }
+   *   }
+   *   returns 'p1'
    */
   normalize(input: Input, visitor: Normalizer) {
     const id = this.getId(input);
     if (id === undefined) return;
 
+    // Register in cache for cycle detection (before recursion).
     visitor.cache.set(input, id);
 
+    // Clone input as entity base; id is validated version of input.id
     const processedEntity: Record<string, unknown> = {
-      id,
-      ...input
+      ...input,
+      id
     };
 
     this.definitionEntries().forEach(([key, schema]) => {
       if (
-        Object.prototype.hasOwnProperty.call(processedEntity, key) &&
-        typeof processedEntity[key] === 'object'
+        Object.hasOwn(processedEntity, key) &&
+        isRecord(processedEntity[key])
       ) {
+        // DESCEND: Recursively normalize nested relations.
+        // Input has full objects/arrays (e.g., comments: [{id: 'c1', ...}]).
         processedEntity[key] = visitor.visit(processedEntity[key], schema);
       }
     });
 
-    const existing = visitor.entities[this.key]?.[id];
+    const bucket = visitor.entities[this.key];
+    const existing = bucket?.[id];
 
     if (existing !== undefined) {
-      const merged = mergeStrategy(
-        this as EntitySchema<any, string, any>,
-        existing,
-        processedEntity
-      );
-      if (!visitor.entities[this.key]) {
-        visitor.entities[this.key] = {};
-      }
-      visitor.entities[this.key][id] = merged;
+      // Merge with existing or store as new entity.
+      const merged = mergeStrategy(this, existing, processedEntity);
+
+      // Ensure bucket exists, then store
+      const target = bucket ?? (visitor.entities[this.key] = {});
+      target[id] = merged;
     } else {
       visitor.addEntity(this as any, id, processedEntity);
     }
 
+    // ASCEND: Normalization complete.
+    // Return ID - full data is in visitor.entities.
     return id;
   }
 
   /**
-   * Denormalizes an entity by recursively processing its relationships.
+   * Recursively expands relation ID fields into full entity objects.
+   *
+   * Context:
+   * - Called during the second pass of denormalization, after the entity has been
+   *   fetched from normalized state and cached for cycle detection.
+   *
+   * Behavior:
+   * - Iterates each relation field defined in this entity's schema.
+   * - Skips fields not actually present on the entity (via Object.hasOwn check).
+   * - Delegates to visitor.visit() to expand IDs into full denormalized entities.
+   *
+   * Side effects:
+   * - Mutates the entity in place (not a pure function).
+   * - Relies on visitor's cache for cycle safety (cache is populated before this
+   *   method is called, preventing infinite recursion on circular references).
+   *
+   * Example:
+   *   // Normalized state in store
+   *   entities: {
+   *     posts: { p1: { id: 'p1', title: 'Hello', comments: ['c1', 'c2'] } },
+   *     comments: {
+   *       c1: { id: 'c1', body: 'First comment' },
+   *       c2: { id: 'c2', body: 'Second comment' }
+   *     }
+   *   }
+   *
+   *   // Before denormalize: comments field holds just the IDs
+   *   entity = { id: 'p1', title: 'Hello', comments: ['c1', 'c2'] }
+   *
+   *   // After denormalize: comments field holds full comment objects
+   *   entity = {
+   *     id: 'p1',
+   *     title: 'Hello',
+   *     comments: [
+   *       { id: 'c1', body: 'First comment' },
+   *       { id: 'c2', body: 'Second comment' }
+   *     ]
+   *   }
    */
   denormalize(entity: Record<string, unknown>, visitor: Denormalizer) {
     this.definitionEntries().forEach(([key, schema]) => {
-      if (Object.prototype.hasOwnProperty.call(entity, key)) {
+      if (Object.hasOwn(entity, key)) {
+        // DESCEND: Expand relation IDs to full objects.
+        // Input has ID strings/arrays (e.g., comments: ['c1', 'c2']).
         entity[key] = visitor.visit(entity[key], schema);
       }
     });
+
+    // ASCEND: Denormalization complete.
+    // Return fully expanded entity.
     return entity;
   }
 }

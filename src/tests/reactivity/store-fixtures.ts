@@ -92,11 +92,11 @@ export const subscribeTrackedStoreAtoms = (
 
   // Reads stable order of ids for posts bucket.
   // Example read result: ['p1', 'p2'].
-  const postsOrderAtom = adapter.selectors.bucketOrderAtom('posts');
+  const postsOrderAtom = adapter.selectors.orderAtom('posts');
 
   // Reads number of entities in posts bucket.
   // Example read result: 2.
-  const postsSizeAtom = adapter.selectors.bucketSizeAtom('posts');
+  const postsSizeAtom = adapter.selectors.sizeAtom('posts');
 
   /**
    * Register all listeners.

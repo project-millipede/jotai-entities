@@ -1,5 +1,5 @@
 import { EntitySchema } from './entity-v2';
-import { EntitySchemaDefinition } from './types';
+import type { EntitySchemaDefinition } from './types';
 
 /**
  * SchemaBuilder is a helper interface for constructing entity schemas.

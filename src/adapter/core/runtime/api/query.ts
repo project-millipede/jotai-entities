@@ -55,7 +55,7 @@ const buildQuery = <TBuckets extends GraphBucketMap>(input: {
       },
       idList: () => {
         return [
-          ...runtime.store.get(runtime.selectors.bucketOrderAtom(bucketKey))
+          ...runtime.store.get(runtime.selectors.orderAtom(bucketKey))
         ];
       }
     };

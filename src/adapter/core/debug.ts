@@ -122,37 +122,36 @@ export const createGraphDebugTools = <TBuckets extends GraphBucketMap>({
   };
 
   const listEntityAtoms = (
-    bucketKey?: GraphBucketKey<TBuckets>
+    entityType?: GraphBucketKey<TBuckets>
   ): GraphEntityAtomDebugEntry<TBuckets>[] => {
-    const bucketKeys =
-      typeof bucketKey === 'string'
-        ? [bucketKey]
-        : (store.get(registry.bucketKeysAtom) as Array<GraphBucketKey<TBuckets>>);
+    const entityTypes =
+      typeof entityType === 'string'
+        ? [entityType]
+        : (store.get(registry.entityTypeKeysAtom) as Array<GraphBucketKey<TBuckets>>);
 
     const result: GraphEntityAtomDebugEntry<TBuckets>[] = [];
 
-    for (const currentBucketKey of bucketKeys) {
-      const bucketSlotAtom = registry.bucketSlots.get(currentBucketKey);
-      const bucketSlot = bucketSlotAtom ? store.get(bucketSlotAtom) : undefined;
-
-      const entityOrder = bucketSlot ? store.get(bucketSlot.orderAtom) : [];
-      const entityMap = bucketSlot
-        ? store.get(bucketSlot.entityMapAtom)
-        : undefined;
+    for (const currentEntityType of entityTypes) {
+      const orderAtom = registry.orderAtoms.get(currentEntityType);
+      const entityOrder = orderAtom ? store.get(orderAtom) : [];
 
       for (const id of entityOrder) {
-        const selectorAtom = selectors.entityAtom(currentBucketKey, id);
-        const recordAtom = entityMap?.get(id);
+        const selectorAtom = selectors.entityAtom(currentEntityType, id);
+
+        const entitySlotAtom = registry.entitySlots.get(
+          entityRegistryKey(currentEntityType, id)
+        );
+        const recordAtom = entitySlotAtom ? store.get(entitySlotAtom) : undefined;
 
         const relationSlotAtom = registry.entityRelationSlots.get(
-          entityRegistryKey(currentBucketKey, id)
+          entityRegistryKey(currentEntityType, id)
         );
         const relationMap = relationSlotAtom
           ? store.get(relationSlotAtom)
           : undefined;
 
         result.push({
-          bucketKey: currentBucketKey,
+          bucketKey: currentEntityType,
           id,
           selectorAtomId: getAtomDebugId(selectorAtom),
           recordAtomId: recordAtom ? getAtomDebugId(recordAtom) : undefined,
@@ -202,11 +201,11 @@ export const createGraphDebugTools = <TBuckets extends GraphBucketMap>({
   };
 
   const subscribeEntity = <K extends GraphBucketKey<TBuckets>>(
-    bucketKey: K,
+    entityType: K,
     id: string,
     listener: (value: TBuckets[K] | undefined) => void
   ): (() => void) | undefined => {
-    const selector = selectors.entityAtom(bucketKey, id);
+    const selector = selectors.entityAtom(entityType, id);
     const subscribableStore = store as SubscribableStore;
 
     const emit = () => {

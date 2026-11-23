@@ -75,8 +75,8 @@ const assertSelectorMutationOutcome = (input: {
   adapter: GraphAdapterHandle;
   postAtom: ReturnType<GraphAdapterHandle['selectors']['entityAtom']>;
   commentIdsAtom: ReturnType<GraphAdapterHandle['selectors']['relationIdListAtom']>;
-  orderAtom: ReturnType<GraphAdapterHandle['selectors']['bucketOrderAtom']>;
-  sizeAtom: ReturnType<GraphAdapterHandle['selectors']['bucketSizeAtom']>;
+  orderAtom: ReturnType<GraphAdapterHandle['selectors']['orderAtom']>;
+  sizeAtom: ReturnType<GraphAdapterHandle['selectors']['sizeAtom']>;
   expected: SelectorMutationScenarioExpected;
 }): void => {
   const { adapter, postAtom, commentIdsAtom, orderAtom, sizeAtom, expected } = input;
@@ -158,8 +158,8 @@ describe('adapter selectors', () => {
         'p1',
         'comments'
       );
-      const orderAtom = adapter.selectors.bucketOrderAtom('posts');
-      const sizeAtom = adapter.selectors.bucketSizeAtom('posts');
+      const orderAtom = adapter.selectors.orderAtom('posts');
+      const sizeAtom = adapter.selectors.sizeAtom('posts');
 
       expect(adapter.store.get(orderAtom)).toEqual(expected.postsOrder);
       expect(adapter.store.get(sizeAtom)).toBe(expected.postsSize);
@@ -277,8 +277,8 @@ describe('adapter selectors', () => {
         'p1',
         'comments'
       );
-      const orderAtom = adapter.selectors.bucketOrderAtom('posts');
-      const sizeAtom = adapter.selectors.bucketSizeAtom('posts');
+      const orderAtom = adapter.selectors.orderAtom('posts');
+      const sizeAtom = adapter.selectors.sizeAtom('posts');
 
       seedPostsGraph(adapter);
       input.runMutation(crud);

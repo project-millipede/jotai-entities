@@ -3,19 +3,12 @@ import type { AdapterOptions, AdapterStore, EntityRecord } from './types';
 
 export type EntityAtom = PrimitiveAtom<EntityRecord>;
 export type RelationIdsAtom = PrimitiveAtom<string[]>;
-export type BucketEntityMap = Map<string, EntityAtom>;
-
-export type BucketSlot = {
-  entityMapAtom: PrimitiveAtom<BucketEntityMap>;
-  orderAtom: PrimitiveAtom<string[]>;
-};
-
 export type EntityRelationMap = Map<string, RelationIdsAtom>;
 
 /**
  * Non-reactive atom-ref registry pattern.
  *
- * Both maps below intentionally store atom *references* in plain `Map`s.
+ * These maps store atom *references* in plain Maps.
  *
  * Shared rationale:
  * 1) These maps hold runtime wiring metadata (key -> atom config), not domain data.
@@ -25,11 +18,11 @@ export type EntityRelationMap = Map<string, RelationIdsAtom>;
  *
  * Reactivity model:
  * - Non-reactive lookup: `registryMap.get(key)` (reference resolution only).
- * - Reactive state: slot atom value (`... | undefined`) read in selector atoms.
+ * - Reactive state: slot atom value (`EntityAtom | undefined`) read in selector atoms.
  *
  * Why this is safe:
  * - No consumer depends on "map changed" events.
- * - Lifecycle changes are represented by slot atom values (`undefined` <-> value),
+ * - Lifecycle changes are represented by slot atom values (`undefined` <-> `EntityAtom`),
  *   which are fully reactive.
  *
  * Purpose:
@@ -38,23 +31,35 @@ export type EntityRelationMap = Map<string, RelationIdsAtom>;
  */
 export type AdapterRegistry = {
   options?: AdapterOptions;
-  bucketKeysAtom: PrimitiveAtom<string[]>;
+  entityTypeKeysAtom: PrimitiveAtom<string[]>;
   rootResultAtom: PrimitiveAtom<unknown>;
 
   /**
-   * Registry key: `bucketKey`.
+   * Registry key: `entityType` (e.g., 'users', 'posts').
    *
-   * Stores one slot-atom reference per bucket. A bucket slot describes bucket
-   * lifecycle and points to the bucket's entity-map atom and order atom.
+   * Stores order atom per entity type. Tracks ID ordering for the type.
    */
-  bucketSlots: Map<string, PrimitiveAtom<BucketSlot | undefined>>;
+  orderAtoms: Map<string, PrimitiveAtom<string[]>>;
 
   /**
-   * Registry key: `${bucketKey}:${id}` (entity-scoped composite key).
+   * Registry key: `${entityType}:${id}` (entity-scoped composite key).
    *
-   * Uses a composite key because relation slots belong to a specific entity,
-   * not to the bucket as a whole. `id` alone is not globally unique across
-   * buckets, so `bucketKey + id` avoids collisions.
+   * Each entry is a slot atom holding the entity atom for a specific instance.
+   * - `undefined`: Entity not loaded or deleted
+   * - `EntityAtom`: Entity loaded and accessible
+   *
+   * Example key: 'posts:p1' -> slot atom for post p1
+   */
+  entitySlots: Map<string, PrimitiveAtom<EntityAtom | undefined>>;
+
+  /**
+   * Registry key: `${entityType}:${id}` (entity-scoped composite key).
+   *
+   * Stores relation map per entity instance.
+   * - `undefined`: No relations loaded for this entity
+   * - `EntityRelationMap`: Relations available
+   *
+   * Example key: 'posts:p1' -> slot atom with Map { 'comments' -> RelationIdsAtom }
    */
   entityRelationSlots: Map<
     string,
@@ -62,8 +67,8 @@ export type AdapterRegistry = {
   >;
 };
 
-export const entityRegistryKey = (bucketKey: string, id: string): string => {
-  return `${bucketKey}:${id}`;
+export const entityRegistryKey = (entityType: string, id: string): string => {
+  return `${entityType}:${id}`;
 };
 
 export const createAdapterRegistry = (
@@ -71,32 +76,49 @@ export const createAdapterRegistry = (
 ): AdapterRegistry => {
   return {
     options,
-    bucketKeysAtom: atom<string[]>([]),
+    entityTypeKeysAtom: atom<string[]>([]),
     rootResultAtom: atom<unknown>(undefined),
-    bucketSlots: new Map(),
+    orderAtoms: new Map(),
+    entitySlots: new Map(),
     entityRelationSlots: new Map()
   };
 };
 
-export const ensureBucketSlotAtom = (
+export const ensureOrderAtom = (
   registry: AdapterRegistry,
-  bucketKey: string
-): PrimitiveAtom<BucketSlot | undefined> => {
-  let bucketSlotAtom = registry.bucketSlots.get(bucketKey);
-  if (!bucketSlotAtom) {
-    bucketSlotAtom = atom<BucketSlot | undefined>(undefined);
-    registry.bucketSlots.set(bucketKey, bucketSlotAtom);
+  entityType: string
+): PrimitiveAtom<string[]> => {
+  let orderAtom = registry.orderAtoms.get(entityType);
+  if (!orderAtom) {
+    orderAtom = atom<string[]>([]);
+    registry.orderAtoms.set(entityType, orderAtom);
   }
 
-  return bucketSlotAtom;
+  return orderAtom;
+};
+
+export const ensureEntitySlotAtom = (
+  registry: AdapterRegistry,
+  entityType: string,
+  id: string
+): PrimitiveAtom<EntityAtom | undefined> => {
+  const key = entityRegistryKey(entityType, id);
+  let entitySlotAtom = registry.entitySlots.get(key);
+
+  if (!entitySlotAtom) {
+    entitySlotAtom = atom<EntityAtom | undefined>(undefined);
+    registry.entitySlots.set(key, entitySlotAtom);
+  }
+
+  return entitySlotAtom;
 };
 
 export const ensureEntityRelationSlotAtom = (
   registry: AdapterRegistry,
-  bucketKey: string,
+  entityType: string,
   id: string
 ): PrimitiveAtom<EntityRelationMap | undefined> => {
-  const key = entityRegistryKey(bucketKey, id);
+  const key = entityRegistryKey(entityType, id);
   let relationSlotAtom = registry.entityRelationSlots.get(key);
 
   if (!relationSlotAtom) {
@@ -107,81 +129,70 @@ export const ensureEntityRelationSlotAtom = (
   return relationSlotAtom;
 };
 
-const ensureBucketKey = (
+const ensureEntityTypeKey = (
   store: AdapterStore,
   registry: AdapterRegistry,
-  bucketKey: string
+  entityType: string
 ): boolean => {
-  const keys = store.get(registry.bucketKeysAtom);
-  if (keys.includes(bucketKey)) {
+  const keys = store.get(registry.entityTypeKeysAtom);
+  if (keys.includes(entityType)) {
     return false;
   }
 
-  store.set(registry.bucketKeysAtom, [...keys, bucketKey]);
+  store.set(registry.entityTypeKeysAtom, [...keys, entityType]);
   return true;
 };
 
-export const ensureBucketAtoms = (
+export const ensureEntityTypeOrder = (
   store: AdapterStore,
   registry: AdapterRegistry,
-  bucketKey: string
-): BucketSlot => {
-  const bucketSlotAtom = ensureBucketSlotAtom(registry, bucketKey);
-  let bucketSlot = store.get(bucketSlotAtom);
+  entityType: string
+): PrimitiveAtom<string[]> => {
+  const orderAtom = ensureOrderAtom(registry, entityType);
+  const currentOrder = store.get(orderAtom);
 
-  if (!bucketSlot) {
-    bucketSlot = {
-      entityMapAtom: atom<BucketEntityMap>(new Map()),
-      orderAtom: atom<string[]>([])
-    };
-    store.set(bucketSlotAtom, bucketSlot);
+  if (!currentOrder) {
+    store.set(orderAtom, []);
   }
 
-  ensureBucketKey(store, registry, bucketKey);
-  return bucketSlot;
+  ensureEntityTypeKey(store, registry, entityType);
+  return orderAtom;
 };
 
 export const getEntityAtom = (
   store: AdapterStore,
   registry: AdapterRegistry,
-  bucketKey: string,
+  entityType: string,
   id: string
 ): EntityAtom | undefined => {
-  const bucketSlotAtom = registry.bucketSlots.get(bucketKey);
-  if (!bucketSlotAtom) {
+  const entitySlotAtom = registry.entitySlots.get(
+    entityRegistryKey(entityType, id)
+  );
+  if (!entitySlotAtom) {
     return undefined;
   }
 
-  const bucketSlot = store.get(bucketSlotAtom);
-  if (!bucketSlot) {
-    return undefined;
-  }
-
-  return store.get(bucketSlot.entityMapAtom).get(id);
+  return store.get(entitySlotAtom);
 };
 
 export const ensureEntityAtom = (
   store: AdapterStore,
   registry: AdapterRegistry,
-  bucketKey: string,
+  entityType: string,
   id: string,
   initialRecord: EntityRecord
 ): EntityAtom => {
-  const { entityMapAtom, orderAtom } = ensureBucketAtoms(
-    store,
-    registry,
-    bucketKey
-  );
+  // Ensure order atom exists for this type
+  ensureEntityTypeOrder(store, registry, entityType);
+  const orderAtom = registry.orderAtoms.get(entityType)!;
 
-  const currentEntityMap = store.get(entityMapAtom);
-  let nextEntityMap = currentEntityMap;
-  let entityAtom = currentEntityMap.get(id);
+  // Get or create entity slot
+  const entitySlotAtom = ensureEntitySlotAtom(registry, entityType, id);
+  let entityAtom = store.get(entitySlotAtom);
 
   if (!entityAtom) {
     entityAtom = atom<EntityRecord>(initialRecord);
-    nextEntityMap = new Map(currentEntityMap);
-    nextEntityMap.set(id, entityAtom);
-    store.set(entityMapAtom, nextEntityMap);
+    store.set(entitySlotAtom, entityAtom);
   }
 
   const currentOrder = store.get(orderAtom);
@@ -195,50 +206,53 @@ export const ensureEntityAtom = (
 export const removeEntity = (
   store: AdapterStore,
   registry: AdapterRegistry,
-  bucketKey: string,
+  entityType: string,
   id: string
 ): boolean => {
-  const bucketSlotAtom = registry.bucketSlots.get(bucketKey);
-  if (!bucketSlotAtom) {
-    return false;
-  }
-
-  const bucketSlot = store.get(bucketSlotAtom);
-  if (!bucketSlot) {
-    return false;
-  }
-
-  const currentEntityMap = store.get(bucketSlot.entityMapAtom);
-  if (!currentEntityMap.has(id)) {
-    return false;
-  }
-
-  const nextEntityMap = new Map(currentEntityMap);
-  nextEntityMap.delete(id);
-  store.set(bucketSlot.entityMapAtom, nextEntityMap);
-
-  const currentOrder = store.get(bucketSlot.orderAtom);
-  store.set(
-    bucketSlot.orderAtom,
-    currentOrder.filter(currentId => currentId !== id)
+  const entitySlotAtom = registry.entitySlots.get(
+    entityRegistryKey(entityType, id)
   );
+  if (!entitySlotAtom) {
+    return false;
+  }
+
+  const entityAtom = store.get(entitySlotAtom);
+  if (!entityAtom) {
+    return false;
+  }
+
+  // Clear entity slot
+  store.set(entitySlotAtom, undefined);
+
+  const orderAtom = registry.orderAtoms.get(entityType);
+  if (orderAtom) {
+    const currentOrder = store.get(orderAtom);
+    store.set(
+      orderAtom,
+      currentOrder.filter(currentId => currentId !== id)
+    );
+  }
 
   const relationSlotAtom = registry.entityRelationSlots.get(
-    entityRegistryKey(bucketKey, id)
+    entityRegistryKey(entityType, id)
   );
   if (relationSlotAtom) {
     store.set(relationSlotAtom, undefined);
   }
 
-  if (nextEntityMap.size === 0) {
-    store.set(bucketSlotAtom, undefined);
-
-    const keys = store.get(registry.bucketKeysAtom);
-    if (keys.includes(bucketKey)) {
-      store.set(
-        registry.bucketKeysAtom,
-        keys.filter(existingKey => existingKey !== bucketKey)
-      );
+  // Check if this was the last entity of this type
+  const orderAtomCheck = registry.orderAtoms.get(entityType);
+  if (orderAtomCheck) {
+    const remainingIds = store.get(orderAtomCheck);
+    if (remainingIds.length === 0) {
+      // Clean up type tracking
+      const keys = store.get(registry.entityTypeKeysAtom);
+      if (keys.includes(entityType)) {
+        store.set(
+          registry.entityTypeKeysAtom,
+          keys.filter(key => key !== entityType)
+        );
+      }
     }
   }
 

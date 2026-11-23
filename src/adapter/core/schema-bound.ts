@@ -1,14 +1,13 @@
 import { denormalize, normalize } from '../../normalizer';
+import type { ValueOf } from 'type-fest';
 import type {
-  AnyEntitySchema,
-  AnySchema,
-  Dictionary,
   EntityType,
+  ExtractInputType,
   NormalizedData,
   NormalizedEntities,
-  NormalizedResult,
-  Schema
+  NormalizedResult
 } from '../../normalizer';
+import type { EntitySchema } from '../../normalizer/entity-v2';
 import type { AdapterStore, EntityRecord } from '../common/types';
 import type {
   GraphAdapterHandle,
@@ -18,47 +17,63 @@ import type {
 } from './types';
 import { buildGraphAdapter } from './runtime';
 
-type SchemaInput<S extends AnySchema> = S extends Schema<infer T> ? T : never;
+/**
+ * Ensures that the provided type conforms to an EntityRecord.
+ * Falls back to EntityRecord if it doesn't.
+ * This completely DRYs up our mapped type bucket validators!
+ */
+type EnsureEntityRecord<T> = T extends EntityRecord ? T : EntityRecord;
 
-type DictionaryEntity<TDictionary> = TDictionary extends Dictionary<infer TEntity>
-  ? Exclude<TEntity, undefined>
-  : never;
+/**
+ * We replace `object` with `Record<string, unknown>` to represent any valid entity shape,
+ * and we simply OMIT the 3rd generic because the class provides a default that
+ * perfectly satisfies its own constraints!
+ */
+export type GraphSchemaRegistry = Record<
+  string,
+  EntitySchema<Record<string, unknown>, string>
+>;
 
-export type GraphSchemaRegistry = Record<string, AnyEntitySchema>;
 export type RegistryBucketKey<TRegistry extends GraphSchemaRegistry> = Extract<
   keyof TRegistry,
   string
 >;
-
-type RegistryBucketEntity<TSchema extends AnyEntitySchema> =
-  EntityType<TSchema> extends EntityRecord ? EntityType<TSchema> : EntityRecord;
 
 /**
  * Derive graph bucket records from a typed entity-schema registry.
  *
  * Each registry entry key becomes one graph bucket key.
  */
-export type GraphBucketMapFromRegistry<
-  TRegistry extends GraphSchemaRegistry
-> = {
-  [K in RegistryBucketKey<TRegistry>]: RegistryBucketEntity<TRegistry[K]>;
+export type GraphBucketMapFromRegistry<TRegistry extends GraphSchemaRegistry> =
+  {
+    [K in RegistryBucketKey<TRegistry>]: EnsureEntityRecord<
+      EntityType<TRegistry[K]>
+    >;
+  };
+
+/**
+ * Helper to safely extract entities from dictionaries without triggering
+ * recursive generic overlaps. By isolating `Map` as a generic parameter,
+ * TS doesn't try to infinitely expand the Normalizer logic here!
+ */
+type ExtractGraphBuckets<Map> = {
+  // `keyof Map & string` fixes the ts(2536) index error natively!
+  // `ValueOf` + `NonNullable` perfectly extracts the entity type from the Dictionary.
+  [K in keyof Map & string]: EnsureEntityRecord<NonNullable<ValueOf<Map[K]>>>;
 };
 
 /**
  * Derive graph bucket records from a root normalizer schema.
  *
- * For each normalized entities dictionary bucket, extract the underlying
- * entity record shape.
+ * THE FIX: By applying the intersection directly (`Record<string, EntityRecord> & ...`),
+ * TS treats the complex extraction as "lazy" while immediately acknowledging
+ * that the whole type satisfies the constraints!
+ * No eager conditionals means no stack depth crashes!
  */
-export type GraphBucketMapFromSchema<S extends AnySchema> = {
-  [K in Extract<keyof NormalizedEntities<S>, string>]: DictionaryEntity<
-    NormalizedEntities<S>[K]
-  > extends EntityRecord
-    ? DictionaryEntity<NormalizedEntities<S>[K]>
-    : EntityRecord;
-};
+export type GraphBucketMapFromSchema<S> = Record<string, EntityRecord> &
+  ExtractGraphBuckets<NormalizedEntities<S>>;
 
-export type SchemaBoundGraphAdapterInput<S extends AnySchema> = {
+export type SchemaBoundGraphAdapterInput<S> = {
   store: AdapterStore;
   schema: S;
   options?: GraphAdapterOptions;
@@ -74,27 +89,22 @@ export type RegistryBoundGraphAdapterInput<
   options?: GraphAdapterOptions;
 };
 
-export type SchemaBoundGraphAdapter<S extends AnySchema> = {
+export type SchemaBoundGraphAdapter<S> = {
   schema: S;
   graph: GraphAdapterHandle<GraphBucketMapFromSchema<S>>;
   normalize: <I extends object>(input: I) => NormalizedData<I, S>;
   denormalize: (
-    input: NormalizedResult<SchemaInput<S>, S>,
+    input: NormalizedResult<ExtractInputType<S>, S>,
     entities: NormalizedEntities<S>
-  ) => SchemaInput<S>;
+  ) => ExtractInputType<S>;
   ingestNormalized: (
-    payload: NormalizedData<SchemaInput<S>, S>
-  ) => NormalizedData<SchemaInput<S>, S>;
+    payload: NormalizedData<ExtractInputType<S>, S>
+  ) => NormalizedData<ExtractInputType<S>, S>;
   ingest: <I extends object>(input: I) => NormalizedData<I, S>;
 };
 
 /**
  * Registry-bound graph + normalizer wrapper.
- *
- * This is the preferred API for application integrations:
- * - one typed entity-schema registry map
- * - one root key for boot payloads
- * - one canonical normalizer implementation
  */
 export type RegistryBoundGraphAdapter<
   TRegistry extends GraphSchemaRegistry,
@@ -107,43 +117,49 @@ export type RegistryBoundGraphAdapter<
   query: GraphAdapterQueryApi<GraphBucketMapFromRegistry<TRegistry>>;
   normalize: {
     root: (
-      input: SchemaInput<TRegistry[TRootKey]>
-    ) => NormalizedData<SchemaInput<TRegistry[TRootKey]>, TRegistry[TRootKey]>;
+      input: ExtractInputType<TRegistry[TRootKey]>
+    ) => NormalizedData<
+      ExtractInputType<TRegistry[TRootKey]>,
+      TRegistry[TRootKey]
+    >;
     entity: <K extends RegistryBucketKey<TRegistry>>(
       bucketKey: K,
-      input: SchemaInput<TRegistry[K]>
-    ) => NormalizedData<SchemaInput<TRegistry[K]>, TRegistry[K]>;
+      input: ExtractInputType<TRegistry[K]>
+    ) => NormalizedData<ExtractInputType<TRegistry[K]>, TRegistry[K]>;
   };
   denormalize: {
     root: (
-      input: NormalizedResult<SchemaInput<TRegistry[TRootKey]>, TRegistry[TRootKey]>,
+      input: NormalizedResult<
+        ExtractInputType<TRegistry[TRootKey]>,
+        TRegistry[TRootKey]
+      >,
       entities: NormalizedEntities<TRegistry[TRootKey]>
-    ) => SchemaInput<TRegistry[TRootKey]>;
+    ) => ExtractInputType<TRegistry[TRootKey]>;
     entity: <K extends RegistryBucketKey<TRegistry>>(
       bucketKey: K,
-      input: NormalizedResult<SchemaInput<TRegistry[K]>, TRegistry[K]>,
+      input: NormalizedResult<ExtractInputType<TRegistry[K]>, TRegistry[K]>,
       entities: NormalizedEntities<TRegistry[K]>
-    ) => SchemaInput<TRegistry[K]>;
+    ) => ExtractInputType<TRegistry[K]>;
   };
   ingestNormalized: (
     payload: GraphNormalizedPayload<GraphBucketMapFromRegistry<TRegistry>>
   ) => GraphNormalizedPayload<GraphBucketMapFromRegistry<TRegistry>>;
   ingest: {
     root: (
-      input: SchemaInput<TRegistry[TRootKey]>
-    ) => NormalizedData<SchemaInput<TRegistry[TRootKey]>, TRegistry[TRootKey]>;
+      input: ExtractInputType<TRegistry[TRootKey]>
+    ) => NormalizedData<
+      ExtractInputType<TRegistry[TRootKey]>,
+      TRegistry[TRootKey]
+    >;
     entity: <K extends RegistryBucketKey<TRegistry>>(
       bucketKey: K,
-      input: SchemaInput<TRegistry[K]>
-    ) => NormalizedData<SchemaInput<TRegistry[K]>, TRegistry[K]>;
+      input: ExtractInputType<TRegistry[K]>
+    ) => NormalizedData<ExtractInputType<TRegistry[K]>, TRegistry[K]>;
   };
 };
 
 /**
  * Compose graph runtime + normalizer against a typed entity registry.
- *
- * Prefer this over single-root-schema binding when you normalize mutations for
- * multiple entity buckets (posts/comments/votes/etc.).
  */
 export function createRegistryBoundGraphAdapter<
   TRegistry extends GraphSchemaRegistry,
@@ -152,38 +168,96 @@ export function createRegistryBoundGraphAdapter<
   input: RegistryBoundGraphAdapterInput<TRegistry, TRootKey>
 ): RegistryBoundGraphAdapter<TRegistry, TRootKey> {
   type TBuckets = GraphBucketMapFromRegistry<TRegistry>;
-  const graph = buildGraphAdapter<TBuckets>({
+
+  // THE FIX: We pass the base constraint `Record<string, EntityRecord>` to bypass
+  // constraint math, then immediately cast it to the precise Handle type!
+  const graph = buildGraphAdapter<Record<string, EntityRecord>>({
     store: input.store,
     options: input.options
-  });
+  }) as unknown as GraphAdapterHandle<TBuckets>;
+
   const rootSchema = input.registry[input.rootKey];
 
+  // const normalizeRoot = (
+  //   value: ExtractInputType<TRegistry[TRootKey]>
+  // ): NormalizedData<
+  //   ExtractInputType<TRegistry[TRootKey]>,
+  //   TRegistry[TRootKey]
+  // > => {
+  //   return normalize(value, rootSchema);
+  // };
+
   const normalizeRoot = (
-    value: SchemaInput<TRegistry[TRootKey]>
-  ): NormalizedData<SchemaInput<TRegistry[TRootKey]>, TRegistry[TRootKey]> => {
-    return normalize(value, rootSchema);
+    value: ExtractInputType<TRegistry[TRootKey]>
+  ): NormalizedData<
+    ExtractInputType<TRegistry[TRootKey]>,
+    TRegistry[TRootKey]
+  > => {
+    // Explicitly pass the generic <TRegistry[TRootKey]>
+    return normalize<
+      ExtractInputType<TRegistry[TRootKey]>,
+      TRegistry[TRootKey]
+    >(value, rootSchema);
   };
+
+  // const normalizeEntity = <K extends RegistryBucketKey<TRegistry>>(
+  //   bucketKey: K,
+  //   value: ExtractInputType<TRegistry[K]>
+  // ): NormalizedData<ExtractInputType<TRegistry[K]>, TRegistry[K]> => {
+  //   return normalize(value, input.registry[bucketKey]);
+  // };
 
   const normalizeEntity = <K extends RegistryBucketKey<TRegistry>>(
     bucketKey: K,
-    value: SchemaInput<TRegistry[K]>
-  ): NormalizedData<SchemaInput<TRegistry[K]>, TRegistry[K]> => {
-    return normalize(value, input.registry[bucketKey]);
+    value: ExtractInputType<TRegistry[K]>
+  ): NormalizedData<ExtractInputType<TRegistry[K]>, TRegistry[K]> => {
+    // Explicitly pass the generic <TRegistry[K]>
+    return normalize<ExtractInputType<TRegistry[K]>, TRegistry[K]>(
+      value,
+      input.registry[bucketKey]
+    );
   };
 
+  // const denormalizeRoot = (
+  //   value: NormalizedResult<
+  //     ExtractInputType<TRegistry[TRootKey]>,
+  //     TRegistry[TRootKey]
+  //   >,
+  //   entities: NormalizedEntities<TRegistry[TRootKey]>
+  // ): ExtractInputType<TRegistry[TRootKey]> => {
+  //   return denormalize(value, rootSchema, entities);
+  // };
+
   const denormalizeRoot = (
-    value: NormalizedResult<SchemaInput<TRegistry[TRootKey]>, TRegistry[TRootKey]>,
+    value: NormalizedResult<
+      ExtractInputType<TRegistry[TRootKey]>,
+      TRegistry[TRootKey]
+    >,
     entities: NormalizedEntities<TRegistry[TRootKey]>
-  ): SchemaInput<TRegistry[TRootKey]> => {
-    return denormalize(value, rootSchema, entities);
+  ): ExtractInputType<TRegistry[TRootKey]> => {
+    // Explicitly pass the generic <TRegistry[TRootKey]>
+    return denormalize<TRegistry[TRootKey]>(value, rootSchema, entities);
   };
+
+  // const denormalizeEntity = <K extends RegistryBucketKey<TRegistry>>(
+  //   bucketKey: K,
+  //   value: NormalizedResult<ExtractInputType<TRegistry[K]>, TRegistry[K]>,
+  //   entities: NormalizedEntities<TRegistry[K]>
+  // ): ExtractInputType<TRegistry[K]> => {
+  //   return denormalize(value, input.registry[bucketKey], entities);
+  // };
 
   const denormalizeEntity = <K extends RegistryBucketKey<TRegistry>>(
     bucketKey: K,
-    value: NormalizedResult<SchemaInput<TRegistry[K]>, TRegistry[K]>,
+    value: NormalizedResult<ExtractInputType<TRegistry[K]>, TRegistry[K]>,
     entities: NormalizedEntities<TRegistry[K]>
-  ): SchemaInput<TRegistry[K]> => {
-    return denormalize(value, input.registry[bucketKey], entities);
+  ): ExtractInputType<TRegistry[K]> => {
+    // Explicitly pass the generic <TRegistry[K]>
+    return denormalize<TRegistry[K]>(
+      value,
+      input.registry[bucketKey],
+      entities
+    );
   };
 
   const ingestNormalized = (
@@ -194,19 +268,28 @@ export function createRegistryBoundGraphAdapter<
   };
 
   const ingestRoot = (
-    value: SchemaInput<TRegistry[TRootKey]>
-  ): NormalizedData<SchemaInput<TRegistry[TRootKey]>, TRegistry[TRootKey]> => {
+    value: ExtractInputType<TRegistry[TRootKey]>
+  ): NormalizedData<
+    ExtractInputType<TRegistry[TRootKey]>,
+    TRegistry[TRootKey]
+  > => {
     const payload = normalizeRoot(value);
-    graph.ingest.normalized(payload as GraphNormalizedPayload<TBuckets>);
+    // Boundary Cast (as unknown as ...) to prevent strict TS overlap errors
+    // when mapping the deeply normalized payload into the Graph bucket map.
+    graph.ingest.normalized(
+      payload as unknown as GraphNormalizedPayload<TBuckets>
+    );
     return payload;
   };
 
   const ingestEntity = <K extends RegistryBucketKey<TRegistry>>(
     bucketKey: K,
-    value: SchemaInput<TRegistry[K]>
-  ): NormalizedData<SchemaInput<TRegistry[K]>, TRegistry[K]> => {
+    value: ExtractInputType<TRegistry[K]>
+  ): NormalizedData<ExtractInputType<TRegistry[K]>, TRegistry[K]> => {
     const payload = normalizeEntity(bucketKey, value);
-    graph.ingest.normalized(payload as GraphNormalizedPayload<TBuckets>);
+    graph.ingest.normalized(
+      payload as unknown as GraphNormalizedPayload<TBuckets>
+    );
     return payload;
   };
 
@@ -234,40 +317,44 @@ export function createRegistryBoundGraphAdapter<
 
 /**
  * Compose normalizer + graph adapter around one root schema.
- *
- * This keeps schema-bound normalize/denormalize logic and graph state handling
- * in one typed entrypoint.
  */
-export function createSchemaBoundGraphAdapter<S extends AnySchema>(
+export function createSchemaBoundGraphAdapter<S>(
   input: SchemaBoundGraphAdapterInput<S>
 ): SchemaBoundGraphAdapter<S> {
   type TBuckets = GraphBucketMapFromSchema<S>;
-  const graph = buildGraphAdapter<TBuckets>({
+
+  // THE FIX: Pass the base Record, then cast to the proper Handle.
+  // This guarantees 0 compiler crashes when the graph engine instantiates!
+  const graph = buildGraphAdapter<Record<string, EntityRecord>>({
     store: input.store,
     options: input.options
-  });
+  }) as unknown as GraphAdapterHandle<TBuckets>;
 
   const normalizeWithSchema = <I extends object>(value: I) => {
     return normalize(value, input.schema);
   };
 
   const denormalizeWithSchema = (
-    value: NormalizedResult<SchemaInput<S>, S>,
+    value: NormalizedResult<ExtractInputType<S>, S>,
     entities: NormalizedEntities<S>
-  ): SchemaInput<S> => {
+  ): ExtractInputType<S> => {
     return denormalize(value, input.schema, entities);
   };
 
   const ingestNormalized = (
-    payload: NormalizedData<SchemaInput<S>, S>
-  ): NormalizedData<SchemaInput<S>, S> => {
-    graph.ingest.normalized(payload);
+    payload: NormalizedData<ExtractInputType<S>, S>
+  ): NormalizedData<ExtractInputType<S>, S> => {
+    graph.ingest.normalized(
+      payload as unknown as GraphNormalizedPayload<TBuckets>
+    );
     return payload;
   };
 
   const ingest = <I extends object>(value: I): NormalizedData<I, S> => {
     const payload = normalizeWithSchema(value);
-    graph.ingest.normalized(payload);
+    graph.ingest.normalized(
+      payload as unknown as GraphNormalizedPayload<TBuckets>
+    );
     return payload;
   };
 

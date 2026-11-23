@@ -48,7 +48,7 @@ const buildGraphRuntime = <TBuckets extends GraphBucketMap>({
 
   const runtime = {
     store,
-    bucketKeysAtom: registry.bucketKeysAtom,
+    entityTypeKeysAtom: registry.entityTypeKeysAtom,
     resultAtom: registry.rootResultAtom,
     ingestNormalizedPayload: ingest.normalized,
     selectors

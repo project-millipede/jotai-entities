@@ -1,0 +1,148 @@
+import {
+  If,
+  IterableElement,
+  Simplify,
+  UnionToIntersection,
+  ValueOf
+} from 'type-fest';
+import { EntitySchema } from '../entity-v2';
+import { NormalizedEntity } from './types.result';
+import { CircularMark, Dictionary, Entities } from './types.common';
+
+// ============================================================================
+// LAYER 1: Guards
+// ============================================================================
+
+/**
+ * Prevents infinite recursion by checking if the schema is marked as circular.
+ * (Since we deleted `AnySchema`, we no longer need the `AnySchema extends S` check!)
+ */
+type IsBlocked<S> = S extends CircularMark ? true : false;
+
+// ============================================================================
+// LAYER 2: Kind Detectors (Tuple-wrapped to PREVENT distribution)
+// ============================================================================
+
+/**
+ * Because EntitySchema is a class with constraints (Input extends object),
+ * we use `infer` to capture its generics dynamically.
+ * If it matches the class signature, it safely returns `true`.
+ */
+export type IsEntity<S> = [S] extends [EntitySchema<infer I, infer K, infer D>]
+  ? true
+  : false;
+
+export type IsArray<S> = [S] extends [readonly unknown[]] ? true : false;
+
+export type IsObject<S> = [S] extends [Record<string, unknown>] ? true : false;
+
+// ============================================================================
+// LAYER 3: Handlers
+// ============================================================================
+
+// 1. Entity Handler
+// type HandleEntity<S> =
+//   S extends EntitySchema<infer Input, infer Key, infer Definition>
+//     ?
+//         | Record<Key, Dictionary<NormalizedEntity<Input, Definition>>>
+//         | NormalizedEntitiesUnion<Definition> // Recursively process its definition!
+//     : never;
+
+type HandleEntity<S> =
+  S extends EntitySchema<infer Input, infer Key, infer Definition>
+    ?
+        | Record<Key, Dictionary<NormalizedEntity<Input, Definition>>> // <-- Used right here!
+        | NormalizedEntitiesUnion<Definition>
+    : never;
+
+/**
+ * 2. Array Handler
+ * We use `readonly unknown[]` instead of `Array<any>`.
+ * This is the safest way to describe "an array of literally anything",
+ * and it also gracefully handles read-only tuples (e.g., `as const`).
+ */
+type HandleArray<S> = S extends readonly unknown[]
+  ? NormalizedEntitiesUnion<IterableElement<S>>
+  : never;
+
+/**
+ * 3. Object Handler
+ * We use `Record<string, unknown>` instead of `Record<string, any>`.
+ * This safely says "an object with string keys, and values of some unknown type."
+ */
+type HandleObject<S> =
+  S extends Record<string, unknown>
+    ? NormalizedEntitiesUnion<NonNullable<ValueOf<S>>>
+    : never;
+
+type HandleArrayPure<S> =
+  S extends Array<infer ElementSchema>
+    ? NormalizedEntitiesUnion<ElementSchema>
+    : never;
+
+/**
+ * 3. Object Handler
+ * Uses `NonNullable` to throw away `undefined` (from optional properties)
+ * without needing to know what an "AnySchema" is!
+ */
+type HandleObjectPure<S> =
+  S extends Record<string, infer ValueSchema>
+    ? NormalizedEntitiesUnion<NonNullable<ValueSchema>>
+    : never;
+
+// ============================================================================
+// LAYER 4: Matcher (Sequential Resolution)
+// ============================================================================
+
+/**
+ * Order matters here!
+ * An EntitySchema is technically an Object, and an Array is technically an Object.
+ * By checking Entity -> Array -> Object, we guarantee correct routing.
+ */
+
+/**
+ * A universal router that takes a Schema `S` and strictly routes it to the
+ * correct Handler based on our structural detectors.
+ *
+ * This completely eliminates nested `If` statements from the rest of the codebase!
+ */
+// prettier-ignore
+export type RouteSchema<S, OnEntity, OnArray, OnObject> = 
+  If<IsEntity<S>, OnEntity,
+  If<IsArray<S>,  OnArray,
+  If<IsObject<S>, OnObject,
+  never>>>;
+
+type MatchSchema<S> = RouteSchema<
+  S,
+  HandleEntity<S>,
+  HandleArray<S>,
+  HandleObject<S>
+>;
+
+type ProcessSchema<S> = If<IsBlocked<S>, never, MatchSchema<S>>;
+
+// ============================================================================
+// LAYER 5: Public API
+// ============================================================================
+
+/**
+ * Notice we removed `<S extends AnySchema>`.
+ * It can just accept `<S>`, and the Layers will naturally filter out invalid data!
+ */
+export type NormalizedEntitiesUnion<S> = ProcessSchema<S>;
+
+/**
+ * NormalizedEntities<S>
+ * ---------------------
+ * Produces a single consolidated entity dictionary from a union of
+ * possible dictionaries.
+ *
+ * - `UnionToIntersection`: Merges `{ users: Dict } | { posts: Dict }`
+ *   into `{ users: Dict } & { posts: Dict }`.
+ * - `Simplify` (type-fest): Flattens the intersection into a clean,
+ *   readable object `{ users: Dict, posts: Dict }` for perfect IDE tooltips.
+ */
+export type NormalizedEntities<S> = Simplify<
+  UnionToIntersection<NormalizedEntitiesUnion<S>>
+>;
