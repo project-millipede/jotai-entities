@@ -32,8 +32,7 @@
 //   });
 // ============================================================================
 
-import { UnknownRecord } from 'type-fest';
-import { RouteSchema } from './types.atomic';
+import { EntityOrListSchema, RouteSchema } from './types.atomic';
 import type { EntitySchemaShape, InputOf } from './types.shape';
 
 // ============================================================================
@@ -126,10 +125,10 @@ type ExtractHandleArray<S> = S extends readonly (infer ElementSchema)[]
  * //   }
  * ```
  *
- * Why the test is `UnknownRecord` and not `object`:
+ * Why an entity schema and a list are ruled out first:
  * - The router computes this handler for EVERY schema, also for an entity
- *   schema (see `RouteSchema`). `UnknownRecord` (type-fest) fits a plain
- *   object schema and nothing else.
+ *   schema (see `RouteSchema`). An entity schema and a list are objects too,
+ *   so they are excluded before the object check (see `EntityOrListSchema`).
  *
  * Note:
  * - Only the fields the schema names appear. A field of the data that the
@@ -141,9 +140,11 @@ type ExtractHandleArray<S> = S extends readonly (infer ElementSchema)[]
  *   `{ page: { feed: Post[] } }` (nested object schemas are followed)
  * - `ExtractHandleObject<{}>` -> `{}`
  */
-type ExtractHandleObject<S> = S extends UnknownRecord
-  ? { [K in keyof S]: ExtractInputType<S[K]> }
-  : never;
+type ExtractHandleObject<S> = S extends EntityOrListSchema
+  ? never
+  : S extends object
+    ? { [K in keyof S]: ExtractInputType<S[K]> }
+    : never;
 
 // ============================================================================
 // LAYER 4: Input Extraction Matcher

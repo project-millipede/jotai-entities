@@ -3,7 +3,6 @@ import {
   If,
   IterableElement,
   UnknownArray,
-  UnknownRecord,
   ValueOf
 } from 'type-fest';
 import { NormalizedEntity } from './types.result';
@@ -99,6 +98,7 @@ type SkipSelfReference<S> = S extends CircularMark ? never : S;
  *   [postEntity]               false      true      false
  *   { feed: [postEntity] }     false      false     true
  *   {}                         false      false     true
+ *   interface X { feed: ... }  false      false     true
  *   postEntity | [postEntity]  false      false     false
  *
  * Who asks: `RouteSchema` further down. It asks IsEntity first, then IsArray,
@@ -156,29 +156,52 @@ export type IsEntity<S> = ExtendsStrict<S, EntitySchemaShape>;
 export type IsArray<S> = ExtendsStrict<S, UnknownArray>;
 
 /**
+ * EntityOrListSchema
+ * ------------------
+ * An entity schema or a list schema: the two kinds a plain object schema must
+ * not be mistaken for.
+ *
+ * Why this exists:
+ * - In JavaScript an entity schema and a list are objects too. "Is it an
+ *   object?" alone cannot tell the third kind from the other two.
+ * - So the object test is always asked in two steps: first rule out these
+ *   two kinds, then ask for an object. `IsObject` and the three object
+ *   handlers (`HandleObject` here, `ResultHandleObject`,
+ *   `ExtractHandleObject`) all use this type for the first step.
+ */
+export type EntityOrListSchema = EntitySchemaShape | UnknownArray;
+
+/**
  * IsObject<S>
  * -----------
  * Is `S` a plain object schema, i.e. field names mapped to schemas?
  *
  * How it decides:
- * - `UnknownRecord` (type-fest) is `Record<PropertyKey, unknown>`: "an object
- *   that may be read with ANY key". An object written as
- *   `{ feed: ..., me: ... }` fits.
- * - An entity schema does NOT fit. It is a class instance with a fixed set of
- *   members, so it may not be read with any key.
- * - A list does not fit either: it has a fixed set of members too, plus its
- *   numbered elements.
+ * 1) Rule-out phase:
+ *    `ExtendsStrict<S, EntityOrListSchema>`
+ *    - An entity schema or a list is not a plain object schema: `false`.
  *
- * So although an entity schema and a list are objects in JavaScript, this
- * test is `true` only for the third kind.
+ * 2) Object phase:
+ *    `ExtendsStrict<S, object>`
+ *    - Any other object is one.
+ *
+ * It does not matter how the object schema was written. An object literal,
+ * a type alias and an `interface` all count.
  *
  * Example outcomes:
  * - `IsObject<{ feed: (typeof postEntity)[] }>` -> `true`
+ * - `IsObject<FeedSchema>` -> `true`, also when `FeedSchema` is declared as
+ *   `interface FeedSchema { feed: (typeof postEntity)[] }`
  * - `IsObject<{}>` -> `true` (an object schema with no fields)
  * - `IsObject<typeof postEntity>` -> `false`
  * - `IsObject<(typeof postEntity)[]>` -> `false`
+ * - `IsObject<string>` -> `false`
  */
-export type IsObject<S> = ExtendsStrict<S, UnknownRecord>;
+export type IsObject<S> = If<
+  ExtendsStrict<S, EntityOrListSchema>,
+  false,
+  ExtendsStrict<S, object>
+>;
 
 // ============================================================================
 // LAYER 3: Handlers
@@ -374,21 +397,22 @@ type HandleArray<S> = S extends UnknownArray
  * //              and the record of `users`
  * ```
  *
- * Why the test is `UnknownRecord` and not `object`:
+ * Why an entity schema and a list are ruled out first:
  * - The router computes this handler for EVERY schema, also for an entity
  *   schema (see `RouteSchema`).
- * - An entity schema is an object too. With `object`, this handler would walk
- *   the members of the class as if they were fields of a schema.
- * - `UnknownRecord` (type-fest) is the test `IsObject` uses: it fits a plain
- *   object schema and nothing else.
+ * - An entity schema is an object too. Without the first check, this handler
+ *   would walk the members of the class as if they were fields of a schema.
+ * - It is the same two-step test `IsObject` uses (see `EntityOrListSchema`).
  *
  * Example outcomes:
  * - `HandleObject<{}>` -> `never` (no fields, so no buckets)
  * - `HandleObject<typeof postEntity>` -> `never` (not a plain object schema)
  */
-type HandleObject<S> = S extends UnknownRecord
-  ? NormalizedEntitiesUnion<NonNullable<ValueOf<S>>>
-  : never;
+type HandleObject<S> = S extends EntityOrListSchema
+  ? never
+  : S extends object
+    ? NormalizedEntitiesUnion<NonNullable<ValueOf<S>>>
+    : never;
 
 // ============================================================================
 // LAYER 4: Matcher (Sequential Resolution)

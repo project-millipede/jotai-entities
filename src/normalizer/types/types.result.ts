@@ -26,8 +26,12 @@
 //   });
 // ============================================================================
 
-import { Simplify, UnknownRecord } from 'type-fest';
-import { NormalizedEntities, RouteSchema } from './types.atomic';
+import { Simplify } from 'type-fest';
+import {
+  EntityOrListSchema,
+  NormalizedEntities,
+  RouteSchema
+} from './types.atomic';
 import { EntityId } from './types.common';
 import type { EntitySchemaShape, InputOf } from './types.shape';
 
@@ -177,17 +181,19 @@ type ResultOfField<I, S, K extends keyof I> = K extends keyof S
  * //   }
  * ```
  *
- * Why the test is `UnknownRecord` and not `object`:
+ * Why an entity schema and a list are ruled out first:
  * - The router computes this handler for EVERY schema, also for an entity
- *   schema (see `RouteSchema`). `UnknownRecord` (type-fest) fits a plain
- *   object schema and nothing else.
+ *   schema (see `RouteSchema`). An entity schema and a list are objects too,
+ *   so they are excluded before the object check (see `EntityOrListSchema`).
  *
  * Example outcomes:
  * - `ResultHandleObject<Feed, {}>` -> `Feed`, unchanged (no field is named)
  */
-type ResultHandleObject<I, S> = S extends UnknownRecord
-  ? { [K in keyof I]: ResultOfField<I, S, K> }
-  : never;
+type ResultHandleObject<I, S> = S extends EntityOrListSchema
+  ? never
+  : S extends object
+    ? { [K in keyof I]: ResultOfField<I, S, K> }
+    : never;
 
 // ============================================================================
 // LAYER 4: Matcher for Results
