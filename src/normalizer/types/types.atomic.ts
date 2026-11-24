@@ -115,7 +115,48 @@ type MatchSchema<S> = RouteSchema<
   HandleObject<S>
 >;
 
-type ProcessSchema<S> = If<IsBlocked<S>, never, MatchSchema<S>>;
+/**
+ * ProcessSchema<S>
+ * ----------------
+ * Route a schema through the Matcher, across a schema type `S`. A
+ * self-reference is skipped first (`IsBlocked<S>`).
+ *
+ * Non-union vs union behavior:
+ * - If `S` is a single schema (non-union), no special distribution is needed:
+ *   this evaluates once as `MatchSchema<S>`.
+ * - If `S` is a union of variants (`A | B | ...`), distribution is required so
+ *   each variant is evaluated independently and the results are re-unioned:
+ *   `MatchSchema<A> | MatchSchema<B> | ...`.
+ *
+ * Why distribution matters for unions:
+ * - The fields of an entity definition arrive here as ONE union. For
+ *   `{ author: userEntity, tags: [tagEntity] }` that union is
+ *   `EntitySchema<User> | EntitySchema<Tag>[]`.
+ * - Different variants need different handlers (entity, array, object).
+ * - The Layer 2 detectors are tuple-wrapped and judge a union as a whole: it
+ *   is not an entity, not an array and not an object, so the Matcher answers
+ *   `never` and the `users` and `tags` buckets are lost.
+ * - The schema must be routed per variant and then re-unioned.
+ *
+ * Example:
+ * ```ts
+ * type FieldSchemas = EntitySchema<User> | EntitySchema<Tag>[];
+ *
+ * type Result = ProcessSchema<FieldSchemas>;
+ * // Result:
+ * //   | Record<'users', Dictionary<...>>   // from EntitySchema<User>
+ * //   | Record<'tags', Dictionary<...>>    // from EntitySchema<Tag>[]
+ * ```
+ *
+ * Note:
+ * - `NormalizedResult` and `ExtractInputType` distribute in the same way.
+ */
+type ProcessSchema<S> =
+  // Union distribution: evaluated once per union member.
+  S extends unknown
+    ? // Skip a self-reference, route everything else through the Matcher.
+      If<IsBlocked<S>, never, MatchSchema<S>>
+    : never;
 
 // ============================================================================
 // LAYER 5: Public API
