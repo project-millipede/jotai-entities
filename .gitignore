@@ -2,7 +2,7 @@
 node_modules/
 
 # Build Output
-# Matches the 'outDir' in tsconfig and default tsup output
+# Matches the 'outDir' in tsconfig and default tsdown output
 dist/
 
 # Logs
