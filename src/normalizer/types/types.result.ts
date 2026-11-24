@@ -32,7 +32,7 @@ import {
   NormalizedEntities,
   RouteSchema
 } from './types.atomic';
-import { EntityId } from './types.common';
+import { EntityId, IsWideSchema } from './types.common';
 import type { EntitySchemaShape, InputOf } from './types.shape';
 
 // ============================================================================
@@ -300,12 +300,19 @@ export type EntityType<E> = E extends EntitySchemaShape
  *    - A union is checked member by member, so an optional field
  *      (`User | undefined`) becomes `number | undefined`.
  *
- * 2) Union distribution:
+ * 2) Some-schema phase:
+ *    `IsWideSchema<S> extends true ? EntityId | object | undefined : ...`
+ *    - For a schema that is only known as `SchemaNode`, the result is one of
+ *      the three things normalizing an object can produce: an id (or none,
+ *      for an entity without one), a list, or an object.
+ *    - A plain conditional, so the match below is not started for it.
+ *
+ * 3) Union distribution:
  *    `S extends unknown ? ... : never`
  *    - Evaluates each schema variant independently (see `KeysOfUnion` in
  *      `utils/type-utils` for the pattern).
  *
- * 3) Match phase:
+ * 4) Match phase:
  *    `ProcessNormalizedResult<I, S>`
  *    - The result for this data under this one schema.
  *
@@ -317,11 +324,14 @@ export type EntityType<E> = E extends EntitySchemaShape
  * - `NormalizedResult<string, typeof postEntity>` -> `string`
  * - `NormalizedResult<Post, typeof postEntity | typeof userEntity>` ->
  *   `string | number` (one id type per schema variant)
+ * - `NormalizedResult<Post[], SchemaNode>` -> `EntityId | object | undefined`
  */
 export type NormalizedResult<I, S> = I extends object
-  ? S extends unknown // Union distribution
-    ? ProcessNormalizedResult<I, S>
-    : never
+  ? IsWideSchema<S> extends true
+    ? EntityId | object | undefined
+    : S extends unknown // Union distribution
+      ? ProcessNormalizedResult<I, S>
+      : never
   : I;
 
 /**

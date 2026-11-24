@@ -6,7 +6,12 @@ import {
   ValueOf
 } from 'type-fest';
 import { NormalizedEntity } from './types.result';
-import { CircularMark, Dictionary } from './types.common';
+import {
+  CircularMark,
+  Dictionary,
+  Entities,
+  IsWideSchema
+} from './types.common';
 import type { MergeBuckets } from './types.buckets';
 import type { EntitySchemaShape, InputOf } from './types.shape';
 
@@ -404,14 +409,22 @@ type HandleArray<S> = S extends UnknownArray
  *   would walk the members of the class as if they were fields of a schema.
  * - It is the same two-step test `IsObject` uses (see `EntityOrListSchema`).
  *
+ * Why an open field list is skipped:
+ * - `string extends keyof S` is true for an object schema that is only known
+ *   as "some fields" (`SchemaObjectNode` itself, or a `Record<string, ...>`).
+ *   It has no finite list of fields to walk, so it contributes no buckets.
+ *
  * Example outcomes:
  * - `HandleObject<{}>` -> `never` (no fields, so no buckets)
  * - `HandleObject<typeof postEntity>` -> `never` (not a plain object schema)
+ * - `HandleObject<SchemaObjectNode>` -> `never` (an open field list)
  */
 type HandleObject<S> = S extends EntityOrListSchema
   ? never
   : S extends object
-    ? NormalizedEntitiesUnion<NonNullable<ValueOf<S>>>
+    ? string extends keyof S
+      ? never
+      : NormalizedEntitiesUnion<NonNullable<ValueOf<S>>>
     : never;
 
 // ============================================================================
@@ -637,11 +650,17 @@ type ProcessSchema<S> =
  * //   | Record<'comments', Dictionary<...>>
  * ```
  *
+ * Some schema:
+ * - A schema that is only known as `SchemaNode` names no buckets: `never`.
+ *   The check comes first and is a plain conditional, so the walk is not
+ *   started for it (see `IsWideSchema` in `./types.common`).
+ *
  * Note:
  * - There is no `S extends ...` constraint. `S` may be anything; a type that
  *   is not a schema simply yields `never`.
  */
-export type NormalizedEntitiesUnion<S> = ProcessSchema<S>;
+export type NormalizedEntitiesUnion<S> =
+  IsWideSchema<S> extends true ? never : ProcessSchema<S>;
 
 /**
  * NormalizedEntities<S>
@@ -654,5 +673,18 @@ export type NormalizedEntitiesUnion<S> = ProcessSchema<S>;
  *   `{ users: Dict } | { posts: Dict }`.
  * - `MergeBuckets`: Turns that union into one clean, readable object
  *   `{ users: Dict, posts: Dict }` (see `./types.buckets`).
+ *
+ * Some schema:
+ * - For a schema that is only known as `SchemaNode` the buckets are not known
+ *   statically. The result is `Entities`: some buckets of some objects.
+ *
+ * Example outcomes:
+ * - `NormalizedEntities<[typeof postEntity]>` ->
+ *   `{ posts: ...; users: ...; comments: ... }`
+ * - `NormalizedEntities<SchemaNode>` -> `Entities`
+ * - `NormalizedEntities<{}>` -> `{}` (a schema that reaches no entity)
  */
-export type NormalizedEntities<S> = MergeBuckets<NormalizedEntitiesUnion<S>>;
+export type NormalizedEntities<S> =
+  IsWideSchema<S> extends true
+    ? Entities
+    : MergeBuckets<NormalizedEntitiesUnion<S>>;

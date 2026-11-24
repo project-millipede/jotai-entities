@@ -33,6 +33,7 @@
 // ============================================================================
 
 import { EntityOrListSchema, RouteSchema } from './types.atomic';
+import type { IsWideSchema } from './types.common';
 import type { EntitySchemaShape, InputOf } from './types.shape';
 
 // ============================================================================
@@ -187,13 +188,19 @@ type ProcessExtractInput<S> = RouteSchema<
  *   not a schema
  *
  * Step-by-step:
- * 1) Union distribution:
+ * 1) Some-schema phase:
+ *    `IsWideSchema<S> extends true ? object : ...`
+ *    - A schema that is only known as `SchemaNode` describes "some object":
+ *      a schema only ever describes object-valued positions.
+ *    - A plain conditional, so the match below is not started for it.
+ *
+ * 2) Union distribution:
  *    `S extends unknown ? ... : never`
  *    - Uses `S extends unknown` to distribute the conditional over union
  *      members, evaluating each schema variant independently (see
  *      `KeysOfUnion` in `utils/type-utils` for the pattern).
  *
- * 2) Match phase:
+ * 3) Match phase:
  *    `ProcessExtractInput<S>`
  *    - The data type this one schema describes.
  *
@@ -205,7 +212,11 @@ type ProcessExtractInput<S> = RouteSchema<
  * - `ExtractInputType<typeof postEntity | typeof userEntity>` ->
  *   `Post | User` (one data type per schema variant)
  * - `ExtractInputType<string>` -> `never`
+ * - `ExtractInputType<SchemaNode>` -> `object`
  */
-export type ExtractInputType<S> = S extends unknown
-  ? ProcessExtractInput<S>
-  : never;
+export type ExtractInputType<S> =
+  IsWideSchema<S> extends true
+    ? object
+    : S extends unknown // Union distribution
+      ? ProcessExtractInput<S>
+      : never;
