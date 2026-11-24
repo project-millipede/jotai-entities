@@ -1,8 +1,17 @@
-import type { EntityId, Entities, NormalizedData } from './types';
+import type {
+  EntityFields,
+  EntityId,
+  Entities,
+  EntitySchemaNode,
+  NormalizedData,
+  SchemaArrayNode,
+  SchemaNode,
+  SchemaObjectNode
+} from './types';
 
-import { isEntitySchema, isObject, nonNullable } from './utils';
+import { isArraySchema, isEntitySchema, nonNullable } from './utils';
+import { isRecord } from '../utils/guards';
 import { stringKeysOf } from '../utils/type-utils';
-import { EntitySchema } from './entity-v2';
 
 // ============================================================================
 // NORMALIZER CLASS (Strictly Typed, Non-Generic)
@@ -11,45 +20,51 @@ import { EntitySchema } from './entity-v2';
 /**
  * By keeping this class non-generic, we completely avoid TypeScript's "Excessive stack depth"
  * compiler crashes. The class only needs to know it operates on a valid `Entities` dictionary.
+ *
+ * Typing convention used by every `visit*` method:
+ * - `schema` is always a `SchemaNode`. Its structure is known, so it is narrowed
+ *   with `isEntitySchema` / `isArraySchema` and never widened.
+ * - `input` and the returned value are `unknown`. They are the caller's data,
+ *   in whatever shape it has, and are narrowed with guards before use.
  */
 export class Normalizer {
   // Strictly typed to the base runtime dictionary shape
   entities: Entities = {};
 
-  // Safely uses `unknown` for the cache keys (since references can be any object)
-  cache = new Map<unknown, EntityId>();
+  // Input object -> id it was normalized to. Breaks circular references.
+  cache = new Map<object, EntityId>();
 
   /**
-   * Safely adds an entity to the dictionary using the schema's string key.
-   * Replaced AnyEntitySchema -> EntitySchema<object, string>
+   * Stores an entity in the bucket named by the schema's key.
    */
-  addEntity(
-    schema: EntitySchema<object, string>,
-    id: EntityId,
-    processedEntity: object
-  ) {
-    const obj = (this.entities[schema.key] ||= {});
-    obj[id] = processedEntity;
+  addEntity(schema: EntitySchemaNode, id: EntityId, processedEntity: object) {
+    const bucket = (this.entities[schema.key] ??= {});
+    bucket[id] = processedEntity;
   }
 
   /**
    * Iterates through array values and normalizes them.
-   * Replaced AnySchemaArray -> readonly unknown[]
+   *
+   * `input` may be an array or a keyed collection; either way its values are
+   * normalized with the list schema's element schema.
    */
-  visitArray(input: unknown, schema: readonly unknown[]) {
-    const localSchema = schema[0];
-    // Cast to object is safe here because this method is only called if input is an object
-    return Object.values(input as object).map(value =>
-      this.visit(value, localSchema)
-    );
+  visitArray(input: EntityFields, schema: SchemaArrayNode): unknown[] {
+    const values = Object.values(input);
+    const elementSchema = schema[0];
+
+    // `[]` declares no element schema: there is nothing to normalize against.
+    if (elementSchema === undefined) {
+      return values;
+    }
+
+    return values.map(value => this.visit(value, elementSchema));
   }
 
   /**
    * Iterates through an object's keys and normalizes its properties.
-   * Replaced AnySchemaObject -> Record<string, unknown>
    */
-  visitObject(input: Record<string, unknown>, schema: Record<string, unknown>) {
-    const result: Record<string, unknown> = { ...input };
+  visitObject(input: EntityFields, schema: SchemaObjectNode): EntityFields {
+    const result: EntityFields = { ...input };
 
     for (const key of stringKeysOf(schema)) {
       const localSchema = schema[key];
@@ -72,13 +87,7 @@ export class Normalizer {
   /**
    * Handles caching to break circular references, then normalizes the entity.
    */
-  visitEntity(
-    input: object,
-    schema: EntitySchema<object, string> & {
-      // Define the method signature so TS knows normalize exists on this class instance
-      normalize: (input: object, context: Normalizer) => EntityId;
-    }
-  ) {
+  visitEntity(input: object, schema: EntitySchemaNode): EntityId | undefined {
     const cachedId = this.cache.get(input);
     if (cachedId !== undefined) {
       return cachedId;
@@ -88,29 +97,25 @@ export class Normalizer {
   }
 
   /**
-   * The main routing method. Uses strictly typed type-guards to determine the schema shape.
+   * The main routing method. Narrows the schema node to one of its three kinds.
    */
-  visit(input: unknown, schema: unknown): unknown {
-    if (!isObject(input)) {
+  visit(input: unknown, schema: SchemaNode): unknown {
+    if (!isRecord(input)) {
       return input;
     }
 
     // 1. Entity Match
     if (isEntitySchema(schema)) {
-      // Cast the schema so TS knows it has the normalize method
-      return this.visitEntity(input, schema as any);
+      return this.visitEntity(input, schema);
     }
 
     // 2. Array Match
-    if (Array.isArray(schema)) {
+    if (isArraySchema(schema)) {
       return this.visitArray(input, schema);
     }
 
     // 3. Object Match
-    return this.visitObject(
-      input as Record<string, unknown>,
-      schema as Record<string, unknown>
-    );
+    return this.visitObject(input, schema);
   }
 }
 
@@ -119,13 +124,32 @@ export class Normalizer {
 // ============================================================================
 
 /**
+ * What the traversal produces before the public signature gives it a precise
+ * type: buckets of entities plus the normalized form of the input.
+ */
+type NormalizedOutput = {
+  entities: Entities;
+  result: unknown;
+};
+
+/**
  * The public normalize function remains fully generic to provide perfect
  * autocomplete and strict type-safety for the developer using your library.
+ *
+ * THE BOUNDARY:
+ * `NormalizedData<I, S>` is computed from the schema's type, while the
+ * traversal below works on runtime values. No expression can prove that the
+ * two agree for every `I` and `S`, so the function is declared twice: the
+ * overload is what callers see, the implementation signature is what the body
+ * is checked against. This is the one place where the normalizer's types are
+ * asserted instead of derived, and it stops the compiler from trying to
+ * calculate the recursive depth of `S` (`ts(2321)` / `ts(2589)`).
  */
-export function normalize<I extends object, S>(
+export function normalize<I extends object, S extends SchemaNode>(
   input: I,
   schema: S
-): NormalizedData<I, S> {
+): NormalizedData<I, S>;
+export function normalize(input: object, schema: SchemaNode): NormalizedOutput {
   if (!input || typeof input !== 'object') {
     throw new Error(
       `Unexpected input given to normalize. Expected type to be "object", found "${
@@ -137,12 +161,8 @@ export function normalize<I extends object, S>(
   const visitor = new Normalizer();
   const result = visitor.visit(input, schema);
 
-  // THE BOUNDARY CAST:
-  // By casting to `unknown` and then to `NormalizedData<I, S>`, we instantly short-circuit
-  // the compiler. It stops trying to calculate the infinite recursive depth of `S`,
-  // eliminating all `ts(2321)` Stack Depth errors instantly!
   return {
     entities: visitor.entities,
     result
-  } as unknown as NormalizedData<I, S>;
+  };
 }

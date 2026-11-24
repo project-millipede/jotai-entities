@@ -5,14 +5,17 @@
  * and runtime construction inputs/outputs used by the adapter runtime layer.
  */
 
+import type { RelationResolver } from '../../common/schema-relations';
 import type {
   AdapterStore,
   BucketKey,
   DeleteEntityPatch,
   EntityMergePatch
 } from '../../common/types';
+import type { IngestPayloadFn } from './api/ingest';
 import type {
   GraphAdapterDebug,
+  GraphAdapterHandle,
   GraphBucketMap,
   GraphBucketKey,
   GraphAdapterOptions,
@@ -52,18 +55,47 @@ type ReadRelationIdsFn<TBuckets extends GraphBucketMap = GraphBucketMap> = <
   input: GraphRelationIdsInput<TBuckets, K>
 ) => string[];
 
-type RuntimeView<TBuckets extends GraphBucketMap = GraphBucketMap> =
-  GraphAdapterRuntime<TBuckets>;
+type RuntimeView<
+  TBuckets extends GraphBucketMap = GraphBucketMap,
+  TResult = unknown
+> = GraphAdapterRuntime<TBuckets, TResult>;
 
-type BuildGraphRuntimeOutput<TBuckets extends GraphBucketMap> = {
-  runtime: GraphAdapterRuntime<TBuckets>;
+type BuildGraphRuntimeOutput<
+  TBuckets extends GraphBucketMap = GraphBucketMap,
+  TResult = unknown
+> = {
+  runtime: GraphAdapterRuntime<TBuckets, TResult>;
   debug: GraphAdapterDebug<TBuckets>;
   writePrimitives: GraphAdapterWritePrimitives<TBuckets>;
+  ingestPayload: IngestPayloadFn;
+  isListRelationPath: IsListRelationPathFn;
 };
 
-type BuildGraphRuntimeInput<TBuckets extends GraphBucketMap> = {
+/**
+ * Whether `relationPath` may be used as a list relation of `bucketKey`.
+ *
+ * Bound to a schema: only the paths that schema declares as lists of entities.
+ * Not bound: any path, because without a schema nothing rules one out.
+ */
+type IsListRelationPathFn = (bucketKey: string, relationPath: string) => boolean;
+
+/**
+ * A graph adapter handle together with its loosely typed ingest entry point.
+ * Internal: used by the schema-bound wrappers, never returned to consumers.
+ */
+type GraphAdapterWithIngest<
+  TBuckets extends GraphBucketMap,
+  TResult = unknown
+> = {
+  graph: GraphAdapterHandle<TBuckets, TResult>;
+  ingestPayload: IngestPayloadFn;
+};
+
+type BuildGraphRuntimeInput = {
   store: AdapterStore;
   options?: GraphAdapterOptions;
+  /** Set by the schema-bound wrappers. See `AdapterRegistry.relationResolver`. */
+  relationResolver?: RelationResolver;
 };
 
 export type {
@@ -73,5 +105,7 @@ export type {
   ReadRelationIdsFn,
   RuntimeView,
   BuildGraphRuntimeOutput,
-  BuildGraphRuntimeInput
+  BuildGraphRuntimeInput,
+  GraphAdapterWithIngest,
+  IsListRelationPathFn
 };

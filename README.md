@@ -21,8 +21,7 @@ exposes a typed graph adapter on top of Jotai.
 - `query.bucket(bucketKey).idList()`
 - `query.result()`
 - `selectors.*Atom(...)`
-- `crud.*` (`create`, `read`, `update`, `upsert`, `remove`,
-  `addRelationIds`, `removeRelationIds`, `readRelationIds`)
+- `crud.*` (`create`, `read`, `update`, `upsert`, `remove`)
 - `relationOps.*` (`appendIds`, `prependIds`, `removeIds`, `replaceIds`)
 - `debug.*` diagnostics utilities
 
@@ -35,6 +34,92 @@ exposes a typed graph adapter on top of Jotai.
   `appendIds`/`prependIds`/`removeIds`).
 
 This is intentional: relation ops never create placeholder entities.
+
+## Which fields are relations
+
+An adapter learns which fields of an entity refer to other entities in one of
+two ways.
+
+**Bound to a schema** (`createSchemaBoundGraphAdapter`,
+`createRegistryBoundGraphAdapter`): the schema decides. A field is a list
+relation only if the schema declares it as a list of entities.
+
+```ts
+const post = schema<Post>().entity('posts', {
+  author: user, // single relation
+  comments: [comment] // list relation
+});
+
+const bound = createSchemaBoundGraphAdapter({ store, schema: [post] });
+
+bound.relationsOf('posts');
+// [
+//   { path: 'author',   kind: 'single', target: 'users' },
+//   { path: 'comments', kind: 'list',   target: 'comments' }
+// ]
+```
+
+- A field the schema does not name, such as `tags: string[]`, is plain data.
+  It is stored as it comes in and never tracked as a relation.
+- `relationOps` on a field that is not a declared list relation is a no-op and
+  returns `false`; reading its relation ids returns `[]`.
+- Relations added later with `define()` are picked up; nothing is cached.
+
+**Not bound** (`createGraphAdapter`): there is no schema to ask, so every
+array of strings inside an entity is treated as a list relation. That includes
+arrays that are plain data, and it removes duplicate entries from them. Bind a
+schema when your entities carry such fields.
+
+Known limits, in both modes: relation lists hold string ids only (lists of
+numeric ids are not tracked), and single relations are reported by
+`relationsOf` but have no selector or mutation API of their own.
+
+## Keep the schema's inferred type
+
+Every result type (`normalize`, `denormalize`, bound adapters) is computed
+from the **type** of the schema you pass in. Let TypeScript infer that type
+and the results are precise:
+
+```ts
+const post = schema<Post>().entity('posts', {
+  author: user,
+  comments: [comment]
+});
+
+const { result, entities } = normalize(posts, [post]);
+// result               => string[]
+// entities.posts['p1'] => { id: string; title: string; author: string; comments: string[] } | undefined
+
+denormalize(result, [post], entities);
+// => Post[]
+```
+
+Typing a schema as the general `SchemaNode` throws that information away. The
+code runs exactly the same, but the compiler only knows "some schema":
+
+```ts
+import type { SchemaNode } from 'normalizer-core-jotai-adapter';
+
+// The parameter is typed `SchemaNode`, so the specific type is lost here.
+const load = (wide: SchemaNode) => normalize(posts, wide);
+
+const normalized = load([post]);
+// normalized.result   => EntityId | object | undefined
+// normalized.entities => Entities (some buckets of some objects)
+```
+
+- With a widened schema `denormalize` returns `object`, and a bound adapter
+  accepts every bucket key and relation path at compile time. Undeclared
+  relation paths are still refused at runtime.
+- Widening is one-way. The specific type cannot be recovered from a
+  `SchemaNode`; use the original variable instead.
+- A helper of your own that takes a schema should be generic so the type
+  passes through: `<S extends SchemaNode>(schema: S) => ...`, not
+  `(schema: SchemaNode) => ...`.
+
+The test suite contains two helpers that widen a schema on purpose
+(`normalizeWith`, `createRuntimeOnlyBoundAdapter`), to check this case. They
+are test code, not library API, and not a pattern for application code.
 
 ## One binding point rule
 

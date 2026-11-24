@@ -3,8 +3,8 @@
     "target": "ES2022",
     "module": "CommonJS",
     "moduleResolution": "Node",
-    "strict": false,
-    "strictNullChecks": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
     "isolatedModules": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
@@ -14,5 +14,10 @@
     "declaration": true
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["src/**/*.spec.ts", "src/tests/**/*.ts"]
+  "exclude": [
+    "src/**/*.spec.ts",
+    "src/tests/**/*.ts",
+    "src/**/*-org.ts",
+    "src/normalizer/types-original.ts"
+  ]
 }

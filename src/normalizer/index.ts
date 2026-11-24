@@ -1,5 +1,9 @@
 import { EntitySchema } from './entity-v2';
-import type { EntitySchemaDefinition } from './types';
+import type {
+  EntitySchemaDefinition,
+  NoUnknownFields,
+  SchemaObjectNode
+} from './types';
 
 /**
  * SchemaBuilder is a helper interface for constructing entity schemas.
@@ -27,7 +31,12 @@ interface SchemaBuilder<Input extends object> {
    * @returns A new instance of EntitySchema for the given input type with the
    * provided definition.
    */
-  entity<Key extends string, Definition extends EntitySchemaDefinition<Input>>(
+  entity<
+    Key extends string,
+    Definition extends EntitySchemaDefinition<Input> &
+      SchemaObjectNode &
+      NoUnknownFields<Input, Definition>
+  >(
     key: Key,
     definition: Definition
   ): EntitySchema<Input, Key, Definition>;
@@ -55,8 +64,10 @@ export const schema = <T extends object>(): SchemaBuilder<T> => {
      * entity.
      * @returns A new instance of EntitySchema.
      */
-    entity(key: string, definition: EntitySchemaDefinition<T> = {}) {
-      return new EntitySchema(key, definition);
+    entity(key: string, definition: SchemaObjectNode = {}) {
+      // `T` has to be spelled out: nothing in the arguments mentions the input
+      // type, so inference would otherwise settle on `object`.
+      return new EntitySchema<T, string, SchemaObjectNode>(key, definition);
     }
   };
 };

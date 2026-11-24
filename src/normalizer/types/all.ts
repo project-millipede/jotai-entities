@@ -1,5 +1,6 @@
-import { Simplify, UnionToIntersection, ValueOf } from 'type-fest';
-import { EntitySchema } from '../entity-v2';
+import type { Simplify, UnionToIntersection, ValueOf } from 'type-fest';
+import type { Denormalizer } from '../denormalize';
+import type { Normalizer } from '../normalize';
 
 // ============================================================================
 // BASE TYPES & UTILS
@@ -10,8 +11,67 @@ export type EntityId = string | number;
 export type CircularMark = { __mark: 'circular' };
 export type Entities = Record<string, Dictionary<object>>;
 
+/**
+ * The fields of one entity.
+ *
+ * Field values are intentionally `unknown`: they are the application's data,
+ * and the normalizer moves them around without ever looking inside. Only the
+ * fields a schema names as relations are interpreted, and those are narrowed
+ * with guards at the point of use.
+ */
+export type EntityFields = Record<string, unknown>;
+
 // ============================================================================
-// SCHEMA INPUT DEFINITIONS
+// SCHEMA NODES (what a schema IS at runtime)
+// ============================================================================
+
+/**
+ * A schema is a tree with exactly three kinds of node. The traversal code
+ * (`Normalizer`, `Denormalizer`) receives a `SchemaNode` and narrows it with
+ * `isEntitySchema` / `isArraySchema`; whatever remains is an object schema.
+ *
+ *   EntitySchemaNode   schema<Post>().entity('posts', { ... })
+ *   SchemaArrayNode    [postEntity]
+ *   SchemaObjectNode   { voter: userEntity }
+ */
+export type SchemaNode = EntitySchemaNode | SchemaArrayNode | SchemaObjectNode;
+
+/** A list schema. Only the first element is consulted. */
+export type SchemaArrayNode = readonly SchemaNode[];
+
+/** A plain object schema: field name to the schema of that field. */
+export interface SchemaObjectNode {
+  readonly [field: string]: SchemaNode | undefined;
+}
+
+/**
+ * The contract every entity schema fulfils. `EntitySchema` implements it.
+ *
+ * Types refer to this interface instead of to the class. It has no `define`
+ * method and no methods that mention `Definition` in a parameter, so it is
+ * covariant in all three parameters: an entity schema with any input, key and
+ * definition is assignable to the bare `EntitySchemaNode`.
+ */
+export interface EntitySchemaNode<
+  Input extends object = object,
+  Key extends string = string,
+  Definition extends SchemaObjectNode = SchemaObjectNode
+> {
+  /**
+   * Phantom carrier for the `Input` type parameter. Type-only: it is never
+   * read or written at runtime. See `EntitySchemaShape`.
+   */
+  readonly _Input: Input;
+  readonly key: Key;
+  readonly definition: Definition;
+
+  normalize(input: Input, visitor: Normalizer): EntityId | undefined;
+  denormalize(entity: EntityFields, visitor: Denormalizer): EntityFields;
+  fallback(id: EntityId): object | undefined;
+}
+
+// ============================================================================
+// SCHEMA INPUT DEFINITIONS (what a schema for a given data type may look like)
 // ============================================================================
 
 /**
@@ -29,25 +89,113 @@ export type EntitySchemaDefinition<T> = {
 type ProcessSchemaType<U> = [U] extends [readonly (infer Element)[]]
   ? Array<Schema<Element>>
   : [U] extends [object]
-    ? EntitySchema<U, string> | EntitySchemaDefinition<U>
+    ? EntitySchemaNode<U> | InlineObjectSchema<U>
     : never;
 
+/**
+ * A plain (non-entity) object schema for `U`, offered only when `U` has at
+ * least one object-valued field to describe.
+ *
+ * Without that condition the definition of a flat type is `{}`, and `{}`
+ * accepts every object, so a field typed `User` would take a schema for any
+ * other entity without complaint.
+ */
+type InlineObjectSchema<U> = [keyof EntitySchemaDefinition<U>] extends [never]
+  ? never
+  : EntitySchemaDefinition<U>;
+
 export type Schema<T> = ProcessSchemaType<NonNullable<T>>;
+
+/**
+ * Turns every field a definition names, but the entity type does not offer as
+ * a relation, into `never`.
+ *
+ * Used in the constraint of the definition parameter of `entity()` and
+ * `define()` (`D extends ... & NoUnknownFields<Input, D>`), it makes a
+ * misspelt or primitive field a compile error:
+ *
+ *   schema<Post>().entity('posts', { coments: [commentEntity] })
+ *   // error: 'coments' is not assignable to never
+ *
+ * A plain `extends EntitySchemaDefinition<Input>` constraint cannot do this:
+ * extra properties are allowed by assignability, so the stray field would be
+ * accepted and then silently never normalized.
+ */
+export type NoUnknownFields<Input, Definition> = {
+  [K in Exclude<keyof Definition, keyof EntitySchemaDefinition<Input>>]: never;
+};
+
+// ============================================================================
+// STRUCTURAL ENTITY MATCHER
+// ============================================================================
+
+/**
+ * The three properties that carry an entity schema's type parameters.
+ *
+ * The type engine below asks "is `S` an entity schema?" against this shape and
+ * then reads `S['_Input']`, `S['key']` and `S['definition']`. That is three
+ * property lookups. Matching against the full `EntitySchemaNode` would compare
+ * the definition recursively on every step, and inferring from the class
+ * (`EntitySchema<infer Input, ...>`) walks every member and does not terminate
+ * on a self-referencing schema (TS2589).
+ */
+type EntitySchemaShape = {
+  readonly _Input: object;
+  readonly key: string;
+  readonly definition: object;
+};
 
 // ============================================================================
 // THE NATIVELY LAZY TYPE ENGINE (No eager generic helpers!)
 // ============================================================================
 
 /**
+ * WIDE SCHEMA KILL SWITCH
+ *
+ * `true` when `S` is not a specific schema but "some schema": the bare
+ * `SchemaNode`, or an untyped value. Such a type matches the entity, array and
+ * object branch all at once, and each of those leads back to "some schema", so
+ * the engine below would expand forever (TS2589).
+ *
+ * The compiler produces these on its own: it substitutes the constraint
+ * `SchemaNode` when it inspects a generic `S extends SchemaNode`, and an
+ * untyped placeholder when it checks an overload against its implementation.
+ * Each of the three engine types asks this first and answers with its widest
+ * honest result instead of recursing.
+ *
+ * How it decides:
+ * - `unknown extends S`: `S` is untyped.
+ * - `[SchemaNode] extends [S]`: every kind of schema fits into `S`. That is
+ *   also true of the empty definition `{}`, which is a perfectly specific
+ *   schema ("no relations"). `{}` additionally accepts a `string`, the bare
+ *   `SchemaNode` does not, and that is what tells the two apart.
+ */
+type IsWideSchema<S> = unknown extends S
+  ? true
+  : [SchemaNode] extends [S]
+    ? string extends S
+      ? false
+      : true
+    : false;
+
+/**
  * 1. ExtractInputType
  * Mathematically reverses a schema to determine the original input type.
+ *
+ * For "some schema" the input is "some object": a schema only ever describes
+ * object-valued positions.
  */
-export type ExtractInputType<S> = S extends unknown // Distribution Door
-  ? [S] extends [EntitySchema<infer Input, infer _Key, infer _Def>]
-    ? Input
-    : [S] extends [readonly (infer Element)[]]
+export type ExtractInputType<S> =
+  IsWideSchema<S> extends true
+    ? object // KILL SWITCH: wide schema
+    : ExtractInputTypeOf<S>;
+
+type ExtractInputTypeOf<S> = S extends unknown // Distribution Door
+  ? S extends EntitySchemaShape
+    ? S['_Input']
+    : S extends readonly (infer Element)[]
       ? ExtractInputType<Element>[]
-      : [S] extends [Record<string, unknown>]
+      : S extends object
         ? { [K in keyof S]: ExtractInputType<S[K]> }
         : never
   : never;
@@ -55,35 +203,60 @@ export type ExtractInputType<S> = S extends unknown // Distribution Door
 /**
  * 2. NormalizedEntitiesUnion
  * Builds the database bucket structures.
- * Lazily evaluates CircularMark FIRST to instantly kill infinite recursion!
+ *
+ * Three kill switches keep the recursion finite:
+ * - `IsWideSchema<S>`: "some schema" names no buckets.
+ * - `S extends CircularMark`: a self-reference, evaluated lazily and FIRST.
+ * - `string extends keyof S`: an object schema that is only known as "some
+ *   fields" (`SchemaObjectNode` itself) has no finite list of fields to walk.
  */
-export type NormalizedEntitiesUnion<S> = S extends unknown
+export type NormalizedEntitiesUnion<S> =
+  IsWideSchema<S> extends true
+    ? never // KILL SWITCH: wide schema
+    : NormalizedEntitiesUnionOf<S>;
+
+type NormalizedEntitiesUnionOf<S> = S extends unknown // Distribution Door
   ? S extends CircularMark
     ? never // KILL SWITCH: Stops infinite recursion safely
-    : [S] extends [EntitySchema<infer Input, infer Key, infer Definition>]
+    : S extends EntitySchemaShape
       ?
-          | Record<Key, Dictionary<NormalizedEntity<Input, Definition>>>
-          | NormalizedEntitiesUnion<Definition>
-      : [S] extends [readonly (infer Element)[]]
+          | Record<
+              S['key'],
+              Dictionary<NormalizedEntity<S['_Input'], S['definition']>>
+            >
+          | NormalizedEntitiesUnion<S['definition']>
+      : S extends readonly (infer Element)[]
         ? NormalizedEntitiesUnion<Element>
-        : [S] extends [Record<string, unknown>]
-          ? NormalizedEntitiesUnion<NonNullable<ValueOf<S>>>
+        : S extends object
+          ? string extends keyof S
+            ? never // KILL SWITCH: no finite field list
+            : NormalizedEntitiesUnion<NonNullable<ValueOf<S>>>
           : never
   : never;
 
 /**
  * 3. NormalizedResult
  * Replaces nested objects with their String IDs.
+ *
+ * For "some schema" the result is one of the three things normalizing an
+ * object can produce: an id (or none, for an entity without one), a list, or
+ * an object.
  */
 export type NormalizedResult<I, S> = I extends object
-  ? S extends unknown
-    ? [S] extends [EntitySchema<infer _I, infer _K, infer _D>]
+  ? IsWideSchema<S> extends true
+    ? EntityId | object | undefined // KILL SWITCH: wide schema
+    : NormalizedResultOf<I, S>
+  : I;
+
+type NormalizedResultOf<I, S> = I extends object
+  ? S extends unknown // Distribution Door
+    ? S extends EntitySchemaShape
       ? EntityIdType<S>
-      : [S] extends [readonly (infer ElementSchema)[]]
+      : S extends readonly (infer ElementSchema)[]
         ? I extends readonly (infer Item)[]
           ? NormalizedResult<Item, ElementSchema>[]
           : never
-        : [S] extends [Record<string, unknown>]
+        : S extends object
           ? {
               [K in keyof I]: K extends keyof S
                 ? NormalizedResult<I[K], NonNullable<S[K]>>
@@ -98,18 +271,12 @@ export type NormalizedResult<I, S> = I extends object
 // ============================================================================
 
 /**
- * Extracts the `id` property type from an EntitySchema's Input safely.
+ * Extracts the `id` property type from an entity schema's Input.
+ *
+ * Reads `Input` off the `_Input` phantom.
  */
-// export type EntityIdType<E> =
-//   E extends EntitySchema<infer Input, infer _Key, infer _Definition>
-//     ? Input extends { id: infer Id }
-//       ? Id
-//       : never
-//     : never;
-
-// Phantom
-export type EntityIdType<E> = E extends { _Input: infer Input }
-  ? Input extends { id: infer Id }
+export type EntityIdType<E> = E extends EntitySchemaShape
+  ? E['_Input'] extends { id: infer Id }
     ? Id
     : never
   : never;
@@ -122,19 +289,114 @@ export type NormalizedEntity<Input extends object, Definition> = Simplify<
 >;
 
 /**
- * The user-facing normalized entity type derived from an EntitySchema class.
+ * The user-facing normalized entity type derived from an entity schema.
  */
-export type EntityType<E> =
-  E extends EntitySchema<infer Input, infer _Key, infer Definition>
-    ? NormalizedEntity<Input, Definition>
-    : never;
+export type EntityType<E> = E extends EntitySchemaShape
+  ? NormalizedEntity<E['_Input'], E['definition']>
+  : never;
+
+/**
+ * Merges a union of single-bucket records into one record with all buckets.
+ *
+ * An empty union means "no buckets" and yields `{}`. (Turning an empty union
+ * into an intersection would yield `never`, which then reads as "this value
+ * cannot exist" instead of "this value has no buckets".)
+ */
+type MergeBuckets<Union> = [Union] extends [never]
+  ? {}
+  : Simplify<UnionToIntersection<Union>>;
 
 /**
  * Produces a single consolidated entity dictionary from a union.
+ *
+ * For "some schema" the buckets are not known statically: `Entities`.
  */
-export type NormalizedEntities<S> = Simplify<
-  UnionToIntersection<NormalizedEntitiesUnion<S>>
->;
+export type NormalizedEntities<S> =
+  IsWideSchema<S> extends true
+    ? Entities
+    : MergeBuckets<NormalizedEntitiesUnion<S>>;
+
+// ============================================================================
+// RELATION PATHS (which fields of an entity a schema declares as relations)
+// ============================================================================
+
+/**
+ * Dotted paths of the LIST relations a definition declares.
+ *
+ *   { author: userEntity, comments: [commentEntity], meta: { reviewers: [userEntity] } }
+ *   // -> 'comments' | 'meta.reviewers'
+ *
+ * - A list of entities contributes its path.
+ * - A single entity (`author`) is a relation, but not a list: no path.
+ * - A plain object schema is entered, and its fields get a dotted prefix.
+ * - Anything else, including a list of plain objects, contributes nothing.
+ *
+ * This is the type-level twin of `describeEntityRelations` in the adapter,
+ * which reads the same information from the schema at runtime.
+ */
+export type ListRelationPath<
+  Definition,
+  Prefix extends string = ''
+> = string extends keyof Definition
+  ? string // KILL SWITCH: no finite field list, any path may be one
+  : {
+      [K in keyof Definition & string]: ListRelationPathOfField<
+        NonNullable<Definition[K]>,
+        `${Prefix}${K}`
+      >;
+    }[keyof Definition & string];
+
+type ListRelationPathOfField<
+  FieldSchema,
+  Path extends string
+> = FieldSchema extends EntitySchemaShape
+  ? never
+  : FieldSchema extends readonly (infer Element)[]
+    ? Element extends EntitySchemaShape
+      ? Path
+      : never
+    : FieldSchema extends object
+      ? ListRelationPath<FieldSchema, `${Path}.`>
+      : never;
+
+/**
+ * Walks a schema like `NormalizedEntitiesUnion` does, but collects, per
+ * bucket, the list relation paths instead of the entity shape.
+ */
+type ListRelationPathsUnion<S> =
+  IsWideSchema<S> extends true
+    ? never // KILL SWITCH: wide schema
+    : ListRelationPathsUnionOf<S>;
+
+type ListRelationPathsUnionOf<S> = S extends unknown // Distribution Door
+  ? S extends CircularMark
+    ? never // KILL SWITCH: Stops infinite recursion safely
+    : S extends EntitySchemaShape
+      ?
+          | Record<S['key'], ListRelationPath<S['definition']>>
+          | ListRelationPathsUnion<S['definition']>
+      : S extends readonly (infer Element)[]
+        ? ListRelationPathsUnion<Element>
+        : S extends object
+          ? string extends keyof S
+            ? never // KILL SWITCH: no finite field list
+            : ListRelationPathsUnion<NonNullable<ValueOf<S>>>
+          : never
+  : never;
+
+/**
+ * For every bucket a schema reaches: the list relation paths of its entities.
+ *
+ *   ListRelationPathsByBucket<[typeof postEntity]>
+ *   // -> { posts: 'comments'; comments: 'votes' | 'replies'; users: never; ... }
+ *
+ * For "some schema" nothing is known statically, so every bucket may have any
+ * path: `Record<string, string>`.
+ */
+export type ListRelationPathsByBucket<S> =
+  IsWideSchema<S> extends true
+    ? Record<string, string>
+    : MergeBuckets<ListRelationPathsUnion<S>>;
 
 /**
  * Represents the complete normalized output payload.

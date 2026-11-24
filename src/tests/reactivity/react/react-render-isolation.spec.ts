@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Fragment, createElement } from 'react';
+import { Fragment, createElement, type FunctionComponent } from 'react';
 
 import { afterEach, describe, expect, test } from 'vitest';
 import { act, cleanup, render } from '@testing-library/react';
@@ -25,6 +25,14 @@ type ReactRenderScenarioInput = {
 };
 
 /**
+ * Entity fields are `unknown` on an adapter without a bucket map. A field is
+ * rendered when it is a string and left out otherwise.
+ */
+const asText = (value: unknown): string | undefined => {
+  return typeof value === 'string' ? value : undefined;
+};
+
+/**
  * Mounts components wired to specific selector atoms so tests can assert
  * rerender isolation per mutation scenario.
  */
@@ -41,28 +49,30 @@ const renderTrackedViews = (
   );
   const userAtom = adapter.selectors.entityAtom('users', 'u1');
 
-  const P1View = () => {
+  // Annotated as components: `createElement` on a bare arrow function infers
+  // its props as `any`.
+  const P1View: FunctionComponent = () => {
     counts.p1View += 1;
-    const entity = useAtomValue(p1EntityAtom) as Record<string, unknown> | undefined;
-    return createElement('div', { 'data-testid': 'p1' }, entity?.title as string);
+    const entity = useAtomValue(p1EntityAtom);
+    return createElement('div', { 'data-testid': 'p1' }, asText(entity?.title));
   };
 
-  const P2View = () => {
+  const P2View: FunctionComponent = () => {
     counts.p2View += 1;
-    const entity = useAtomValue(p2EntityAtom) as Record<string, unknown> | undefined;
-    return createElement('div', { 'data-testid': 'p2' }, entity?.title as string);
+    const entity = useAtomValue(p2EntityAtom);
+    return createElement('div', { 'data-testid': 'p2' }, asText(entity?.title));
   };
 
-  const P1CommentsView = () => {
+  const P1CommentsView: FunctionComponent = () => {
     counts.p1CommentsView += 1;
     const ids = useAtomValue(p1CommentsAtom) ?? [];
     return createElement('div', { 'data-testid': 'p1-comments' }, ids.join(','));
   };
 
-  const UserView = () => {
+  const UserView: FunctionComponent = () => {
     counts.userView += 1;
-    const entity = useAtomValue(userAtom) as Record<string, unknown> | undefined;
-    return createElement('div', { 'data-testid': 'u1' }, entity?.name as string);
+    const entity = useAtomValue(userAtom);
+    return createElement('div', { 'data-testid': 'u1' }, asText(entity?.name));
   };
 
   render(

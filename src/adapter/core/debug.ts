@@ -1,37 +1,30 @@
-import type { Atom } from 'jotai/vanilla';
 import {
   entityRegistryKey,
   type AdapterRegistry
 } from '../common/atom-graph-registry';
-import type { AdapterStore } from '../common/types';
+import type { AdapterStore, EntityRecord } from '../common/types';
 import type {
   GraphAdapterDebug,
   GraphAtomSelectors,
-  GraphBucketMap,
-  GraphBucketKey,
   GraphEntityAtomDebugEntry,
   GraphEntityAtomSummary,
   GraphEntityAtomVerification
 } from './types';
 
-type SubscribableStore = AdapterStore & {
-  sub?: <Value>(atom: Atom<Value>, listener: () => void) => () => void;
-};
-
-type CreateGraphDebugToolsInput<TBuckets extends GraphBucketMap> = {
+type CreateGraphDebugToolsInput = {
   store: AdapterStore;
   registry: AdapterRegistry;
-  selectors: GraphAtomSelectors<TBuckets>;
+  selectors: GraphAtomSelectors;
 };
 
-const toEntityKey = <TBuckets extends GraphBucketMap>(
-  entry: Pick<GraphEntityAtomDebugEntry<TBuckets>, 'bucketKey' | 'id'>
+const toEntityKey = (
+  entry: Pick<GraphEntityAtomDebugEntry, 'bucketKey' | 'id'>
 ) => {
   return `${entry.bucketKey}:${entry.id}`;
 };
 
-const summarizeEntityAtomsFromEntries = <TBuckets extends GraphBucketMap>(
-  entries: GraphEntityAtomDebugEntry<TBuckets>[],
+const summarizeEntityAtomsFromEntries = (
+  entries: GraphEntityAtomDebugEntry[],
   bucketKey?: string
 ): GraphEntityAtomSummary => {
   const uniqueEntityKeys = new Set(entries.map(toEntityKey));
@@ -101,11 +94,15 @@ const verifyEntityAtomSummary = (
   };
 };
 
-export const createGraphDebugTools = <TBuckets extends GraphBucketMap>({
+/**
+ * Builds the debug tools. Not generic, for the same reason as
+ * `createGraphSelectors`: it reads the string-keyed registry directly.
+ */
+export const createGraphDebugTools = ({
   store,
   registry,
   selectors
-}: CreateGraphDebugToolsInput<TBuckets>): GraphAdapterDebug<TBuckets> => {
+}: CreateGraphDebugToolsInput): GraphAdapterDebug => {
   const atomDebugIds = new WeakMap<object, number>();
   let nextAtomDebugId = 1;
 
@@ -121,15 +118,13 @@ export const createGraphDebugTools = <TBuckets extends GraphBucketMap>({
     return next;
   };
 
-  const listEntityAtoms = (
-    entityType?: GraphBucketKey<TBuckets>
-  ): GraphEntityAtomDebugEntry<TBuckets>[] => {
+  const listEntityAtoms = (entityType?: string): GraphEntityAtomDebugEntry[] => {
     const entityTypes =
       typeof entityType === 'string'
         ? [entityType]
-        : (store.get(registry.entityTypeKeysAtom) as Array<GraphBucketKey<TBuckets>>);
+        : store.get(registry.entityTypeKeysAtom);
 
-    const result: GraphEntityAtomDebugEntry<TBuckets>[] = [];
+    const result: GraphEntityAtomDebugEntry[] = [];
 
     for (const currentEntityType of entityTypes) {
       const orderAtom = registry.orderAtoms.get(currentEntityType);
@@ -164,32 +159,26 @@ export const createGraphDebugTools = <TBuckets extends GraphBucketMap>({
     return result;
   };
 
-  const summarizeEntityAtoms = (
-    bucketKey?: GraphBucketKey<TBuckets>
-  ): GraphEntityAtomSummary => {
+  const summarizeEntityAtoms = (bucketKey?: string): GraphEntityAtomSummary => {
     const entities = listEntityAtoms(bucketKey);
-    return summarizeEntityAtomsFromEntries<TBuckets>(entities, bucketKey);
+    return summarizeEntityAtomsFromEntries(entities, bucketKey);
   };
 
   const verifyEntityAtoms = (
-    bucketKey?: GraphBucketKey<TBuckets>
+    bucketKey?: string
   ): GraphEntityAtomVerification => {
     const summary = summarizeEntityAtoms(bucketKey);
     return verifyEntityAtomSummary(summary);
   };
 
-  const logEntityAtoms = (
-    bucketKey?: GraphBucketKey<TBuckets>
-  ): void => {
+  const logEntityAtoms = (bucketKey?: string): void => {
     console.info('[graph-adapter] entity atom entries', {
       bucketKey,
       entities: listEntityAtoms(bucketKey)
     });
   };
 
-  const logEntityAtomSummary = (
-    bucketKey?: GraphBucketKey<TBuckets>
-  ): void => {
+  const logEntityAtomSummary = (bucketKey?: string): void => {
     const verification = verifyEntityAtoms(bucketKey);
 
     console.info('[graph-adapter] entity atom summary', {
@@ -200,28 +189,19 @@ export const createGraphDebugTools = <TBuckets extends GraphBucketMap>({
     });
   };
 
-  const subscribeEntity = <K extends GraphBucketKey<TBuckets>>(
-    entityType: K,
+  const subscribeEntity = (
+    entityType: string,
     id: string,
-    listener: (value: TBuckets[K] | undefined) => void
-  ): (() => void) | undefined => {
+    listener: (value: EntityRecord | undefined) => void
+  ): (() => void) => {
     const selector = selectors.entityAtom(entityType, id);
-    const subscribableStore = store as SubscribableStore;
 
     const emit = () => {
-      listener(subscribableStore.get(selector));
+      listener(store.get(selector));
     };
 
-    if (!subscribableStore.sub) {
-      emit();
-      console.warn(
-        '[graph-adapter] store does not expose sub(atom, listener); subscribeEntity is no-op.'
-      );
-      return undefined;
-    }
-
     emit();
-    return subscribableStore.sub(selector, emit);
+    return store.sub(selector, emit);
   };
 
   return {

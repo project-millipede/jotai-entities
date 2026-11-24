@@ -1,13 +1,14 @@
 import type { Atom } from 'jotai/vanilla';
 import type {
+  AdapterMutationEvent,
   AdapterOptions,
   AdapterStore,
   BucketKey,
+  BucketRelationPath,
   DeleteEntityPatch,
   EntityBucketMap,
   EntityMergePatch,
-  NormalizedPayload,
-  RelationPath
+  NormalizedPayload
 } from '../common/types';
 import type { EntityCrudUtils } from '../common/crud-utils';
 
@@ -51,7 +52,7 @@ export type GraphAtomSelectors<
   relationPathListAtom: <K extends GraphBucketKey<TBuckets>>(
     entityType: K,
     id: string
-  ) => Atom<Array<RelationPath<TBuckets[K]>>>;
+  ) => Atom<Array<BucketRelationPath<TBuckets, K>>>;
 
   /**
    * Atom of relation ids for one relation path on one entity.
@@ -60,7 +61,7 @@ export type GraphAtomSelectors<
   relationIdListAtom: <K extends GraphBucketKey<TBuckets>>(
     entityType: K,
     id: string,
-    relationPath: RelationPath<TBuckets[K]>
+    relationPath: BucketRelationPath<TBuckets, K>
   ) => Atom<string[] | undefined>;
 };
 
@@ -115,7 +116,7 @@ export type GraphAdapterDebug<
     bucketKey: K,
     id: string,
     listener: (value: TBuckets[K] | undefined) => void
-  ) => (() => void) | undefined;
+  ) => () => void;
 };
 
 export type GraphRelationIdsInput<
@@ -124,7 +125,7 @@ export type GraphRelationIdsInput<
 > = {
   bucketKey: K;
   id: string;
-  relationPath: RelationPath<TBuckets[K]>;
+  relationPath: BucketRelationPath<TBuckets, K>;
 };
 
 export type GraphRelationIdsWriteInput<
@@ -171,24 +172,38 @@ export type GraphRelationOpsApi<
   ) => boolean;
 };
 
+/**
+ * `TResult` (here and on the types below) is the type of a payload's `result`:
+ * what `ingest.normalized` accepts and `query.result()` gives back.
+ *
+ * - Adapters bound to a schema or registry derive it from the schema.
+ * - A plain `createGraphAdapter` cannot know it, so it defaults to `unknown`:
+ *   the result is then whatever the caller put into the payload. Pass it as
+ *   the second type argument to have it typed.
+ */
 export type GraphAdapterRuntime<
-  TBuckets extends GraphBucketMap = GraphBucketMap
+  TBuckets extends GraphBucketMap = GraphBucketMap,
+  TResult = unknown
 > = {
   store: AdapterStore;
   entityTypeKeysAtom: Atom<string[]>;
-  resultAtom: Atom<unknown>;
-  ingestNormalizedPayload: (payload: NormalizedPayload<TBuckets>) => void;
+  resultAtom: Atom<TResult | undefined>;
+  ingestNormalizedPayload: (
+    payload: NormalizedPayload<TBuckets, TResult>
+  ) => void;
   selectors: GraphAtomSelectors<TBuckets>;
 };
 
 export type GraphAdapterIngestApi<
-  TBuckets extends GraphBucketMap = GraphBucketMap
+  TBuckets extends GraphBucketMap = GraphBucketMap,
+  TResult = unknown
 > = {
-  normalized: (payload: NormalizedPayload<TBuckets>) => void;
+  normalized: (payload: NormalizedPayload<TBuckets, TResult>) => void;
 };
 
 export type GraphAdapterQueryApi<
-  TBuckets extends GraphBucketMap = GraphBucketMap
+  TBuckets extends GraphBucketMap = GraphBucketMap,
+  TResult = unknown
 > = {
   bucket: <K extends GraphBucketKey<TBuckets>>(
     bucketKey: K
@@ -196,18 +211,23 @@ export type GraphAdapterQueryApi<
     entityRecord: (id: string) => TBuckets[K] | undefined;
     relationIdList: (
       id: string,
-      relationPath: RelationPath<TBuckets[K]>
+      relationPath: BucketRelationPath<TBuckets, K>
     ) => string[];
     idList: () => string[];
   };
-  result: () => unknown;
+  /**
+   * The `result` of the most recently ingested payload, or `undefined` when
+   * nothing has been ingested yet.
+   */
+  result: () => TResult | undefined;
 };
 
 export type GraphAdapterHandle<
-  TBuckets extends GraphBucketMap = GraphBucketMap
+  TBuckets extends GraphBucketMap = GraphBucketMap,
+  TResult = unknown
 > = {
   store: AdapterStore;
-  ingest: GraphAdapterIngestApi<TBuckets>;
+  ingest: GraphAdapterIngestApi<TBuckets, TResult>;
 
   /**
    * Snapshot read API (imperative mode).
@@ -221,7 +241,7 @@ export type GraphAdapterHandle<
    * const post = adapter.query.bucket('posts').entityRecord(postId);
    * ```
    */
-  query: GraphAdapterQueryApi<TBuckets>;
+  query: GraphAdapterQueryApi<TBuckets, TResult>;
 
   /**
    * Reactive read API (tracked mode).
@@ -284,10 +304,17 @@ export type GraphAdapterHandle<
 
 export type GraphAdapterOptions = AdapterOptions;
 
+/**
+ * The event passed to `options.onMutation`. A discriminated union: switch on
+ * `kind` to reach the fields of one variant.
+ */
+export type GraphAdapterMutationEvent = AdapterMutationEvent;
+
 export type GraphAdapterStore = AdapterStore;
 export type GraphNormalizedPayload<
-  TBuckets extends GraphBucketMap = GraphBucketMap
-> = NormalizedPayload<TBuckets>;
+  TBuckets extends GraphBucketMap = GraphBucketMap,
+  TResult = unknown
+> = NormalizedPayload<TBuckets, TResult>;
 export type GraphRelationOpsPatch<
   TBuckets extends GraphBucketMap = GraphBucketMap,
   K extends GraphBucketKey<TBuckets> = GraphBucketKey<TBuckets>

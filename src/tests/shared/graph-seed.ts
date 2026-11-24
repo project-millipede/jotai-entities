@@ -1,4 +1,5 @@
 import type { GraphNormalizedPayload } from '../../adapter';
+import { isStringArray } from '../../utils/string-array';
 
 /**
  * Canonical normalized graph seed used across adapter/reactivity tests.
@@ -31,19 +32,14 @@ export const createGraphSeedPayload = (): GraphNormalizedPayload => {
 export const getGraphSeedBaseline = () => {
   const seed = createGraphSeedPayload();
   const postsBucket = seed.entities.posts ?? {};
-  const p1 = postsBucket.p1 as
-    | {
-        title?: unknown;
-        comments?: unknown;
-      }
-    | undefined;
+  const p1 = postsBucket.p1;
+  const title = p1?.title;
+  const comments = p1?.comments;
 
   return {
     postsOrder: Object.keys(postsBucket),
     postsSize: Object.keys(postsBucket).length,
-    p1Title: (p1?.title as string | undefined) ?? undefined,
-    p1CommentIds: Array.isArray(p1?.comments)
-      ? (p1?.comments as string[])
-      : ([] as string[])
+    p1Title: typeof title === 'string' ? title : undefined,
+    p1CommentIds: isStringArray(comments) ? comments : []
   };
 };

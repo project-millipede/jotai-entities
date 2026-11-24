@@ -1,14 +1,18 @@
 /**
  * Checks whether a value is an array.
  *
- * Wrapper around `Array.isArray` that acts as a TypeScript **type guard**
- * (`value is T[]`). Note: `T` is not validated at runtime.
+ * Use this instead of a bare `Array.isArray`: the built-in narrows an
+ * `unknown` value to `any[]`, which silently switches off type checking for
+ * every element read afterwards. This guard narrows to `unknown[]`, so each
+ * element still has to be checked before use.
  *
- * @typeParam T  Assumed element type (defaults to `unknown`).
+ * It deliberately takes no type parameter. The element type is not validated
+ * at runtime, so a caller-supplied one would be a cast in disguise.
+ *
  * @param value  Value to test.
  * @returns      `true` if `value` is an array.
  */
-export function isArray<T = unknown>(value: unknown): value is T[] {
+export function isArray(value: unknown): value is unknown[] {
   return Array.isArray(value);
 }
 
@@ -34,23 +38,24 @@ export function isArray<T = unknown>(value: unknown): value is T[] {
  * - This function is a **type guard** because it returns a type predicate
  *   (`value is ...`).
  * - When it returns `true`, TypeScript will narrow `value` to
- *   `Record<PropertyKey, T>` in that branch.
- * - The generic `T` is a compile-time hint only; it is **not** validated at
- *   runtime.
+ *   `Record<PropertyKey, unknown>` in that branch.
+ * - It deliberately takes no type parameter. The property values are not
+ *   validated at runtime, so a caller-supplied value type would be a cast in
+ *   disguise; each value has to be checked before use.
  *
- * @typeParam T
- *   The (assumed) type of the object's property values after a successful check.
  * @param value
  *   The value to test.
  * @returns
  *   `true` if `value` is a plain object; otherwise `false`.
  */
-export function isPlainObject<T = unknown>(
+export function isPlainObject(
   value: unknown
-): value is Record<PropertyKey, T> {
+): value is Record<PropertyKey, unknown> {
   if (typeof value !== 'object' || value === null) return false;
 
-  const proto = Object.getPrototypeOf(value);
+  // `Reflect.getPrototypeOf` is typed `object | null`.
+  // `Object.getPrototypeOf` does the same for an object but is typed `any`.
+  const proto = Reflect.getPrototypeOf(value);
   return proto === null || proto === Object.prototype;
 }
 

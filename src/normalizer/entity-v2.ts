@@ -1,8 +1,21 @@
-import { Denormalizer } from './denormalize';
-import { Normalizer } from './normalize';
-// import type { CircularMark, EntityId, EntitySchemaDefinition } from './types-original';
-import type { CircularMark, EntityId, EntitySchemaDefinition } from './types';
-import { isEntityId, nonNullable } from './utils';
+import type { Denormalizer } from './denormalize';
+import type { Normalizer } from './normalize';
+import type {
+  CircularMark,
+  EntityFields,
+  EntityId,
+  EntitySchemaDefinition,
+  EntitySchemaNode,
+  NoUnknownFields,
+  SchemaNode,
+  SchemaObjectNode
+} from './types';
+import {
+  isArraySchema,
+  isEntityId,
+  isEntitySchema,
+  nonNullable
+} from './utils';
 import {
   mergeEntityRecord,
   type MergeFieldPolicies,
@@ -29,12 +42,10 @@ import { isRecord } from '../utils/guards';
  */
 
 /**
- * A helper type representing the entries (key/value pairs) in an entity schema definition.
+ * The entries of an entity schema definition: field name and the schema node
+ * declared for that field.
  */
-export type DefinitionEntries<S extends EntitySchemaDefinition<object>> = [
-  keyof S & string,
-  NonNullable<S[keyof S & string]>
-][];
+export type DefinitionEntries = Array<[field: string, schema: SchemaNode]>;
 
 export type EntityMergeOptionsResolver = (
   entityKey: string
@@ -63,35 +74,24 @@ export const configureEntityMergeOptionsResolver = (
  * - Plain nested schema objects are traversed recursively.
  */
 const collectRelationIdArrayPaths = (
-  schemaNode: unknown,
+  schemaNode: SchemaNode,
   path: readonly string[],
   output: Set<string>
 ): void => {
-  const isEntitySchemaNode = (
-    value: unknown
-  ): value is EntitySchema<any, string, any> => {
-    return value instanceof EntitySchema;
-  };
-
-  if (isEntitySchemaNode(schemaNode)) {
+  if (isEntitySchema(schemaNode)) {
     return;
   }
 
-  if (Array.isArray(schemaNode)) {
+  if (isArraySchema(schemaNode)) {
     const elementSchema = schemaNode[0];
-    if (isEntitySchemaNode(elementSchema) && path.length > 0) {
+    if (isEntitySchema(elementSchema) && path.length > 0) {
       output.add(path.join('.'));
     }
     return;
   }
 
-  if (!schemaNode || typeof schemaNode !== 'object') {
-    return;
-  }
-
-  const schemaRecord = schemaNode as Record<string, unknown>;
-  for (const key of stringKeysOf(schemaRecord)) {
-    const childSchema = schemaRecord[key];
+  for (const key of stringKeysOf(schemaNode)) {
+    const childSchema = schemaNode[key];
     if (!nonNullable(childSchema)) {
       continue;
     }
@@ -101,7 +101,7 @@ const collectRelationIdArrayPaths = (
 };
 
 const inferMergeOptionsFromSchema = (
-  schema: EntitySchema<any, string, any>
+  schema: EntitySchemaNode
 ): MergeOptions | undefined => {
   const relationIdPaths = new Set<string>();
   collectRelationIdArrayPaths(schema.definition, [], relationIdPaths);
@@ -110,9 +110,9 @@ const inferMergeOptionsFromSchema = (
     return undefined;
   }
 
-  const fieldPolicies = Object.fromEntries(
+  const fieldPolicies: MergeFieldPolicies = Object.fromEntries(
     [...relationIdPaths].map(path => [path, relationIdOpsPolicy])
-  ) as MergeFieldPolicies;
+  );
 
   return { fieldPolicies };
 };
@@ -146,9 +146,7 @@ const mergeOptions = (
  * 1) inferred from schema definition
  * 2) application override from configureEntityMergeOptionsResolver
  */
-const resolveMergeOptionsForEntity = (
-  schema: EntitySchema<any, string, any>
-) => {
+const resolveMergeOptionsForEntity = (schema: EntitySchemaNode) => {
   const inferred = inferMergeOptionsFromSchema(schema);
   const override = entityMergeOptionsResolver?.(schema.key);
   return mergeOptions(inferred, override);
@@ -158,17 +156,13 @@ const resolveMergeOptionsForEntity = (
  * Merge helper used by normalize() collision path.
  */
 function mergeStrategy(
-  schema: EntitySchema<any, string, any>,
-  existing: object,
-  incoming: Record<string, unknown>
-): Record<string, unknown> {
+  schema: EntitySchemaNode,
+  existing: EntityFields,
+  incoming: EntityFields
+): EntityFields {
   const options = resolveMergeOptionsForEntity(schema);
 
-  return mergeEntityRecord(
-    existing as Record<string, unknown>,
-    incoming,
-    options
-  ) as Record<string, unknown>;
+  return mergeEntityRecord(existing, incoming, options);
 }
 
 /**
@@ -180,11 +174,25 @@ function mergeStrategy(
 export class EntitySchema<
   Input extends object,
   Key extends string,
-  Definition extends EntitySchemaDefinition<Input> = {}
-> {
+  Definition extends SchemaObjectNode = {}
+> implements EntitySchemaNode<Input, Key, Definition> {
+  /**
+   * Phantom carrier for the `Input` type parameter.
+   *
+   * Type-only (`declare` emits no code); never read or written at runtime.
+   * The type utilities in `./types` read `Input` off this property.
+   */
+  declare readonly _Input: Input;
+
+  /**
+   * @param key Bucket name under which entities of this schema are stored.
+   * @param definition Relations of this entity. Required: pass `{}` for an
+   *   entity without relations. (A default of `{}` cannot be typed as an
+   *   arbitrary `Definition` without a cast.)
+   */
   constructor(
     public key: Key,
-    public definition: Definition = {} as Definition
+    public definition: Definition
   ) {}
 
   /**
@@ -223,11 +231,18 @@ export class EntitySchema<
    * @returns The current schema (`this`), but re-typed to include the merged
    *          fields from `CircularAwareDefinition`.
    */
-  define<CircularAwareDefinition extends EntitySchemaDefinition<Input>>(
+  define<
+    CircularAwareDefinition extends EntitySchemaDefinition<Input> &
+      SchemaObjectNode &
+      NoUnknownFields<Input, CircularAwareDefinition>
+  >(
     definition:
       | CircularAwareDefinition
       | ((self: this & CircularMark) => CircularAwareDefinition)
   ): EntitySchema<Input, Key, Definition & CircularAwareDefinition> {
+    // `CircularMark` is a type-level brand with no runtime counterpart: the
+    // callback receives this very object. The brand only tells the type
+    // engine where to stop expanding a self-reference.
     const extendedDefinition =
       typeof definition === 'function'
         ? definition(this as this & CircularMark)
@@ -235,7 +250,12 @@ export class EntitySchema<
 
     Object.assign(this.definition, extendedDefinition);
 
-    return this as unknown as EntitySchema<
+    // Same object, wider definition: `Object.assign` above has just added the
+    // new fields, which the static type of this schema cannot reflect by
+    // itself. Narrowing from the declared type to the extended one is a plain
+    // downcast (every `Definition & X` is a `Definition`).
+    const extended: EntitySchema<Input, Key, Definition> = this;
+    return extended as EntitySchema<
       Input,
       Key,
       Definition & CircularAwareDefinition
@@ -246,7 +266,7 @@ export class EntitySchema<
    * Extracts the entity's ID from the "id" property.
    */
   getId(input: Input): EntityId | undefined {
-    const id = (input as Record<string, unknown>)['id'];
+    const id = isRecord(input) ? input['id'] : undefined;
     return isEntityId(id) ? id : undefined;
   }
 
@@ -260,27 +280,18 @@ export class EntitySchema<
   /**
    * Returns the entries in the entity schema definition.
    */
-  definitionEntries(): DefinitionEntries<Definition> {
-    return stringKeysOf(this.definition)
-      .map(
-        (
-          key
-        ): [
-          keyof Definition & string,
-          Definition[keyof Definition & string]
-        ] => [
-          key as keyof Definition & string,
-          this.definition[key] as Definition[keyof Definition & string]
-        ]
-      )
-      .filter(
-        (
-          entry
-        ): entry is [
-          keyof Definition & string,
-          NonNullable<Definition[keyof Definition & string]>
-        ] => nonNullable(entry[1])
-      );
+  definitionEntries(): DefinitionEntries {
+    const definition: SchemaObjectNode = this.definition;
+    const entries: DefinitionEntries = [];
+
+    for (const field of stringKeysOf(definition)) {
+      const fieldSchema = definition[field];
+      if (nonNullable(fieldSchema)) {
+        entries.push([field, fieldSchema]);
+      }
+    }
+
+    return entries;
   }
 
   /**
@@ -326,7 +337,7 @@ export class EntitySchema<
     visitor.cache.set(input, id);
 
     // Clone input as entity base; id is validated version of input.id
-    const processedEntity: Record<string, unknown> = {
+    const processedEntity: EntityFields = {
       ...input,
       id
     };
@@ -342,19 +353,16 @@ export class EntitySchema<
       }
     });
 
-    const bucket = visitor.entities[this.key];
-    const existing = bucket?.[id];
+    const existing = visitor.entities[this.key]?.[id];
 
-    if (existing !== undefined) {
-      // Merge with existing or store as new entity.
-      const merged = mergeStrategy(this, existing, processedEntity);
+    // Merge with the entity already stored under this id, or store as new.
+    // Stored entities are always objects; the guard narrows the bucket's
+    // `object` to the field record the merge engine works on.
+    const entity = isRecord(existing)
+      ? mergeStrategy(this, existing, processedEntity)
+      : processedEntity;
 
-      // Ensure bucket exists, then store
-      const target = bucket ?? (visitor.entities[this.key] = {});
-      target[id] = merged;
-    } else {
-      visitor.addEntity(this as any, id, processedEntity);
-    }
+    visitor.addEntity(this, id, entity);
 
     // ASCEND: Normalization complete.
     // Return ID - full data is in visitor.entities.
@@ -401,7 +409,7 @@ export class EntitySchema<
    *     ]
    *   }
    */
-  denormalize(entity: Record<string, unknown>, visitor: Denormalizer) {
+  denormalize(entity: EntityFields, visitor: Denormalizer): EntityFields {
     this.definitionEntries().forEach(([key, schema]) => {
       if (Object.hasOwn(entity, key)) {
         // DESCEND: Expand relation IDs to full objects.

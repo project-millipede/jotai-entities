@@ -10,15 +10,17 @@ import {
   ensureEntityRelationSlotAtom,
   removeEntity,
   type AdapterRegistry,
-  type EntityRelationMap
+  type EntityRelationMap,
+  type RelationIdsAtom
 } from './atom-graph-registry';
 import { applyNormalizedRelationOps } from './relation-store';
+import { declaredListRelationPaths } from './schema-relations';
 import type {
   AdapterStore,
   DeleteEntityPatch,
   EntityMergePatch,
   EntityRecord,
-  NormalizedPayload,
+  IngestPayload,
   RelationOpsPatch
 } from './types';
 import { RELATION_OP_KIND } from './types';
@@ -26,7 +28,7 @@ import {
   areStringArraysEqual,
   dedupeStringArray
 } from '../../utils/string-array';
-import { isPlainObject } from '../../utils/guards';
+import { isArray, isPlainObject, isRecord } from '../../utils/guards';
 import { stringKeysOf } from '../../utils/type-utils';
 
 const isEntityRecord = (value: unknown): value is EntityRecord => {
@@ -38,7 +40,7 @@ const areEntityValuesEqual = (left: unknown, right: unknown): boolean => {
     return true;
   }
 
-  if (Array.isArray(left) && Array.isArray(right)) {
+  if (isArray(left) && isArray(right)) {
     if (left.length !== right.length) {
       return false;
     }
@@ -53,8 +55,8 @@ const areEntityValuesEqual = (left: unknown, right: unknown): boolean => {
   }
 
   if (isPlainObject(left) && isPlainObject(right)) {
-    const leftRecord = left as Record<string, unknown>;
-    const rightRecord = right as Record<string, unknown>;
+    const leftRecord: Record<string, unknown> = left;
+    const rightRecord: Record<string, unknown> = right;
     const leftKeys = stringKeysOf(leftRecord);
     const rightKeys = stringKeysOf(rightRecord);
     if (leftKeys.length !== rightKeys.length) {
@@ -121,13 +123,24 @@ const resolveRelationIdsAfterPatch = (
 export const ingestNormalizedPayload = (
   store: AdapterStore,
   registry: AdapterRegistry,
-  payload: NormalizedPayload
+  payload: IngestPayload
 ): void => {
-  for (const bucketKey of stringKeysOf(payload.entities)) {
-    const bucket = payload.entities[bucketKey];
-    if (!bucket) {
+  const buckets = payload.entities;
+  if (!isRecord(buckets)) {
+    return;
+  }
+
+  for (const bucketKey of stringKeysOf(buckets)) {
+    const bucket = buckets[bucketKey];
+    if (!isRecord(bucket)) {
       continue;
     }
+
+    // Read once per bucket: the same declaration applies to all its entities.
+    const declaredPaths = declaredListRelationPaths(
+      registry.relationResolver,
+      bucketKey
+    );
 
     for (const id of stringKeysOf(bucket)) {
       const candidate = bucket[id];
@@ -145,7 +158,8 @@ export const ingestNormalizedPayload = (
         registry,
         bucketKey,
         id,
-        candidate
+        candidate,
+        declaredPaths
       );
 
       if (!areEntityValuesEqual(existingEntity, nextEntity)) {
@@ -192,7 +206,8 @@ export const applyEntityMergePatch = (
     registry,
     patch.bucketKey,
     patch.id,
-    mergedEntity
+    mergedEntity,
+    declaredListRelationPaths(registry.relationResolver, patch.bucketKey)
   );
 
   const changed = !Object.is(existingEntity, syncedEntity);
@@ -229,7 +244,7 @@ export const applyRelationOps = (
   const existingEntity = store.get(entityAtom);
   const currentPathValue = getValueAtPath(existingEntity, patch.relationPath);
   const fallbackIds = dedupeStringArray(
-    Array.isArray(currentPathValue) ? currentPathValue : []
+    isArray(currentPathValue) ? currentPathValue : []
   );
 
   const relationSlotAtom = ensureEntityRelationSlotAtom(
@@ -239,7 +254,8 @@ export const applyRelationOps = (
   );
 
   const relationSlotValue = store.get(relationSlotAtom);
-  const currentRelationMap: EntityRelationMap = relationSlotValue ?? new Map();
+  const currentRelationMap: EntityRelationMap =
+    relationSlotValue ?? new Map<string, RelationIdsAtom>();
   let nextRelationMap = currentRelationMap;
   let relationIdsAtom = currentRelationMap.get(patch.relationPath);
 

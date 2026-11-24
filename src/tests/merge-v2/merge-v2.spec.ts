@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { mergeEntityRecord, type MergeOptions } from '../../merge-v2';
 import type { TestScenario } from '../shared/types';
+import { isRecord } from '../../utils/guards';
 
 type MergeScenarioInput = {
   existing: Record<string, unknown>;
@@ -19,11 +20,11 @@ const readPath = (record: Record<string, unknown>, path: string): unknown => {
   let cursor: unknown = record;
 
   for (const key of keys) {
-    if (!cursor || typeof cursor !== 'object') {
+    if (!isRecord(cursor)) {
       return undefined;
     }
 
-    cursor = (cursor as Record<string, unknown>)[key];
+    cursor = cursor[key];
   }
 
   return cursor;

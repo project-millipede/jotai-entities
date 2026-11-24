@@ -29,6 +29,13 @@ type JotaiSubScenarioExpected = {
   warningCallCount: number;
 };
 
+/**
+ * What `subscribeEntity` calls back with on an adapter without a bucket map.
+ * Giving the mock this type keeps its recorded calls typed; a bare `vi.fn()`
+ * records them as `any[]`.
+ */
+type EntityListener = (value: Record<string, unknown> | undefined) => void;
+
 const createSinglePostPayload = () => {
   return {
     entities: {
@@ -108,23 +115,27 @@ describe('Jotai sub subscription contract', () => {
 
   test.for(scenarios)('[$id] $description', ({ input, expected }) => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const listener = vi.fn();
+    const listener = vi.fn<EntityListener>();
 
     const { crud, debug } = input.build();
     const unsubscribe = debug.subscribeEntity('posts', 'p1', listener);
-
-    if (!unsubscribe) {
-      throw new Error('Expected unsubscribe function when using Jotai store.sub');
-    }
 
     input.beforeMutation?.({ unsubscribe });
     input.runMutation({ crud });
 
     expect(typeof unsubscribe).toBe(expected.unsubscribeType);
     expect(listener).toHaveBeenCalledTimes(expected.listenerCallCount);
-    expect(listener).toHaveBeenLastCalledWith(
-      expect.objectContaining({ id: 'p1', title: expected.listenerLastTitle })
-    );
+
+    // Same check as `toHaveBeenLastCalledWith(expect.objectContaining(...))`:
+    // exactly one argument, carrying at least these fields. Written against
+    // the recorded call because `expect.objectContaining` is typed `any`.
+    const lastCall = listener.mock.lastCall;
+    expect(lastCall).toHaveLength(1);
+    expect(lastCall?.[0]).toMatchObject({
+      id: 'p1',
+      title: expected.listenerLastTitle
+    });
+
     expect(warnSpy).toHaveBeenCalledTimes(expected.warningCallCount);
 
     warnSpy.mockRestore();

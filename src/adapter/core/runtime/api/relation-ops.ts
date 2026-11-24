@@ -11,15 +11,20 @@ import type {
   GraphRelationIdsWriteInput,
   GraphRelationOpsApi
 } from '../../types';
-import type { ReadEntityFn, GraphAdapterWritePrimitives } from '../types';
+import type {
+  GraphAdapterWritePrimitives,
+  IsListRelationPathFn,
+  ReadEntityFn
+} from '../types';
 
 import { hasTargetEntity } from '../utils';
 
 const buildRelationOps = <TBuckets extends GraphBucketMap>(input: {
   readEntity: ReadEntityFn<TBuckets>;
   writePrimitives: GraphAdapterWritePrimitives<TBuckets>;
+  isListRelationPath: IsListRelationPathFn;
 }): GraphRelationOpsApi<TBuckets> => {
-  const { readEntity, writePrimitives } = input;
+  const { readEntity, writePrimitives, isListRelationPath } = input;
 
   const applyRelationOperation = <K extends GraphBucketKey<TBuckets>>(
     relationInput: GraphRelationIdsWriteInput<TBuckets, K>,
@@ -31,6 +36,14 @@ const buildRelationOps = <TBuckets extends GraphBucketMap>(input: {
     }
 
     if (!hasTargetEntity(readEntity, relationInput)) {
+      return false;
+    }
+
+    // Bound to a schema: a relation op on a field the schema does not declare
+    // as a list relation would rewrite plain data as if it were ids.
+    if (
+      !isListRelationPath(relationInput.bucketKey, relationInput.relationPath)
+    ) {
       return false;
     }
 

@@ -1,40 +1,19 @@
 import type {
+  EntityFields,
   EntityId,
+  Entities,
+  EntitySchemaNode,
+  ExtractInputType,
   NormalizedEntities,
   NormalizedResult,
-  Entities // <-- The base runtime dictionary shape from your types
+  SchemaArrayNode,
+  SchemaNode,
+  SchemaObjectNode
 } from './types';
 
-import { isEntityId, isEntitySchema, isObject, nonNullable } from './utils';
+import { isArraySchema, isEntityId, isEntitySchema, nonNullable } from './utils';
+import { isArray, isRecord } from '../utils/guards';
 import { stringKeysOf } from '../utils/type-utils';
-import { isArray } from '../utils/type-guards';
-import { EntitySchema } from './entity-v2';
-// import { ExtractInputType } from './types/types.input';
-import { ExtractInputType } from './types/all';
-
-// ============================================================================
-// STRUCTURAL INPUT EXTRACTOR
-// ============================================================================
-
-/**
- * Mathematically reverses a schema to determine the original input type it represents.
- * Replaces the old `SchemaInputType`.
- * Uses pure structural inference (no `AnySchema` aliases needed).
- */
-// export type ExtractInputType<S> =
-//   // 1. If it's an Entity, extract its `Input` generic.
-//   S extends EntitySchema<infer Input, infer Key, infer Definition>
-//     ? Input
-//     : // 2. If it's an Array, recursively extract the elements.
-//       S extends readonly (infer ElementSchema)[]
-//       ? ExtractInputType<ElementSchema>[]
-//       : // 3. If it's an Object, recursively extract all values.
-//         S extends Record<string, unknown>
-//         ? {
-//             [K in keyof S]: ExtractInputType<S[K]>;
-//           }
-//         : // 4. Fallback
-//           never;
 
 // ============================================================================
 // DENORMALIZER CLASS (Strictly Typed, Non-Generic)
@@ -43,9 +22,14 @@ import { ExtractInputType } from './types/all';
 /**
  * By NOT making this class generic, we completely avoid TypeScript's "Excessive stack depth"
  * compiler crashes. The class only needs to know it operates on a valid `Entities` dictionary.
+ *
+ * Typing convention, same as `Normalizer`: `schema` is always a `SchemaNode`
+ * and is narrowed with guards; `input` and the returned value are the caller's
+ * data and therefore `unknown`.
  */
 export class Denormalizer {
-  cache: Record<string, object> = {};
+  // `${bucket}-${id}` -> the copy being built for that entity. Breaks cycles.
+  cache: Record<string, EntityFields> = {};
 
   // Strictly typed to the base dictionary shape.
   public entities: Entities;
@@ -59,35 +43,30 @@ export class Denormalizer {
 
   /**
    * Retrieves an entity from the normalized database.
-   * Completely cast-free and strictly typed!
    */
-  getEntity(input: EntityId, schema: EntitySchema<object, string>) {
+  getEntity(input: EntityId, schema: EntitySchemaNode): object | undefined {
     return this.entities[schema.key]?.[input];
   }
 
   /**
    * Iterates through an array and recursively denormalizes its items.
    */
-  visitArray(input: unknown, schema: readonly unknown[]) {
-    const [localSchema] = schema;
+  visitArray(input: unknown, schema: SchemaArrayNode): unknown {
+    const elementSchema = schema[0];
 
-    if (isArray(input)) {
-      return input.map(value => this.visit(value, localSchema));
+    // Not a list, or `[]` declares no element schema: nothing to expand.
+    if (!isArray(input) || elementSchema === undefined) {
+      return input;
     }
 
-    return input;
+    return input.map(value => this.visit(value, elementSchema));
   }
 
   /**
    * Iterates through an object's keys and recursively denormalizes its properties.
    */
-  visitObject(input: unknown, schema: Record<string, unknown>) {
-    if (!isObject(input)) return input;
-
-    // Safely cast the input to a Record so we can iterate over it
-    const result: Record<string, unknown> = {
-      ...(input as Record<string, unknown>)
-    };
+  visitObject(input: EntityFields, schema: SchemaObjectNode): EntityFields {
+    const result: EntityFields = { ...input };
 
     for (const key of stringKeysOf(schema)) {
       const localSchema = schema[key];
@@ -103,49 +82,39 @@ export class Denormalizer {
   /**
    * Handles the lookup, caching, and cycle-breaking for a specific Entity.
    */
-  visitEntity(
-    id: EntityId,
-    schema: EntitySchema<object, string> & {
-      // Safely defining optional class methods so TS knows they might exist
-      fallback?: (id: EntityId) => object | undefined;
-      denormalize?: (entity: object, context: Denormalizer) => void;
-    }
-  ) {
+  visitEntity(id: EntityId, schema: EntitySchemaNode): unknown {
     const { cache } = this;
     const key = `${schema.key}-${id}`;
 
     // If we've already processed this entity (even partially), return it to break cycles.
-    if (cache[key]) {
-      return cache[key];
+    const cached = cache[key];
+    if (cached) {
+      return cached;
     }
 
-    // Attempt to get entity, use fallback if it exists
-    let entity = this.getEntity(id, schema);
-    if (entity === undefined && schema.fallback) {
-      entity = schema.fallback(id);
-    }
+    // Attempt to get entity, use the schema's fallback if it is missing
+    const stored = this.getEntity(id, schema);
+    const entity = stored === undefined ? schema.fallback(id) : stored;
 
-    if (!isObject(entity)) {
+    if (!isRecord(entity)) {
       return entity;
     }
 
     // Create a shallow copy and immediately store it in the cache.
     // This early assignment is key to breaking infinite circular loops!
-    const entityCopy = { ...entity };
+    const entityCopy: EntityFields = { ...entity };
     cache[key] = entityCopy;
 
     // Proceed to denormalize the nested relations of the copy
-    if (schema.denormalize) {
-      schema.denormalize(entityCopy, this);
-    }
+    schema.denormalize(entityCopy, this);
 
-    return cache[key];
+    return entityCopy;
   }
 
   /**
-   * The main routing method. Uses strictly typed type-guards to determine the schema shape.
+   * The main routing method. Narrows the schema node to one of its three kinds.
    */
-  visit(input: unknown, schema: unknown): unknown {
+  visit(input: unknown, schema: SchemaNode): unknown {
     // 1. Entity Match
     if (isEntitySchema(schema)) {
       if (!isEntityId(input)) {
@@ -154,21 +123,17 @@ export class Denormalizer {
       return this.visitEntity(input, schema);
     }
 
-    if (!isObject(input)) {
+    if (!isRecord(input)) {
       return input;
     }
 
     // 2. Array Match
-    if (isArray(schema)) {
+    if (isArraySchema(schema)) {
       return this.visitArray(input, schema);
     }
 
     // 3. Object Match
-    if (isObject(schema)) {
-      return this.visitObject(input, schema as Record<string, unknown>);
-    }
-
-    return input;
+    return this.visitObject(input, schema);
   }
 }
 
@@ -179,16 +144,24 @@ export class Denormalizer {
 /**
  * The public denormalize function remains generic `<S>` to provide perfect
  * autocomplete and strict type-safety for the developer using your library.
+ *
+ * THE BOUNDARY:
+ * Same construction as `normalize`. The overload carries the types computed
+ * from the schema; the implementation signature describes the runtime values
+ * the traversal works on. Nothing can prove the two agree for every `S`, so
+ * they are stated side by side instead of forced together with a cast.
  */
-export function denormalize<S>(
+export function denormalize<S extends SchemaNode>(
   input: NormalizedResult<ExtractInputType<S>, S>,
   schema: S,
   entities: NormalizedEntities<S> // <-- The developer sees perfect autocomplete here
-): ExtractInputType<S> {
-  // THE BOUNDARY CAST:
-  // By casting to `unknown` and then to `Entities`, we instantly short-circuit
-  // the compiler. It stops trying to calculate the infinite depth of `S`.
-  const visitor = new Denormalizer(entities as unknown as Entities);
+): ExtractInputType<S>;
+export function denormalize(
+  input: unknown,
+  schema: SchemaNode,
+  entities: Entities
+): unknown {
+  const visitor = new Denormalizer(entities);
 
-  return visitor.visit(input, schema) as ExtractInputType<S>;
+  return visitor.visit(input, schema);
 }

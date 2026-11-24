@@ -100,9 +100,9 @@ describe('entity-v2 inferred merge options', () => {
 
     const commentEntity = createCommentEntitySchema();
     const normalized = normalize(createDuplicatedCommentInput(), [commentEntity]);
-    const merged = normalized.entities.comments['c1'] as Record<string, unknown>;
+    const merged = normalized.entities.comments['c1'];
 
-    expect(merged.votes).toEqual(expected.votes);
-    expect(merged.comments).toEqual(expected.comments);
+    expect(merged?.votes).toEqual(expected.votes);
+    expect(merged?.comments).toEqual(expected.comments);
   });
 });

@@ -1,21 +1,33 @@
 import { denormalize, normalize } from '../../normalizer';
 import type { ValueOf } from 'type-fest';
 import type {
+  EntityIdType,
+  EntitySchemaNode,
   EntityType,
   ExtractInputType,
+  ListRelationPath,
+  ListRelationPathsByBucket,
   NormalizedData,
   NormalizedEntities,
-  NormalizedResult
+  NormalizedResult,
+  SchemaNode
 } from '../../normalizer';
-import type { EntitySchema } from '../../normalizer/entity-v2';
-import type { AdapterStore, EntityRecord } from '../common/types';
+import {
+  createRelationResolver,
+  type RelationDescriptor
+} from '../common/schema-relations';
+import type {
+  AdapterStore,
+  EntityRecord,
+  WithRelationPaths
+} from '../common/types';
 import type {
   GraphAdapterHandle,
   GraphAdapterOptions,
   GraphAdapterQueryApi,
   GraphNormalizedPayload
 } from './types';
-import { buildGraphAdapter } from './runtime';
+import { buildGraphAdapterWithIngest } from './runtime';
 
 /**
  * Ensures that the provided type conforms to an EntityRecord.
@@ -25,14 +37,10 @@ import { buildGraphAdapter } from './runtime';
 type EnsureEntityRecord<T> = T extends EntityRecord ? T : EntityRecord;
 
 /**
- * We replace `object` with `Record<string, unknown>` to represent any valid entity shape,
- * and we simply OMIT the 3rd generic because the class provides a default that
- * perfectly satisfies its own constraints!
+ * A registry maps bucket names to entity schemas. `EntitySchemaNode` is the
+ * contract every entity schema fulfils, whatever its input, key or definition.
  */
-export type GraphSchemaRegistry = Record<
-  string,
-  EntitySchema<Record<string, unknown>, string>
->;
+export type GraphSchemaRegistry = Record<string, EntitySchemaNode>;
 
 export type RegistryBucketKey<TRegistry extends GraphSchemaRegistry> = Extract<
   keyof TRegistry,
@@ -42,14 +50,20 @@ export type RegistryBucketKey<TRegistry extends GraphSchemaRegistry> = Extract<
 /**
  * Derive graph bucket records from a typed entity-schema registry.
  *
- * Each registry entry key becomes one graph bucket key.
+ * Each registry entry key becomes one graph bucket key. The map also carries,
+ * per bucket, the list relation paths its schema declares, so the relation
+ * APIs of the adapter accept those paths and no others.
  */
 export type GraphBucketMapFromRegistry<TRegistry extends GraphSchemaRegistry> =
   {
     [K in RegistryBucketKey<TRegistry>]: EnsureEntityRecord<
       EntityType<TRegistry[K]>
     >;
-  };
+  } & WithRelationPaths<{
+    [K in RegistryBucketKey<TRegistry>]: ListRelationPath<
+      TRegistry[K]['definition']
+    >;
+  }>;
 
 /**
  * Helper to safely extract entities from dictionaries without triggering
@@ -71,9 +85,42 @@ type ExtractGraphBuckets<Map> = {
  * No eager conditionals means no stack depth crashes!
  */
 export type GraphBucketMapFromSchema<S> = Record<string, EntityRecord> &
-  ExtractGraphBuckets<NormalizedEntities<S>>;
+  ExtractGraphBuckets<NormalizedEntities<S>> &
+  // List relation paths per bucket, as declared by the schema. See
+  // `GraphBucketMapFromRegistry`.
+  WithRelationPaths<ListRelationPathsByBucket<S>>;
 
-export type SchemaBoundGraphAdapterInput<S> = {
+/**
+ * What `query.result()` holds for a schema-bound adapter: the normalized form
+ * of the data the root schema describes.
+ */
+export type GraphResultFromSchema<S> = NormalizedResult<ExtractInputType<S>, S>;
+
+/**
+ * What `query.result()` holds for a registry-bound adapter. Every ingest, of
+ * the root or of any other registered entity, stores that entity's id as the
+ * current result, so it is the id type of any schema in the registry.
+ */
+export type GraphResultFromRegistry<TRegistry extends GraphSchemaRegistry> = {
+  [K in RegistryBucketKey<TRegistry>]: EntityIdType<TRegistry[K]>;
+}[RegistryBucketKey<TRegistry>];
+
+export { RELATION_KIND } from '../common/schema-relations';
+export type {
+  RelationDescriptor,
+  RelationKind
+} from '../common/schema-relations';
+
+/**
+ * Lists the relations the bound schema declares for one bucket: list relations
+ * (`comments: [commentEntity]`) and single ones (`author: userEntity`).
+ * Returns an empty list for a bucket the schema does not describe.
+ */
+export type RelationsOfFn<TBucketKey extends string = string> = (
+  bucketKey: TBucketKey
+) => readonly RelationDescriptor[];
+
+export type SchemaBoundGraphAdapterInput<S extends SchemaNode> = {
   store: AdapterStore;
   schema: S;
   options?: GraphAdapterOptions;
@@ -89,9 +136,12 @@ export type RegistryBoundGraphAdapterInput<
   options?: GraphAdapterOptions;
 };
 
-export type SchemaBoundGraphAdapter<S> = {
+export type SchemaBoundGraphAdapter<S extends SchemaNode> = {
   schema: S;
-  graph: GraphAdapterHandle<GraphBucketMapFromSchema<S>>;
+  graph: GraphAdapterHandle<
+    GraphBucketMapFromSchema<S>,
+    GraphResultFromSchema<S>
+  >;
   normalize: <I extends object>(input: I) => NormalizedData<I, S>;
   denormalize: (
     input: NormalizedResult<ExtractInputType<S>, S>,
@@ -101,6 +151,7 @@ export type SchemaBoundGraphAdapter<S> = {
     payload: NormalizedData<ExtractInputType<S>, S>
   ) => NormalizedData<ExtractInputType<S>, S>;
   ingest: <I extends object>(input: I) => NormalizedData<I, S>;
+  relationsOf: RelationsOfFn;
 };
 
 /**
@@ -113,8 +164,14 @@ export type RegistryBoundGraphAdapter<
   registry: TRegistry;
   rootKey: TRootKey;
   rootSchema: TRegistry[TRootKey];
-  graph: GraphAdapterHandle<GraphBucketMapFromRegistry<TRegistry>>;
-  query: GraphAdapterQueryApi<GraphBucketMapFromRegistry<TRegistry>>;
+  graph: GraphAdapterHandle<
+    GraphBucketMapFromRegistry<TRegistry>,
+    GraphResultFromRegistry<TRegistry>
+  >;
+  query: GraphAdapterQueryApi<
+    GraphBucketMapFromRegistry<TRegistry>,
+    GraphResultFromRegistry<TRegistry>
+  >;
   normalize: {
     root: (
       input: ExtractInputType<TRegistry[TRootKey]>
@@ -142,8 +199,14 @@ export type RegistryBoundGraphAdapter<
     ) => ExtractInputType<TRegistry[K]>;
   };
   ingestNormalized: (
-    payload: GraphNormalizedPayload<GraphBucketMapFromRegistry<TRegistry>>
-  ) => GraphNormalizedPayload<GraphBucketMapFromRegistry<TRegistry>>;
+    payload: GraphNormalizedPayload<
+      GraphBucketMapFromRegistry<TRegistry>,
+      GraphResultFromRegistry<TRegistry>
+    >
+  ) => GraphNormalizedPayload<
+    GraphBucketMapFromRegistry<TRegistry>,
+    GraphResultFromRegistry<TRegistry>
+  >;
   ingest: {
     root: (
       input: ExtractInputType<TRegistry[TRootKey]>
@@ -156,10 +219,14 @@ export type RegistryBoundGraphAdapter<
       input: ExtractInputType<TRegistry[K]>
     ) => NormalizedData<ExtractInputType<TRegistry[K]>, TRegistry[K]>;
   };
+  relationsOf: RelationsOfFn<RegistryBucketKey<TRegistry>>;
 };
 
 /**
  * Compose graph runtime + normalizer against a typed entity registry.
+ *
+ * The registry's schemas, and every schema they reference, decide which fields
+ * of an entity are relations. See `../common/schema-relations`.
  */
 export function createRegistryBoundGraphAdapter<
   TRegistry extends GraphSchemaRegistry,
@@ -168,13 +235,20 @@ export function createRegistryBoundGraphAdapter<
   input: RegistryBoundGraphAdapterInput<TRegistry, TRootKey>
 ): RegistryBoundGraphAdapter<TRegistry, TRootKey> {
   type TBuckets = GraphBucketMapFromRegistry<TRegistry>;
+  type TResult = GraphResultFromRegistry<TRegistry>;
 
-  // THE FIX: We pass the base constraint `Record<string, EntityRecord>` to bypass
-  // constraint math, then immediately cast it to the precise Handle type!
-  const graph = buildGraphAdapter<Record<string, EntityRecord>>({
+  const relationResolver = createRelationResolver(
+    Object.values(input.registry)
+  );
+
+  const { graph, ingestPayload } = buildGraphAdapterWithIngest<
+    TBuckets,
+    TResult
+  >({
     store: input.store,
-    options: input.options
-  }) as unknown as GraphAdapterHandle<TBuckets>;
+    options: input.options,
+    relationResolver
+  });
 
   const rootSchema = input.registry[input.rootKey];
 
@@ -261,8 +335,8 @@ export function createRegistryBoundGraphAdapter<
   };
 
   const ingestNormalized = (
-    payload: GraphNormalizedPayload<TBuckets>
-  ): GraphNormalizedPayload<TBuckets> => {
+    payload: GraphNormalizedPayload<TBuckets, TResult>
+  ): GraphNormalizedPayload<TBuckets, TResult> => {
     graph.ingest.normalized(payload);
     return payload;
   };
@@ -274,11 +348,10 @@ export function createRegistryBoundGraphAdapter<
     TRegistry[TRootKey]
   > => {
     const payload = normalizeRoot(value);
-    // Boundary Cast (as unknown as ...) to prevent strict TS overlap errors
-    // when mapping the deeply normalized payload into the Graph bucket map.
-    graph.ingest.normalized(
-      payload as unknown as GraphNormalizedPayload<TBuckets>
-    );
+    // The payload is typed from the schema, the public ingest from the bucket
+    // map. The two cannot be related at compile time, so it goes through the
+    // ingest entry point that checks every bucket and entity at runtime.
+    ingestPayload(payload);
     return payload;
   };
 
@@ -287,9 +360,7 @@ export function createRegistryBoundGraphAdapter<
     value: ExtractInputType<TRegistry[K]>
   ): NormalizedData<ExtractInputType<TRegistry[K]>, TRegistry[K]> => {
     const payload = normalizeEntity(bucketKey, value);
-    graph.ingest.normalized(
-      payload as unknown as GraphNormalizedPayload<TBuckets>
-    );
+    ingestPayload(payload);
     return payload;
   };
 
@@ -311,24 +382,33 @@ export function createRegistryBoundGraphAdapter<
     ingest: {
       root: ingestRoot,
       entity: ingestEntity
-    }
+    },
+    relationsOf: bucketKey => relationResolver(bucketKey) ?? []
   };
 }
 
 /**
  * Compose normalizer + graph adapter around one root schema.
+ *
+ * The root schema, and every schema it references, decide which fields of an
+ * entity are relations. See `../common/schema-relations`.
  */
-export function createSchemaBoundGraphAdapter<S>(
+export function createSchemaBoundGraphAdapter<S extends SchemaNode>(
   input: SchemaBoundGraphAdapterInput<S>
 ): SchemaBoundGraphAdapter<S> {
   type TBuckets = GraphBucketMapFromSchema<S>;
+  type TResult = GraphResultFromSchema<S>;
 
-  // THE FIX: Pass the base Record, then cast to the proper Handle.
-  // This guarantees 0 compiler crashes when the graph engine instantiates!
-  const graph = buildGraphAdapter<Record<string, EntityRecord>>({
+  const relationResolver = createRelationResolver([input.schema]);
+
+  const { graph, ingestPayload } = buildGraphAdapterWithIngest<
+    TBuckets,
+    TResult
+  >({
     store: input.store,
-    options: input.options
-  }) as unknown as GraphAdapterHandle<TBuckets>;
+    options: input.options,
+    relationResolver
+  });
 
   const normalizeWithSchema = <I extends object>(value: I) => {
     return normalize(value, input.schema);
@@ -344,17 +424,13 @@ export function createSchemaBoundGraphAdapter<S>(
   const ingestNormalized = (
     payload: NormalizedData<ExtractInputType<S>, S>
   ): NormalizedData<ExtractInputType<S>, S> => {
-    graph.ingest.normalized(
-      payload as unknown as GraphNormalizedPayload<TBuckets>
-    );
+    ingestPayload(payload);
     return payload;
   };
 
   const ingest = <I extends object>(value: I): NormalizedData<I, S> => {
     const payload = normalizeWithSchema(value);
-    graph.ingest.normalized(
-      payload as unknown as GraphNormalizedPayload<TBuckets>
-    );
+    ingestPayload(payload);
     return payload;
   };
 
@@ -364,6 +440,7 @@ export function createSchemaBoundGraphAdapter<S>(
     normalize: normalizeWithSchema,
     denormalize: denormalizeWithSchema,
     ingestNormalized,
-    ingest
+    ingest,
+    relationsOf: bucketKey => relationResolver(bucketKey) ?? []
   };
 }

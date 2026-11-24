@@ -1,10 +1,11 @@
 import { OrderedSetAccumulator } from '../types';
+import { isArray } from './guards';
 
 /**
  * Type guard to determine if an unknown value is an array of strings.
  *
  * Performs two validation steps:
- * 1. Array check: Verifies the value is actually an array using `Array.isArray`.
+ * 1. Array check: Verifies the value is actually an array.
  * 2. Element type check: Iterates through each element to verify all are strings.
  *
  * Key behaviors:
@@ -19,7 +20,7 @@ import { OrderedSetAccumulator } from '../types';
  * @param value - The value to test (not mutated).
  */
 export const isStringArray = (value: unknown): value is string[] => {
-  if (!Array.isArray(value)) {
+  if (!isArray(value)) {
     return false;
   }
 

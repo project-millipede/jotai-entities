@@ -7,21 +7,17 @@
 
 import { createAdapterRegistry } from '../../../common/atom-graph-registry';
 import type { AdapterStore } from '../../../common/types';
-import type {
-  GraphAdapterDebug,
-  GraphAtomSelectors,
-  GraphBucketMap
-} from '../../types';
+import type { GraphAdapterDebug, GraphAtomSelectors } from '../../types';
 import { createGraphDebugTools } from '../../debug';
 
-const buildDebug = <TBuckets extends GraphBucketMap>(input: {
+const buildDebug = (input: {
   store: AdapterStore;
   registry: ReturnType<typeof createAdapterRegistry>;
-  selectors: GraphAtomSelectors<TBuckets>;
-}): GraphAdapterDebug<TBuckets> => {
+  selectors: GraphAtomSelectors;
+}): GraphAdapterDebug => {
   const { store, registry, selectors } = input;
 
-  return createGraphDebugTools<TBuckets>({ store, registry, selectors });
+  return createGraphDebugTools({ store, registry, selectors });
 };
 
 export { buildDebug };

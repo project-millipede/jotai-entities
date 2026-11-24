@@ -5,7 +5,7 @@
  * Returns plain values (not atoms) for use in non-reactive contexts.
  */
 
-import type { RelationPath } from '../../../common/types';
+import type { BucketRelationPath } from '../../../common/types';
 import type {
   GraphBucketMap,
   GraphBucketKey,
@@ -18,15 +18,18 @@ type BucketQueryHandle<
   K extends GraphBucketKey<TMap> = GraphBucketKey<TMap>
 > = {
   entityRecord: (id: string) => TMap[K] | undefined;
-  relationIdList: (id: string, relationPath: RelationPath<TMap[K]>) => string[];
+  relationIdList: (
+    id: string,
+    relationPath: BucketRelationPath<TMap, K>
+  ) => string[];
   idList: () => string[];
 };
 
-const buildQuery = <TBuckets extends GraphBucketMap>(input: {
-  runtime: RuntimeView<TBuckets>;
+const buildQuery = <TBuckets extends GraphBucketMap, TResult>(input: {
+  runtime: RuntimeView<TBuckets, TResult>;
   readEntity: ReadEntityFn<TBuckets>;
   readRelationIds: ReadRelationIdsFn<TBuckets>;
-}): GraphAdapterQueryApi<TBuckets> => {
+}): GraphAdapterQueryApi<TBuckets, TResult> => {
   const { runtime, readEntity, readRelationIds } = input;
 
   const bucketQueryCache: Partial<{
@@ -64,7 +67,7 @@ const buildQuery = <TBuckets extends GraphBucketMap>(input: {
     return bucketQuery;
   };
 
-  const query: GraphAdapterQueryApi<TBuckets> = {
+  const query: GraphAdapterQueryApi<TBuckets, TResult> = {
     /**
      * Stable per-bucket query-handle identity:
      * repeated query.bucket('posts') calls return the same wrapper object.

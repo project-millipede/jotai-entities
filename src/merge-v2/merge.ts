@@ -10,7 +10,7 @@ import {
 } from '../utils/string-array';
 import { applyIdArrayOperations } from './relation-operations';
 import { type StringKeys, stringKeysOf } from '../utils/type-utils';
-import { isPlainObject } from '../utils/guards';
+import { isArray, isPlainObject } from '../utils/guards';
 
 /**
  * Merge Engine (v2)
@@ -97,11 +97,6 @@ const appendPath = (path: string, key: PlainObjectKey): string => {
  * - object has `add` but value is not an array
  * - object has `remove` but value is not an array
  */
-type IdArrayOperationsObjectInput = {
-  add?: readonly unknown[];
-  remove?: readonly unknown[];
-};
-
 type ParsedIdArrayOperationsObject = {
   add: readonly unknown[] | undefined;
   remove: readonly unknown[] | undefined;
@@ -124,25 +119,27 @@ const parseIdArrayOperationsObject = (
   const addValue = hasAdd ? incomingValue.add : undefined;
   const removeValue = hasRemove ? incomingValue.remove : undefined;
 
-  if (hasAdd && !Array.isArray(addValue)) {
+  if (hasAdd && !isArray(addValue)) {
     return undefined;
   }
 
-  if (hasRemove && !Array.isArray(removeValue)) {
+  if (hasRemove && !isArray(removeValue)) {
     return undefined;
   }
 
-  const operationsObject = incomingValue as IdArrayOperationsObjectInput;
+  // Both keys are now either absent or hold an array. The guards are asked
+  // once more here because the checks above depend on `hasAdd` / `hasRemove`
+  // and therefore do not narrow the values on their own.
   return {
-    add: operationsObject.add,
-    remove: operationsObject.remove
+    add: isArray(addValue) ? addValue : undefined,
+    remove: isArray(removeValue) ? removeValue : undefined
   };
 };
 
 const resolveIdArrayOperations = (
   incomingValue: unknown
 ): IdArrayOperations | undefined => {
-  if (Array.isArray(incomingValue)) {
+  if (isArray(incomingValue)) {
     return { add: dedupeStringArray(incomingValue), remove: [] };
   }
 
@@ -170,7 +167,7 @@ const normalizeExistingIdArray = (
     return [];
   }
 
-  if (!Array.isArray(existingValue)) {
+  if (!isArray(existingValue)) {
     return undefined;
   }
 

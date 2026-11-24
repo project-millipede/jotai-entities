@@ -1,4 +1,5 @@
 import { atom, type PrimitiveAtom } from 'jotai/vanilla';
+import type { RelationResolver } from './schema-relations';
 import type { AdapterOptions, AdapterStore, EntityRecord } from './types';
 
 export type EntityAtom = PrimitiveAtom<EntityRecord>;
@@ -31,6 +32,15 @@ export type EntityRelationMap = Map<string, RelationIdsAtom>;
  */
 export type AdapterRegistry = {
   options?: AdapterOptions;
+
+  /**
+   * Relations as declared by the schema this adapter is bound to.
+   *
+   * - Present: the schema decides which fields are relations.
+   * - Absent: the adapter was created without a schema and falls back to
+   *   treating every array of strings in an entity as a relation.
+   */
+  relationResolver?: RelationResolver;
   entityTypeKeysAtom: PrimitiveAtom<string[]>;
   rootResultAtom: PrimitiveAtom<unknown>;
 
@@ -72,15 +82,21 @@ export const entityRegistryKey = (entityType: string, id: string): string => {
 };
 
 export const createAdapterRegistry = (
-  options?: AdapterOptions
+  options?: AdapterOptions,
+  relationResolver?: RelationResolver
 ): AdapterRegistry => {
   return {
     options,
+    relationResolver,
     entityTypeKeysAtom: atom<string[]>([]),
     rootResultAtom: atom<unknown>(undefined),
-    orderAtoms: new Map(),
-    entitySlots: new Map(),
-    entityRelationSlots: new Map()
+    // Type arguments are spelled out: a bare `new Map()` is `Map<any, any>`.
+    orderAtoms: new Map<string, PrimitiveAtom<string[]>>(),
+    entitySlots: new Map<string, PrimitiveAtom<EntityAtom | undefined>>(),
+    entityRelationSlots: new Map<
+      string,
+      PrimitiveAtom<EntityRelationMap | undefined>
+    >()
   };
 };
 
@@ -183,8 +199,7 @@ export const ensureEntityAtom = (
   initialRecord: EntityRecord
 ): EntityAtom => {
   // Ensure order atom exists for this type
-  ensureEntityTypeOrder(store, registry, entityType);
-  const orderAtom = registry.orderAtoms.get(entityType)!;
+  const orderAtom = ensureEntityTypeOrder(store, registry, entityType);
 
   // Get or create entity slot
   const entitySlotAtom = ensureEntitySlotAtom(registry, entityType, id);

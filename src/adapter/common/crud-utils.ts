@@ -1,11 +1,11 @@
 import type { MergeOptions } from '../../merge-v2';
 import type {
   BucketKey,
+  BucketRelationPath,
   DeleteEntityPatch,
   EntityBucketMap,
   EntityMergePatch,
-  EntityRecord,
-  RelationPath
+  EntityRecord
 } from './types';
 
 export type CrudEntityRef<
@@ -49,7 +49,7 @@ export type CrudRelationInput<
   TBuckets extends EntityBucketMap,
   K extends BucketKey<TBuckets> = BucketKey<TBuckets>
 > = CrudEntityRef<TBuckets, K> & {
-  relationPath: RelationPath<TBuckets[K]>;
+  relationPath: BucketRelationPath<TBuckets, K>;
   ids: readonly string[];
 };
 

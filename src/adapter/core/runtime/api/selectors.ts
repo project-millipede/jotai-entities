@@ -5,16 +5,15 @@
  * These atoms can be used with Jotai's get() to register reactive dependencies.
  */
 
-import type { EntityBucketMap } from '../../../common/types';
 import type { GraphAtomSelectors } from '../../types';
 
 import { createAdapterRegistry } from '../../../common/atom-graph-registry';
 import { createGraphSelectors } from '../../selectors';
 
-const buildSelectors = <TBuckets extends EntityBucketMap>(
+const buildSelectors = (
   registry: ReturnType<typeof createAdapterRegistry>
-): GraphAtomSelectors<TBuckets> => {
-  return createGraphSelectors<TBuckets>(registry);
+): GraphAtomSelectors => {
+  return createGraphSelectors(registry);
 };
 
 export { buildSelectors };

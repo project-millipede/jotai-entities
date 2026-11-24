@@ -8,12 +8,67 @@ export type AdapterStore = Pick<
 
 type RelationArrayLike = readonly unknown[] | unknown[] | undefined;
 
-export type RelationPath<TEntity extends EntityRecord> = Extract<
-  {
-    [K in keyof TEntity]-?: TEntity[K] extends RelationArrayLike ? K : never;
-  }[keyof TEntity],
-  string
->;
+/**
+ * Names of the relation-id fields on an entity.
+ *
+ * - Entity with known fields: the keys whose value is an array.
+ * - Entity with a string index signature (an adapter created without a bucket
+ *   map, or a bucket typed as plain `EntityRecord`): any `string`. There are no
+ *   known fields to pick from, and filtering an index signature by value type
+ *   would leave `never`, which makes every relation call uncallable.
+ */
+export type RelationPath<TEntity extends EntityRecord> =
+  string extends keyof TEntity
+    ? string
+    : Extract<
+        {
+          [K in keyof TEntity]-?: TEntity[K] extends RelationArrayLike
+            ? K
+            : never;
+        }[keyof TEntity],
+        string
+      >;
+
+/**
+ * Type-level tag for a bucket map that states its list relation paths.
+ *
+ * The key is a symbol so that it never shows up as a bucket: bucket keys are
+ * the map's STRING keys (`BucketKey`). The symbol is only declared, never
+ * created; a bucket map is a type and has no runtime value to put it on.
+ */
+declare const RELATION_PATHS: unique symbol;
+
+/**
+ * Attaches list relation paths to a bucket map: `TPaths` maps a bucket key to
+ * the union of that bucket's list relation paths.
+ *
+ *   type Buckets = { posts: Post } & WithRelationPaths<{ posts: 'comments' }>;
+ *
+ * The schema-bound adapters build their bucket maps this way, from the schema.
+ * It is not meant for a plain `createGraphAdapter`: without a schema the
+ * runtime cannot enforce what the types would then claim.
+ */
+export type WithRelationPaths<TPaths> = {
+  readonly [RELATION_PATHS]: TPaths;
+};
+
+/**
+ * The list relation paths of one bucket.
+ *
+ * - Bucket map tagged with `WithRelationPaths` (bound to a schema): exactly
+ *   the paths the schema declares for that bucket; `never` for a bucket the
+ *   schema does not describe.
+ * - Untagged bucket map: derived from the entity type, see `RelationPath`.
+ */
+export type BucketRelationPath<
+  TBuckets extends EntityBucketMap,
+  K extends BucketKey<TBuckets>
+> =
+  TBuckets extends WithRelationPaths<infer TPaths>
+    ? K extends keyof TPaths
+      ? Extract<TPaths[K], string>
+      : never
+    : RelationPath<TBuckets[K]>;
 
 export type EntityRecord = Record<string, unknown>;
 
@@ -37,6 +92,21 @@ export type NormalizedPayload<
     [K in BucketKey<TBuckets>]: BucketDictionary<TBuckets[K]> | undefined;
   }>;
   result: TResult;
+};
+
+/**
+ * What ingest requires of a payload at compile time: an object of buckets and
+ * a result. Nothing more.
+ *
+ * Ingest does not trust the payload beyond that. Every bucket and every entity
+ * is checked with a guard before it is stored, and anything that is not an
+ * entity record is skipped. Declaring the input this loosely is what lets a
+ * payload typed from a schema (`NormalizedData<I, S>`) and a payload typed from
+ * a bucket map (`NormalizedPayload<TBuckets>`) both be passed in as they are.
+ */
+export type IngestPayload = {
+  entities: object;
+  result: unknown;
 };
 
 export const RELATION_OP_KIND = {

@@ -1,6 +1,10 @@
 import { EntitySchema } from './entity-v2';
-// import { AnyEntitySchema, EntityId } from './types';
-import { EntityId } from './types';
+import type {
+  EntityId,
+  EntitySchemaNode,
+  SchemaArrayNode,
+  SchemaNode
+} from './types';
 
 /**
  * Determines whether a given value qualifies as an EntityId.
@@ -32,32 +36,30 @@ export const isObject = (v: unknown): v is object => {
 };
 
 /**
- * Determines whether a given value is an instance of EntitySchema.
+ * Determines whether a given value is an entity schema.
  *
- * This function uses the `instanceof` operator to verify that the value is constructed from
- * the EntitySchema class. As a type guard, it narrows the type to AnyEntitySchema when true.
+ * Uses `instanceof`, so it accepts any value and can be used both to narrow a
+ * `SchemaNode` and to probe an arbitrary value.
  *
  * @param v - The value to test.
  * @returns `true` if the value is an instance of EntitySchema, otherwise `false`.
  */
-// export const isEntitySchema = (v: unknown): v is AnyEntitySchema => {
-//   return v instanceof EntitySchema;
-// };
+export const isEntitySchema = (v: unknown): v is EntitySchemaNode => {
+  return v instanceof EntitySchema;
+};
 
 /**
- * Determines whether a given value is an instance of EntitySchema.
+ * Determines whether a schema node is a list schema (`[elementSchema]`).
  *
- * This function uses the `instanceof` operator to verify that the value is constructed from
- * the EntitySchema class. As a type guard, it safely narrows the type to an EntitySchema
- * of generic objects and string keys, completely avoiding `any`.
+ * A dedicated guard instead of a bare `Array.isArray(schema)`: the built-in is
+ * declared as `arg is any[]`, which does not narrow a readonly array out of a
+ * union and lets `any` into the element type.
  *
- * @param v - The value to test.
- * @returns `true` if the value is an instance of EntitySchema, otherwise `false`.
+ * @param schema - The schema node to test.
+ * @returns `true` if the node is an array schema, otherwise `false`.
  */
-export const isEntitySchema = (
-  v: unknown
-): v is EntitySchema<object, string> => {
-  return v instanceof EntitySchema;
+export const isArraySchema = (schema: SchemaNode): schema is SchemaArrayNode => {
+  return Array.isArray(schema);
 };
 
 /**

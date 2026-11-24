@@ -15,11 +15,14 @@ import type {
  * - crud
  * - debug
  */
-export function createGraphAdapter<TBuckets extends GraphBucketMap = GraphBucketMap>(
+export function createGraphAdapter<
+  TBuckets extends GraphBucketMap = GraphBucketMap,
+  TResult = unknown
+>(
   store: AdapterStore,
   options?: GraphAdapterOptions
-): GraphAdapterHandle<TBuckets> {
-  return buildGraphAdapter<TBuckets>({ store, options });
+): GraphAdapterHandle<TBuckets, TResult> {
+  return buildGraphAdapter<TBuckets, TResult>({ store, options });
 }
 
 export * from './types';

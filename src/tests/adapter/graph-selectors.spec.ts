@@ -4,6 +4,7 @@ import { createGraphAdapter } from '../../adapter';
 import type {
   EntityCrudUtils,
   GraphAdapterHandle,
+  GraphAdapterMutationEvent,
   GraphNormalizedPayload
 } from '../../adapter';
 import type { TestScenario } from '../shared/types';
@@ -81,7 +82,7 @@ const assertSelectorMutationOutcome = (input: {
 }): void => {
   const { adapter, postAtom, commentIdsAtom, orderAtom, sizeAtom, expected } = input;
 
-  const p1Entity = adapter.store.get(postAtom) as Record<string, unknown> | undefined;
+  const p1Entity = adapter.store.get(postAtom);
   const p1CommentIds = adapter.store.get(commentIdsAtom);
   const order = adapter.store.get(orderAtom);
   const size = adapter.store.get(sizeAtom);
@@ -163,9 +164,7 @@ describe('adapter selectors', () => {
 
       expect(adapter.store.get(orderAtom)).toEqual(expected.postsOrder);
       expect(adapter.store.get(sizeAtom)).toBe(expected.postsSize);
-      expect(
-        (adapter.store.get(postAtom) as Record<string, unknown> | undefined)?.title
-      ).toBe(expected.p1Title);
+      expect(adapter.store.get(postAtom)?.title).toBe(expected.p1Title);
       expect(adapter.store.get(commentIdsAtom)).toEqual(expected.p1CommentIds);
     });
   });
@@ -392,8 +391,8 @@ describe('adapter selectors', () => {
       );
 
       const p1TitleAtom = atom(get => {
-        const post = get(p1EntityAtom) as Record<string, unknown> | undefined;
-        return (post?.title as string | undefined) ?? undefined;
+        const title = get(p1EntityAtom)?.title;
+        return typeof title === 'string' ? title : undefined;
       });
 
       const p1CommentCountAtom = atom(get => {
@@ -491,10 +490,10 @@ describe('adapter selectors', () => {
     ];
 
     test.for(timingScenarios)('[$id] $description', ({ input, expected }) => {
-      const mutationEvents: Array<{ kind: string; [key: string]: unknown }> = [];
+      const mutationEvents: GraphAdapterMutationEvent[] = [];
       const adapter = createGraphAdapter(createStore(), {
         onMutation: event => {
-          mutationEvents.push(event as { kind: string; [key: string]: unknown });
+          mutationEvents.push(event);
         }
       });
 
@@ -502,11 +501,16 @@ describe('adapter selectors', () => {
 
       const ingestEvent = mutationEvents.find(event => event.kind === expected.kind);
 
-      expect(ingestEvent).toBeDefined();
-      expect(typeof ingestEvent?.startedAtMs).toBe('number');
-      expect(typeof ingestEvent?.endedAtMs).toBe('number');
-      expect(typeof ingestEvent?.durationMs).toBe('number');
-      expect((ingestEvent?.durationMs as number) >= 0).toBe(true);
+      // The timing fields exist on the ingest variant only; narrowing on the
+      // discriminant is what makes them readable.
+      if (ingestEvent?.kind !== 'ingest') {
+        throw new Error('Expected an ingest mutation event.');
+      }
+
+      expect(typeof ingestEvent.startedAtMs).toBe('number');
+      expect(typeof ingestEvent.endedAtMs).toBe('number');
+      expect(typeof ingestEvent.durationMs).toBe('number');
+      expect(ingestEvent.durationMs >= 0).toBe(true);
     });
   });
 });

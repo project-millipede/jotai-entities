@@ -2,7 +2,8 @@ import { atom } from 'jotai/vanilla';
 import {
   ensureEntityRelationSlotAtom,
   type AdapterRegistry,
-  type EntityRelationMap
+  type EntityRelationMap,
+  type RelationIdsAtom
 } from './atom-graph-registry';
 import type { AdapterStore, EntityRecord } from './types';
 import {
@@ -10,7 +11,7 @@ import {
   dedupeStringArray,
   isStringArray
 } from '../../utils/string-array';
-import { isPlainObject } from '../../utils/guards';
+import { isArray, isPlainObject } from '../../utils/guards';
 import { stringKeysOf } from '../../utils/type-utils';
 
 /**
@@ -52,12 +53,11 @@ export const setValueAtPath = (
   path: string,
   value: unknown
 ): EntityRecord => {
-  const segments = parsePathSegments(path);
-  if (segments.length === 0) {
+  const [head, ...tail] = parsePathSegments(path);
+  if (head === undefined) {
     return input;
   }
 
-  const [head, ...tail] = segments;
   const currentHeadValue = input[head];
 
   if (tail.length === 0) {
@@ -71,8 +71,8 @@ export const setValueAtPath = (
     };
   }
 
-  const nextObject = isPlainObject(currentHeadValue)
-    ? (currentHeadValue as EntityRecord)
+  const nextObject: EntityRecord = isPlainObject(currentHeadValue)
+    ? currentHeadValue
     : {};
 
   const updatedChild = setValueAtPath(nextObject, tail.join('.'), value);
@@ -95,7 +95,7 @@ export const collectRelationPaths = (
   }
 
   const paths: string[] = [];
-  const inputRecord = input as Record<string, unknown>;
+  const inputRecord: EntityRecord = input;
 
   for (const key of stringKeysOf(inputRecord)) {
     const value = inputRecord[key];
@@ -127,18 +127,42 @@ export const overlayRelations = (
   return output;
 };
 
+/**
+ * Decides which paths of an entity are list relations.
+ *
+ * - `declaredPaths` given (adapter bound to a schema): exactly the declared
+ *   paths that currently hold a list of string ids. Any other array of strings
+ *   in the entity (`tags`, `keywords`, ...) is plain data and is left alone.
+ * - `declaredPaths` undefined (no schema): every array of strings found in the
+ *   entity, which is the best that can be done from the data alone.
+ */
+export const resolveListRelationPaths = (
+  inputEntity: EntityRecord,
+  declaredPaths: readonly string[] | undefined
+): string[] => {
+  if (declaredPaths === undefined) {
+    return collectRelationPaths(inputEntity);
+  }
+
+  return declaredPaths.filter(path =>
+    isStringArray(getValueAtPath(inputEntity, path))
+  );
+};
+
 export const syncEntityRelations = (
   store: AdapterStore,
   registry: AdapterRegistry,
   bucketKey: string,
   id: string,
-  inputEntity: EntityRecord
+  inputEntity: EntityRecord,
+  declaredPaths: readonly string[] | undefined
 ): EntityRecord => {
-  const relationPaths = collectRelationPaths(inputEntity);
+  const relationPaths = resolveListRelationPaths(inputEntity, declaredPaths);
   const relationPathSet = new Set(relationPaths);
   const relationSlotAtom = ensureEntityRelationSlotAtom(registry, bucketKey, id);
   const relationSlotValue = store.get(relationSlotAtom);
-  const currentRelationMap: EntityRelationMap = relationSlotValue ?? new Map();
+  const currentRelationMap: EntityRelationMap =
+    relationSlotValue ?? new Map<string, RelationIdsAtom>();
 
   let nextRelationMap = currentRelationMap;
   let normalizedEntity = inputEntity;
@@ -146,7 +170,7 @@ export const syncEntityRelations = (
   for (const relationPath of relationPaths) {
     const currentValue = getValueAtPath(normalizedEntity, relationPath);
     const normalizedIds = dedupeStringArray(
-      Array.isArray(currentValue) ? currentValue : []
+      isArray(currentValue) ? currentValue : []
     );
 
     if (
