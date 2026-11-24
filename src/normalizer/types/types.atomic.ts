@@ -16,7 +16,7 @@ import type { MergeBuckets } from './types.buckets';
 import type { EntitySchemaShape, InputOf } from './types.shape';
 
 // ============================================================================
-// LAYER 1: Guards
+// LAYER 1: Filter (self-references are taken out before anything else)
 // ============================================================================
 
 /**

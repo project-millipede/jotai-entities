@@ -112,10 +112,16 @@ export function stringKeysOf<TObject extends object>(
  *      types, so the conditional serves purely as a distribution mechanism.
  *    - It does not narrow, filter, or otherwise change `Union`.
  *
- * Why the pattern cannot be extracted further:
- * - TypeScript cannot take "a type function" as an argument, so a generic
- *   `Distribute<Union, F>` cannot be written. The conditional has to appear in
- *   every type that needs it; this type shares one common RESULT of it.
+ * Why the pattern is not extracted further:
+ * - TypeScript has no direct way to pass "a type function" as an argument, so
+ *   there is no plain `Distribute<Union, F>`.
+ * - It can be emulated: an interface with an `input` and an `output` member,
+ *   where `output` is written in terms of `this['input']`. That needs one
+ *   such interface for every use, and `this` is not allowed inside a nested
+ *   object type, so it is more code and more fragile than the one line it
+ *   would replace.
+ * - So the conditional is written in every type that needs it, and this type
+ *   shares one common RESULT of it.
  *
  * Note:
  * - This is a **type-level utility**. It has no runtime counterpart.

@@ -14,7 +14,41 @@ import type { Normalizer } from '../normalize';
 // BASE TYPES & UTILS
 // ============================================================================
 
+/**
+ * Dictionary<T>
+ * -------------
+ * Values of one type, stored by id. This is the shape of one bucket.
+ *
+ *   {
+ *     'u1': { id: 'u1', name: 'Jane' },
+ *     'u2': { id: 'u2', name: 'Bob' }
+ *   }
+ *
+ * Why `T | undefined`:
+ * - Any string can be used to look something up, but not every string is an
+ *   id that exists. Reading `users['nope']` gives `undefined` at runtime, and
+ *   the type says so, so the caller has to check before using the value.
+ *
+ * Example outcomes:
+ * - `Dictionary<User>['u1']` -> `User | undefined`
+ */
 export type Dictionary<T> = { [id: string]: T | undefined };
+
+/**
+ * EntityId
+ * --------
+ * What identifies an entity inside its bucket: the value of its `id` field.
+ *
+ * - A string or a number, as it appears in the data.
+ * - Inside a bucket the id is a key of a plain object, and object keys are
+ *   strings. An entity with `id: 7` is stored under `'7'`; its own `id` field
+ *   still holds the number `7`.
+ *
+ * Example:
+ *   normalize([{ id: 7, name: 'Jane' }], [userEntity])
+ *   // result:   [7]
+ *   // entities: { users: { '7': { id: 7, name: 'Jane' } } }
+ */
 export type EntityId = string | number;
 
 /**
