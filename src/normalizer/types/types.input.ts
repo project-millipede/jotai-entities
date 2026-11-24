@@ -23,7 +23,11 @@ import { EntitySchema } from '../entity-v2';
 //     : never;
 
 // Phantom
-type ExtractHandleEntity<S> = S extends { _Input: infer Input } ? Input : never;
+type ExtractHandleEntity<S> = S extends {
+  readonly INPUT_TYPE_ANCHOR?: infer Input;
+}
+  ? NonNullable<Input>
+  : never;
 
 /**
  * Extracts the element schema, recursively processes it, and wraps it in an Array.

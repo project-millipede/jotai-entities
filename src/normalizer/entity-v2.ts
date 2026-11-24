@@ -177,12 +177,14 @@ export class EntitySchema<
   Definition extends SchemaObjectNode = {}
 > implements EntitySchemaNode<Input, Key, Definition> {
   /**
-   * Phantom carrier for the `Input` type parameter.
+   * Compile-time carrier for the `Input` type parameter (see
+   * `EntitySchemaNode`).
    *
-   * Type-only (`declare` emits no code); never read or written at runtime.
-   * The type utilities in `./types` read `Input` off this property.
+   * Type-only: `declare` emits no code, and the field is optional, so it is
+   * never read or written at runtime. The type utilities in `./types` read
+   * `Input` from it.
    */
-  declare readonly _Input: Input;
+  declare readonly INPUT_TYPE_ANCHOR?: Input;
 
   /**
    * @param key Bucket name under which entities of this schema are stored.

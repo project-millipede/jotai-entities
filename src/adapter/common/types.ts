@@ -35,6 +35,17 @@ export type RelationPath<TEntity extends EntityRecord> =
  * The key is a symbol so that it never shows up as a bucket: bucket keys are
  * the map's STRING keys (`BucketKey`). The symbol is only declared, never
  * created; a bucket map is a type and has no runtime value to put it on.
+ *
+ * Why a symbol here, when `INPUT_TYPE_ANCHOR` on a schema is a plain optional
+ * field:
+ * - An optional field cannot tell a tagged map from an untagged one. Every
+ *   bucket map would match `WithRelationPaths`, and a plain adapter would
+ *   lose its relation paths (`never`).
+ * - A required field would be one of the map's string keys, so it would
+ *   count as a bucket: `bucket('RELATION_PATHS_ANCHOR')` would be accepted,
+ *   with the paths map as its "entity record".
+ * - The cost of the symbol is that its identity is part of the exported
+ *   declarations.
  */
 declare const RELATION_PATHS: unique symbol;
 

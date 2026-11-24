@@ -59,10 +59,25 @@ export interface EntitySchemaNode<
   Definition extends SchemaObjectNode = SchemaObjectNode
 > {
   /**
-   * Phantom carrier for the `Input` type parameter. Type-only: it is never
-   * read or written at runtime. See `EntitySchemaShape`.
+   * Compile-time carrier for the `Input` type parameter.
+   *
+   * Why this exists:
+   * 1) Identity anchor:
+   *    Reserves a field where the entity's data type is attached in type
+   *    space. `key` and `definition` are real properties; `Input` appears
+   *    only in method signatures and could not be read back otherwise.
+   * 2) Runtime silence:
+   *    The field is optional, so no schema object has to assign it, and the
+   *    type does not claim a value that is not there.
+   *
+   * Why no `unique symbol`:
+   * - A plain optional field keeps the exported declarations portable. A
+   *   symbol key carries an identity that has to survive across package
+   *   boundaries.
+   *
+   * Read it through `InputOf`, not by index.
    */
-  readonly _Input: Input;
+  readonly INPUT_TYPE_ANCHOR?: Input;
   readonly key: Key;
   readonly definition: Definition;
 
@@ -134,17 +149,45 @@ export type NoUnknownFields<Input, Definition> = {
  * The three properties that carry an entity schema's type parameters.
  *
  * The type engine below asks "is `S` an entity schema?" against this shape and
- * then reads `S['_Input']`, `S['key']` and `S['definition']`. That is three
- * property lookups. Matching against the full `EntitySchemaNode` would compare
- * the definition recursively on every step, and inferring from the class
- * (`EntitySchema<infer Input, ...>`) walks every member and does not terminate
- * on a self-referencing schema (TS2589).
+ * then reads `InputOf<S>`, `S['key']` and `S['definition']`. That is three
+ * property lookups.
+ *
+ * Why not match against the class (`EntitySchema<infer Input, ...>`):
+ * - The compiler would compare every member of the class, methods included.
+ *   That works, but costs about half as much compiler work again.
+ * - It would tie the type engine to the implementation: a change to any
+ *   method of the class could change what the engine accepts.
+ *
+ * `INPUT_TYPE_ANCHOR` is optional (see `EntitySchemaNode`), so what tells an
+ * entity schema apart here is `key` being a string and `definition` being an
+ * object.
  */
 type EntitySchemaShape = {
-  readonly _Input: object;
+  readonly INPUT_TYPE_ANCHOR?: object;
   readonly key: string;
   readonly definition: object;
 };
+
+/**
+ * The entity data type an entity schema describes.
+ *
+ * Contract:
+ * - Input: `S`, an entity schema
+ * - Result: its `Input` type parameter
+ *
+ * Step-by-step:
+ * 1) Read phase:
+ *    `S['INPUT_TYPE_ANCHOR']`
+ *    - The anchor is optional, so reading it gives `Input | undefined`.
+ *
+ * 2) Strip phase:
+ *    `NonNullable<...>`
+ *    - Removes the `undefined` that only the `?` added.
+ *
+ * Example outcomes:
+ * - `InputOf<typeof postEntity>` -> `Post`
+ */
+type InputOf<S extends EntitySchemaShape> = NonNullable<S['INPUT_TYPE_ANCHOR']>;
 
 // ============================================================================
 // THE NATIVELY LAZY TYPE ENGINE (No eager generic helpers!)
@@ -213,7 +256,7 @@ export type ExtractInputType<S> =
 
 type ExtractInputTypeOf<S> = S extends unknown // Union distribution
   ? S extends EntitySchemaShape
-    ? S['_Input']
+    ? InputOf<S>
     : S extends readonly (infer Element)[]
       ? ExtractInputType<Element>[]
       : S extends object
@@ -255,7 +298,7 @@ type NormalizedEntitiesUnionOf<S> = S extends unknown // Union distribution
       ?
           | Record<
               S['key'],
-              Dictionary<NormalizedEntity<S['_Input'], S['definition']>>
+              Dictionary<NormalizedEntity<InputOf<S>, S['definition']>>
             >
           | NormalizedEntitiesUnion<S['definition']>
       : S extends readonly (infer Element)[]
@@ -306,10 +349,10 @@ type NormalizedResultOf<I, S> = I extends object
 /**
  * Extracts the `id` property type from an entity schema's Input.
  *
- * Reads `Input` off the `_Input` phantom.
+ * Reads `Input` through `InputOf`.
  */
 export type EntityIdType<E> = E extends EntitySchemaShape
-  ? E['_Input'] extends { id: infer Id }
+  ? InputOf<E> extends { id: infer Id }
     ? Id
     : never
   : never;
@@ -325,7 +368,7 @@ export type NormalizedEntity<Input extends object, Definition> = Simplify<
  * The user-facing normalized entity type derived from an entity schema.
  */
 export type EntityType<E> = E extends EntitySchemaShape
-  ? NormalizedEntity<E['_Input'], E['definition']>
+  ? NormalizedEntity<InputOf<E>, E['definition']>
   : never;
 
 // The bucket merge (`MergeBuckets` and its three helper types) lives in
