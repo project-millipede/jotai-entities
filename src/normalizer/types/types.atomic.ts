@@ -78,7 +78,7 @@ import type { EntitySchemaShape, InputOf } from './types.shape';
  * - Earlier versions also asked `AnySchema extends S`. `AnySchema` no longer
  *   exists, so that check is gone.
  */
-type SkipSelfReference<S> = S extends CircularMark ? never : S;
+export type SkipSelfReference<S> = S extends CircularMark ? never : S;
 
 // ============================================================================
 // LAYER 2: Kind Detectors (Tuple-wrapped to PREVENT distribution)

@@ -205,91 +205,16 @@ export type NormalizedEntities<S> =
     : MergeBuckets<NormalizedEntitiesUnion<S>>;
 
 // ============================================================================
-// RELATION PATHS (which fields of an entity a schema declares as relations)
+// RELATION PATHS
 // ============================================================================
 
-/**
- * Dotted paths of the LIST relations a definition declares.
- *
- *   { author: userEntity, comments: [commentEntity], meta: { reviewers: [userEntity] } }
- *   // -> 'comments' | 'meta.reviewers'
- *
- * - A list of entities contributes its path.
- * - A single entity (`author`) is a relation, but not a list: no path.
- * - A plain object schema is entered, and its fields get a dotted prefix.
- * - Anything else, including a list of plain objects, contributes nothing.
- *
- * This is the type-level twin of `describeEntityRelations` in the adapter,
- * which reads the same information from the schema at runtime.
- */
-export type ListRelationPath<
-  Definition,
-  Prefix extends string = ''
-> = string extends keyof Definition
-  ? string // KILL SWITCH: no finite field list, any path may be one
-  : {
-      [K in keyof Definition & string]: ListRelationPathOfField<
-        NonNullable<Definition[K]>,
-        `${Prefix}${K}`
-      >;
-    }[keyof Definition & string];
-
-type ListRelationPathOfField<
-  FieldSchema,
-  Path extends string
-> = FieldSchema extends EntitySchemaShape
-  ? never
-  : FieldSchema extends readonly (infer Element)[]
-    ? Element extends EntitySchemaShape
-      ? Path
-      : never
-    : FieldSchema extends object
-      ? ListRelationPath<FieldSchema, `${Path}.`>
-      : never;
-
-/**
- * Walks a schema like `NormalizedEntitiesUnion` does, but collects, per
- * bucket, the list relation paths instead of the entity shape.
- *
- * `S extends CircularMark` has the first of its two jobs here (see
- * `NormalizedEntitiesUnion`): it ends the walk for a schema type that
- * contains itself. For a `define(self => ...)` self-reference it changes
- * nothing in this walk: the outdated copy only repeats paths already found.
- */
-type ListRelationPathsUnion<S> =
-  IsWideSchema<S> extends true
-    ? never // KILL SWITCH: wide schema
-    : ListRelationPathsUnionOf<S>;
-
-type ListRelationPathsUnionOf<S> = S extends unknown // Union distribution
-  ? S extends CircularMark
-    ? never // KILL SWITCH: self-reference (see above)
-    : S extends EntitySchemaShape
-      ?
-          | Record<S['key'], ListRelationPath<S['definition']>>
-          | ListRelationPathsUnion<S['definition']>
-      : S extends readonly (infer Element)[]
-        ? ListRelationPathsUnion<Element>
-        : S extends object
-          ? string extends keyof S
-            ? never // KILL SWITCH: no finite field list
-            : ListRelationPathsUnion<NonNullable<ValueOf<S>>>
-          : never
-  : never;
-
-/**
- * For every bucket a schema reaches: the list relation paths of its entities.
- *
- *   ListRelationPathsByBucket<[typeof postEntity]>
- *   // -> { posts: 'comments'; comments: 'votes' | 'replies'; users: never; ... }
- *
- * For "some schema" nothing is known statically, so every bucket may have any
- * path: `Record<string, string>`.
- */
-export type ListRelationPathsByBucket<S> =
-  IsWideSchema<S> extends true
-    ? Record<string, string>
-    : MergeBuckets<ListRelationPathsUnion<S>>;
+// The relation path types live in `./types.relations`, shared with the other
+// versions of the engine. They are re-exported here so this file's exports
+// stay the same.
+export type {
+  ListRelationPath,
+  ListRelationPathsByBucket
+} from './types.relations';
 
 /**
  * Represents the complete normalized output payload.
