@@ -16,7 +16,40 @@ import type { Normalizer } from '../normalize';
 
 export type Dictionary<T> = { [id: string]: T | undefined };
 export type EntityId = string | number;
+
+/**
+ * CircularMark
+ * ------------
+ * Marks a schema as a reference to itself.
+ *
+ * Suppose we have an entity schema for "Comment" that references itself, like
+ * a typical nested comment thread. During definition, we do:
+ *
+ *   const commentEntity = schema<Comment>()
+ *     .entity('comments', {})
+ *     // The callback receives `self` as `this & CircularMark`
+ *     .define(self => ({
+ *       replies: [self],
+ *     }));
+ *
+ * The mark exists only in the type system. What the engine does with a marked
+ * schema, and why, is explained at `SkipSelfReference` and `ResolveSchema` in
+ * `./types.atomic`.
+ */
 export type CircularMark = { __mark: 'circular' };
+
+/**
+ * Entities
+ * --------
+ * Represents a collection of normalized entities.
+ *
+ * Details:
+ * - The outer Record maps a string (typically an entity key or type) to a
+ *   dictionary.
+ * - The inner Dictionary maps entity IDs (as strings) to entity objects.
+ *
+ * This type is used to store and access entities after normalization.
+ */
 export type Entities = Record<string, Dictionary<object>>;
 
 /**
@@ -107,7 +140,21 @@ export type EntitySchemaDefinition<T> = {
 };
 
 /**
- * Top-level schema generator based on raw data type T.
+ * Top-level schema generator based on raw data type T. It determines the
+ * appropriate schema type based on the shape of T.
+ *
+ * It uses a conditional type to check whether T is an array:
+ *
+ *   [U] extends [readonly (infer Element)[]]
+ *
+ * Explanation of this condition:
+ *   - The tuple [U] is used to avoid unwanted distribution when U is a union.
+ *   - It checks if U is assignable to an array type. If so, it uses the
+ *     `infer` keyword to extract the element type.
+ *
+ * If U is an array, the schema is an array of schemas for the element type.
+ * If U is an object, it is either an entity schema or a plain object schema
+ * with nested object properties.
  */
 type ProcessSchemaType<U> = [U] extends [readonly (infer Element)[]]
   ? Array<Schema<Element>>

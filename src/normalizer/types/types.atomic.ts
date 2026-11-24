@@ -641,14 +641,18 @@ type ProcessSchema<S> =
  * It is also what the handlers call to go one level deeper, so this is the
  * type the walk keeps coming back to.
  *
- * Example:
- * ```ts
- * type Result = NormalizedEntitiesUnion<[typeof postEntity]>;
- * // Result:
- * //   | Record<'posts', Dictionary<...>>
- * //   | Record<'users', Dictionary<...>>
- * //   | Record<'comments', Dictionary<...>>
- * ```
+ * The result is NOT a single combined type but a union of many dictionary
+ * types. For instance, for `NormalizedEntitiesUnion<[typeof postEntity]>` we
+ * get:
+ *
+ *   { posts: Dictionary<...> }
+ *   |
+ *   { users: Dictionary<...> }
+ *   |
+ *   { comments: Dictionary<...> }
+ *
+ * `NormalizedEntities` later merges those into one object that contains every
+ * entity bucket side by side.
  *
  * Some schema:
  * - A schema that is only known as `SchemaNode` names no buckets: `never`.
@@ -667,6 +671,26 @@ export type NormalizedEntitiesUnion<S> =
  * ---------------------
  * Produces a single consolidated entity dictionary from a union of
  * possible dictionaries.
+ *
+ * In simpler terms: during normalization, each part of the schema can
+ * contribute its own "bucket" of entities. By the end, we want a combined
+ * structure, e.g. for two posts by two users, one of them with a comment:
+ *
+ *   {
+ *     users: {
+ *       'u1': { id: 'u1', name: 'Jane' },
+ *       'u2': { id: 'u2', name: 'Bob' }
+ *     },
+ *     comments: {
+ *       'c1': { id: 'c1', body: 'Nice post' }
+ *     },
+ *     posts: {
+ *       'p1': {
+ *         id: 'p1', title: 'My Great Post', author: 'u1', comments: ['c1']
+ *       },
+ *       'p2': { id: 'p2', title: 'Second Post', author: 'u2', comments: [] }
+ *     }
+ *   }
  *
  * - `NormalizedEntitiesUnion<S>`: Walks the schema and yields one
  *   single-bucket record per entity schema it reaches:

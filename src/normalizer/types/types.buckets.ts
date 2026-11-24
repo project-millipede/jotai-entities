@@ -26,7 +26,11 @@ import type { KeysOfUnion } from '../../utils/type-utils';
  *   Its name is the key given to the schema: `entity('posts', ...)` stores its
  *   entities in the bucket named `posts`.
  *
- *     { p1: { id: 'p1', ... }, p2: { id: 'p2', ... } }   // the `posts` bucket
+ *     {
+ *       'p1': { id: 'p1', title: 'My Great Post', author: 'u1' },
+ *       'p2': { id: 'p2', title: 'Second Post', author: 'u2' }
+ *     }
+ *     // the `posts` bucket: two posts, each with the id of its author
  *
  * - Single-bucket record: an object type with exactly ONE property, the bucket
  *   name, whose value is that bucket.
