@@ -9,10 +9,65 @@ import type { MergeBuckets } from './types.buckets';
 // ============================================================================
 
 /**
- * Prevents infinite recursion by checking if the schema is marked as circular.
- * (Since we deleted `AnySchema`, we no longer need the `AnySchema extends S` check!)
+ * SkipSelfReference<S>
+ * --------------------
+ * Hands the schema `S` back, unless it is a self-reference.
+ *
+ * Contract:
+ * - Input: `S`, a single schema
+ * - Result: `S` itself, or `never` if `S` carries the circular mark
+ *
+ * Where the mark comes from:
+ * - `CircularMark` is the type `{ __mark: 'circular' }`. It exists only at the
+ *   type level; no schema object has that property at runtime.
+ * - `define(self => ...)` hands the schema to its callback typed as
+ *   `this & CircularMark`. That is the only place the library adds the mark.
+ *
+ * Step-by-step:
+ * 1) Match phase:
+ *    `S extends CircularMark`
+ *    - Checks whether `S` has the marker property.
+ *
+ * 2) Resolution phase:
+ *    `? never : S`
+ *    - Match success -> `never` (the self-reference is dropped)
+ *    - Match failure -> `S`, unchanged
+ *
+ * Example:
+ * ```ts
+ * type Comment = { id: string; body: string; replies?: Comment[] };
+ *
+ * const commentEntity = schema<Comment>()
+ *   .entity('comments', {})
+ *   .define(self => ({ replies: [self] }));
+ *
+ * // `self` inside the callback, and so each element of `replies`:
+ * //   EntitySchema<Comment, 'comments', {}> & CircularMark
+ * ```
+ *
+ * Example outcomes:
+ * - `SkipSelfReference<typeof commentEntity>` -> `typeof commentEntity`
+ *   (the schema itself is not marked)
+ * - `SkipSelfReference<typeof commentEntity & CircularMark>` -> `never`
+ *   (what `self` is)
+ * - `SkipSelfReference<(typeof commentEntity & CircularMark)[]>` -> the list,
+ *   unchanged (a list OF marked schemas is not itself marked; its element is)
+ *
+ * Why a filter and not a yes/no question:
+ * - The consumer reads as one statement:
+ *   `MatchSchema<SkipSelfReference<S>>`, "match the schema, skipping
+ *   self-references".
+ * - A boolean (`IsSelfReference<S>`) would need `If<Condition, A, B>` to be
+ *   read. `If` receives both branches as arguments and computes them, so the
+ *   Matcher would run even for the schema that is to be skipped.
+ *
+ * Note:
+ * - This type only filters. The two things the skip achieves are explained
+ *   at `ResolveSchema`.
+ * - Earlier versions also asked `AnySchema extends S`. `AnySchema` no longer
+ *   exists, so that check is gone.
  */
-type IsBlocked<S> = S extends CircularMark ? true : false;
+type SkipSelfReference<S> = S extends CircularMark ? never : S;
 
 // ============================================================================
 // LAYER 2: Kind Detectors (Tuple-wrapped to PREVENT distribution)
@@ -128,20 +183,18 @@ type MatchSchema<S> = RouteSchema<
  *   self-reference
  *
  * Step-by-step:
- * 1) Check phase:
- *    `IsBlocked<S>`
- *    - Does `S` carry the circular mark?
+ * 1) Skip phase:
+ *    `SkipSelfReference<S>`
+ *    - A schema carrying the circular mark becomes `never`.
+ *    - Every other schema is handed on unchanged.
  *
- * 2) Skip phase:
- *    `If<..., never, ...>`
- *    - A marked schema yields `never`. It is not routed.
+ * 2) Route phase:
+ *    `MatchSchema<...>`
+ *    - A schema goes to the handler for its kind (entity, array, object).
+ *    - `never` has nothing to route: `MatchSchema<never>` is `never`, and the
+ *      definition of the skipped schema is not walked.
  *
- * 3) Route phase:
- *    `MatchSchema<S>`
- *    - Every other schema goes to the handler for its kind (entity, array,
- *      object).
- *
- * Edge case — self-reference:
+ * Edge case — self-reference built with `define`:
  * - A schema refers to itself through `define(self => ...)`. Inside that
  *   callback, `self` is the schema as it was BEFORE this `define` call, plus
  *   the circular mark (`this & CircularMark`).
@@ -149,8 +202,8 @@ type MatchSchema<S> = RouteSchema<
  *   relation that is being defined.
  * - Routing it would add a second, wrong shape for the same bucket, one in
  *   which the self-relation is still nested objects instead of ids.
- * - So a marked schema is skipped: `IsBlocked<S>` is `true` and the result is
- *   `never`. The bucket is not lost; it comes from the unmarked schema.
+ * - So a marked schema is skipped: `SkipSelfReference<S>` is `never`, and so
+ *   is the result. The bucket is not lost; it comes from the unmarked schema.
  *
  * Example:
  * ```ts
@@ -173,11 +226,21 @@ type MatchSchema<S> = RouteSchema<
  * //     | Dictionary<{ id: string; body: string; replies?: Comment[] }>
  * ```
  *
+ * Edge case — a schema type that contains ITSELF:
+ * - `define()` does not produce such a type, but one can be written by hand:
+ *     interface CommentSchema extends EntitySchema<
+ *       Comment, 'comments', { replies: (CommentSchema & CircularMark)[] }
+ *     > {}
+ * - Without the skip, such a type would be walked forever (TS2589,
+ *   "excessively deep"). The mark ends the walk: the marked schema becomes
+ *   `never` before it reaches the Matcher.
+ * - Result: `comments: Dictionary<{ ...; replies?: string[] }>`.
+ *
  * Note:
  * - Use it through `ProcessSchema`. Given a union directly, the Layer 2
  *   detectors would judge that union as a whole (see `ProcessSchema`).
  */
-type ResolveSchema<S> = If<IsBlocked<S>, never, MatchSchema<S>>;
+type ResolveSchema<S> = MatchSchema<SkipSelfReference<S>>;
 
 /**
  * ProcessSchema<S>
