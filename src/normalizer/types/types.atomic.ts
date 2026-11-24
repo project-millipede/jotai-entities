@@ -1,13 +1,8 @@
-import {
-  If,
-  IterableElement,
-  Simplify,
-  UnionToIntersection,
-  ValueOf
-} from 'type-fest';
+import { If, IterableElement, ValueOf } from 'type-fest';
 import { EntitySchema } from '../entity-v2';
 import { NormalizedEntity } from './types.result';
 import { CircularMark, Dictionary, Entities } from './types.common';
+import type { MergeBuckets } from './types.buckets';
 
 // ============================================================================
 // LAYER 1: Guards
@@ -138,11 +133,10 @@ export type NormalizedEntitiesUnion<S> = ProcessSchema<S>;
  * Produces a single consolidated entity dictionary from a union of
  * possible dictionaries.
  *
- * - `UnionToIntersection`: Merges `{ users: Dict } | { posts: Dict }`
- *   into `{ users: Dict } & { posts: Dict }`.
- * - `Simplify` (type-fest): Flattens the intersection into a clean,
- *   readable object `{ users: Dict, posts: Dict }` for perfect IDE tooltips.
+ * - `NormalizedEntitiesUnion<S>`: Walks the schema and yields one
+ *   single-bucket record per entity schema it reaches:
+ *   `{ users: Dict } | { posts: Dict }`.
+ * - `MergeBuckets`: Turns that union into one clean, readable object
+ *   `{ users: Dict, posts: Dict }` (see `./types.buckets`).
  */
-export type NormalizedEntities<S> = Simplify<
-  UnionToIntersection<NormalizedEntitiesUnion<S>>
->;
+export type NormalizedEntities<S> = MergeBuckets<NormalizedEntitiesUnion<S>>;
