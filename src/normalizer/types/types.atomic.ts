@@ -311,32 +311,103 @@ type HandleEntity<S> = S extends EntitySchemaShape
   : never;
 
 /**
- * 2. Array Handler
- * We use `readonly unknown[]` instead of `Array<any>`.
- * This is the safest way to describe "an array of literally anything",
- * and it also gracefully handles read-only tuples (e.g., `as const`).
+ * HandleArray<S>
+ * --------------
+ * 2. Array Handler: what a list schema contributes to the buckets.
+ *
+ * Contract:
+ * - Input: `S`, a list schema (anything else gives `never`)
+ * - Result: the buckets of the list's element schema
+ *
+ * Step-by-step:
+ * 1) Element phase:
+ *    `IterableElement<S>` (type-fest)
+ *    - The schema of ONE element of the list.
+ *
+ * 2) Walk phase:
+ *    `NormalizedEntitiesUnion<...>`
+ *    - Runs the engine on that element schema.
+ *
+ * A list schema adds no bucket of its own. `[postEntity]` only says "a list of
+ * posts"; the buckets are those of `postEntity`.
+ *
+ * Example outcomes:
+ * - `HandleArray<(typeof postEntity)[]>` -> the same records as
+ *   `HandleEntity<typeof postEntity>`
+ * - `HandleArray<[]>` -> `never` (a list schema without an element schema)
+ * - `HandleArray<typeof postEntity>` -> `never` (not a list)
+ *
+ * Note:
+ * - `UnknownArray` (type-fest) is `readonly unknown[]`: "a list of anything",
+ *   which also covers readonly tuples (`as const`).
  */
-type HandleArray<S> = S extends readonly unknown[]
+type HandleArray<S> = S extends UnknownArray
   ? NormalizedEntitiesUnion<IterableElement<S>>
   : never;
 
 /**
- * 3. Object Handler
- * We use `Record<string, unknown>` instead of `Record<string, any>`.
- * This safely says "an object with string keys, and values of some unknown type."
+ * HandleObject<S>
+ * ---------------
+ * 3. Object Handler: what a plain object schema contributes to the buckets.
+ *
+ * Contract:
+ * - Input: `S`, a plain object schema (anything else gives `never`)
+ * - Result: the buckets of all its field schemas
+ *
+ * Step-by-step:
+ * 1) Values phase:
+ *    `ValueOf<S>` (type-fest)
+ *    - The schemas of all fields, as one union.
+ *
+ * 2) Optional phase:
+ *    `NonNullable<...>`
+ *    - An optional field adds `undefined` to that union. It is removed.
+ *
+ * 3) Walk phase:
+ *    `NormalizedEntitiesUnion<...>`
+ *    - Runs the engine on that union. `ProcessSchema` takes the union apart,
+ *      so each field schema is handled on its own.
+ *
+ * Example:
+ * ```ts
+ * type S = {
+ *   feed: (typeof postEntity)[];
+ *   me: typeof userEntity;
+ *   maybe?: typeof userEntity;
+ * };
+ *
+ * // 1) Values:   (typeof postEntity)[] | typeof userEntity | undefined
+ * // 2) Optional: (typeof postEntity)[] | typeof userEntity
+ * // 3) Walk:     the records of `posts` and of everything a post refers to,
+ * //              and the record of `users`
+ * ```
+ *
+ * Why the test is `UnknownRecord` and not `object`:
+ * - The router computes this handler for EVERY schema, also for an entity
+ *   schema (see `RouteSchema`).
+ * - An entity schema is an object too. With `object`, this handler would walk
+ *   the members of the class as if they were fields of a schema.
+ * - `UnknownRecord` (type-fest) is the test `IsObject` uses: it fits a plain
+ *   object schema and nothing else.
+ *
+ * Example outcomes:
+ * - `HandleObject<{}>` -> `never` (no fields, so no buckets)
+ * - `HandleObject<typeof postEntity>` -> `never` (not a plain object schema)
  */
-type HandleObject<S> =
-  S extends Record<string, unknown>
-    ? NormalizedEntitiesUnion<NonNullable<ValueOf<S>>>
-    : never;
+type HandleObject<S> = S extends UnknownRecord
+  ? NormalizedEntitiesUnion<NonNullable<ValueOf<S>>>
+  : never;
 
+// Not used. An earlier variant of `HandleArray` that reads the element with
+// `infer`; kept for reference.
 type HandleArrayPure<S> =
   S extends Array<infer ElementSchema>
     ? NormalizedEntitiesUnion<ElementSchema>
     : never;
 
 /**
- * 3. Object Handler
+ * Not used. An earlier variant of `HandleObject`, kept for reference.
+ *
  * Uses `NonNullable` to throw away `undefined` (from optional properties)
  * without needing to know what an "AnySchema" is!
  */
@@ -350,16 +421,49 @@ type HandleObjectPure<S> =
 // ============================================================================
 
 /**
- * Order matters here!
- * An EntitySchema is technically an Object, and an Array is technically an Object.
- * By checking Entity -> Array -> Object, we guarantee correct routing.
- */
-
-/**
- * A universal router that takes a Schema `S` and strictly routes it to the
- * correct Handler based on our structural detectors.
+ * RouteSchema<S, OnEntity, OnArray, OnObject>
+ * -------------------------------------------
+ * Picks ONE of three ready-made results, depending on the kind of `S`.
  *
- * This completely eliminates nested `If` statements from the rest of the codebase!
+ * Contract:
+ * - Input: `S`, a single schema, and one result per kind of schema
+ * - Result: `OnEntity`, `OnArray` or `OnObject`; `never` if `S` is none of
+ *   the three kinds
+ *
+ * Step-by-step:
+ * 1) `If<IsEntity<S>, OnEntity, ...>`
+ *    - `S` is an entity schema -> `OnEntity`. Otherwise go on.
+ *
+ * 2) `If<IsArray<S>, OnArray, ...>`
+ *    - `S` is a list schema -> `OnArray`. Otherwise go on.
+ *
+ * 3) `If<IsObject<S>, OnObject, never>`
+ *    - `S` is a plain object schema -> `OnObject`. Otherwise `never`.
+ *
+ * Example outcomes:
+ * - `RouteSchema<typeof postEntity, 'entity', 'list', 'object'>` -> `'entity'`
+ * - `RouteSchema<(typeof postEntity)[], 'entity', 'list', 'object'>`
+ *   -> `'list'`
+ * - `RouteSchema<{ feed: (typeof postEntity)[] }, 'entity', 'list', 'object'>`
+ *   -> `'object'`
+ * - `RouteSchema<string, 'entity', 'list', 'object'>` -> `never`
+ * - `RouteSchema<typeof postEntity | (typeof postEntity)[], ...>` -> `never`
+ *   (a union is none of the three kinds; see `ProcessSchema`)
+ *
+ * The router only CHOOSES. It does not compute:
+ * - The three results are passed in as arguments, so the compiler works out
+ *   all three for every schema before the router picks one.
+ * - That is why every handler answers `never` for a schema that is not its
+ *   kind, and why a handler must never walk a schema of another kind.
+ *
+ * Why this order:
+ * - For a real schema at most one detector says `true`, so the order does not
+ *   matter. It decides only for a hand-written type that fits two kinds, for
+ *   example `{ key: 'x'; definition: {} }`, which is taken as an entity.
+ *
+ * The same router is used three times, each time with its own handlers:
+ * for the buckets (`MatchSchema`, below), for the normalized result
+ * (`types.result.ts`) and for the input type (`types.input.ts`).
  */
 // prettier-ignore
 export type RouteSchema<S, OnEntity, OnArray, OnObject> = 
@@ -368,6 +472,26 @@ export type RouteSchema<S, OnEntity, OnArray, OnObject> =
   If<IsObject<S>, OnObject,
   never>>>;
 
+/**
+ * MatchSchema<S>
+ * --------------
+ * The buckets ONE schema contributes, whatever its kind.
+ *
+ * Contract:
+ * - Input: `S`, a single schema
+ * - Result: a union of single-bucket records
+ *
+ * Generic Composition:
+ * 1) `HandleEntity<S>`, `HandleArray<S>`, `HandleObject<S>`: one result per
+ *    kind. Two of the three are `never`, because `S` is of one kind only.
+ * 2) `RouteSchema`: returns the result that belongs to the kind of `S`.
+ *
+ * Example outcomes:
+ * - `MatchSchema<typeof postEntity>` -> the records of `posts`, `users` and
+ *   `comments` (from `HandleEntity`)
+ * - `MatchSchema<(typeof postEntity)[]>` -> the same records (from
+ *   `HandleArray`)
+ */
 type MatchSchema<S> = RouteSchema<
   S,
   HandleEntity<S>,
@@ -498,8 +622,26 @@ type ProcessSchema<S> =
 // ============================================================================
 
 /**
- * Notice we removed `<S extends AnySchema>`.
- * It can just accept `<S>`, and the Layers will naturally filter out invalid data!
+ * NormalizedEntitiesUnion<S>
+ * --------------------------
+ * The entry point of the walk: every bucket a schema reaches, as a union of
+ * single-bucket records.
+ *
+ * It is also what the handlers call to go one level deeper, so this is the
+ * type the walk keeps coming back to.
+ *
+ * Example:
+ * ```ts
+ * type Result = NormalizedEntitiesUnion<[typeof postEntity]>;
+ * // Result:
+ * //   | Record<'posts', Dictionary<...>>
+ * //   | Record<'users', Dictionary<...>>
+ * //   | Record<'comments', Dictionary<...>>
+ * ```
+ *
+ * Note:
+ * - There is no `S extends ...` constraint. `S` may be anything; a type that
+ *   is not a schema simply yields `never`.
  */
 export type NormalizedEntitiesUnion<S> = ProcessSchema<S>;
 
