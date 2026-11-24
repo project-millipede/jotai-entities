@@ -1,4 +1,11 @@
-import { If, IterableElement, ValueOf } from 'type-fest';
+import {
+  ExtendsStrict,
+  If,
+  IterableElement,
+  UnknownArray,
+  UnknownRecord,
+  ValueOf
+} from 'type-fest';
 import { NormalizedEntity } from './types.result';
 import { CircularMark, Dictionary, Entities } from './types.common';
 import type { MergeBuckets } from './types.buckets';
@@ -74,17 +81,104 @@ type SkipSelfReference<S> = S extends CircularMark ? never : S;
 // ============================================================================
 
 /**
- * `true` when `S` has the three properties that carry an entity schema's type
- * parameters (see `EntitySchemaShape`).
+ * A schema comes in exactly three kinds. Each detector below answers `true`
+ * for one of them:
  *
- * It asks for those properties and not for the `EntitySchema` class, so the
- * type engine does not depend on the class and its methods.
+ * ```ts
+ * const postEntity = schema<Post>().entity('posts', { author: userEntity });
+ *
+ * postEntity                              // an entity schema  -> IsEntity
+ * [postEntity]                            // a list schema     -> IsArray
+ * { feed: [postEntity], me: userEntity }  // an object schema  -> IsObject
+ * ```
+ *
+ * What each detector answers:
+ *
+ *                              IsEntity   IsArray   IsObject
+ *   postEntity                 true       false     false
+ *   [postEntity]               false      true      false
+ *   { feed: [postEntity] }     false      false     true
+ *   {}                         false      false     true
+ *   postEntity | [postEntity]  false      false     false
+ *
+ * Who asks: `RouteSchema` further down. It asks IsEntity first, then IsArray,
+ * then IsObject, and sends the schema to the handler of the first `true`.
+ *
+ * Why `ExtendsStrict<S, X>` (type-fest) and not a plain `S extends X`:
+ * - It asks about `S` AS A WHOLE and gives ONE answer. Written by hand it is
+ *   `[S] extends [X] ? true : false`; the brackets are what stop a union from
+ *   being taken apart.
+ * - A plain `S extends X` would ask a union member by member and join the
+ *   answers: `postEntity | [postEntity]` would give `true | false`, which is
+ *   `boolean`. The router cannot act on "yes and no".
+ * - With `ExtendsStrict`, that union is simply not an entity schema: `false`.
+ *   This is the last row of the table. Taking such a union apart is not a
+ *   detector's job; `ProcessSchema` does it before the router is asked.
+ *
+ * Note:
+ * - `never` is none of the three kinds: every detector answers `false`.
  */
-export type IsEntity<S> = [S] extends [EntitySchemaShape] ? true : false;
 
-export type IsArray<S> = [S] extends [readonly unknown[]] ? true : false;
+/**
+ * IsEntity<S>
+ * -----------
+ * Is `S` an entity schema?
+ *
+ * How it decides:
+ * - It looks for the three properties that carry an entity schema's type
+ *   parameters: the data type anchor, `key` (the bucket name, a string) and
+ *   `definition` (the relations, an object). See `EntitySchemaShape`.
+ * - It does not ask "is `S` the `EntitySchema` class?". That keeps the type
+ *   engine independent of the class and its methods.
+ *
+ * Example outcomes:
+ * - `IsEntity<typeof postEntity>` -> `true`
+ * - `IsEntity<(typeof postEntity)[]>` -> `false` (a list OF entity schemas)
+ * - `IsEntity<{ feed: (typeof postEntity)[] }>` -> `false` (no `key`)
+ */
+export type IsEntity<S> = ExtendsStrict<S, EntitySchemaShape>;
 
-export type IsObject<S> = [S] extends [Record<string, unknown>] ? true : false;
+/**
+ * IsArray<S>
+ * ----------
+ * Is `S` a list schema?
+ *
+ * How it decides:
+ * - `UnknownArray` (type-fest) is `readonly unknown[]`: "a list of anything,
+ *   writable or readonly". Any array or tuple type fits.
+ *
+ * Example outcomes:
+ * - `IsArray<(typeof postEntity)[]>` -> `true`
+ * - `IsArray<readonly (typeof postEntity)[]>` -> `true`
+ * - `IsArray<[]>` -> `true` (a list schema without an element schema)
+ * - `IsArray<typeof postEntity>` -> `false`
+ */
+export type IsArray<S> = ExtendsStrict<S, UnknownArray>;
+
+/**
+ * IsObject<S>
+ * -----------
+ * Is `S` a plain object schema, i.e. field names mapped to schemas?
+ *
+ * How it decides:
+ * - `UnknownRecord` (type-fest) is `Record<PropertyKey, unknown>`: "an object
+ *   that may be read with ANY key". An object written as
+ *   `{ feed: ..., me: ... }` fits.
+ * - An entity schema does NOT fit. It is a class instance with a fixed set of
+ *   members, so it may not be read with any key.
+ * - A list does not fit either: it has a fixed set of members too, plus its
+ *   numbered elements.
+ *
+ * So although an entity schema and a list are objects in JavaScript, this
+ * test is `true` only for the third kind.
+ *
+ * Example outcomes:
+ * - `IsObject<{ feed: (typeof postEntity)[] }>` -> `true`
+ * - `IsObject<{}>` -> `true` (an object schema with no fields)
+ * - `IsObject<typeof postEntity>` -> `false`
+ * - `IsObject<(typeof postEntity)[]>` -> `false`
+ */
+export type IsObject<S> = ExtendsStrict<S, UnknownRecord>;
 
 // ============================================================================
 // LAYER 3: Handlers
