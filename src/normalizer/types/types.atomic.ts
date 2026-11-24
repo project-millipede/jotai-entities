@@ -148,6 +148,10 @@ type MatchSchema<S> = RouteSchema<
  * //   | Record<'tags', Dictionary<...>>    // from EntitySchema<Tag>[]
  * ```
  *
+ * Distributive conditional (TypeScript pattern):
+ * - `S extends unknown ? ... : never` is the pattern explained in full at
+ *   `KeysOfUnion` in `utils/type-utils` (Trigger, Effect, Why `unknown`).
+ *
  * Note:
  * - `NormalizedResult` and `ExtractInputType` distribute in the same way.
  */

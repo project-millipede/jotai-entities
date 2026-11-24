@@ -64,8 +64,10 @@ type ProcessExtractInput<S> = RouteSchema<
  * -------------------
  * Mathematically reverses a schema to determine the original input type it represents.
  *
- * Uses `S extends unknown` as the "Front Door" to cleanly distribute unions
- * (e.g., if a schema is `UserSchema | PostSchema`, it safely extracts `User | Post`).
+ * Union distribution:
+ * Uses `S extends unknown` to distribute the conditional over union members,
+ * evaluating each schema variant independently
+ * (e.g., if a schema is `UserSchema | PostSchema`, it extracts `User | Post`).
  */
 export type ExtractInputType<S> = S extends unknown
   ? ProcessExtractInput<S>

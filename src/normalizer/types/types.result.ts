@@ -117,11 +117,12 @@ export type EntityType<E> =
  * The entry point for normalizing an input object.
  *
  * 1. If `I` is not an object (e.g., string, number), return it as-is.
- * 2. `S extends unknown` acts as the "Front Door" to split any schema unions.
+ * 2. Union distribution: `S extends unknown` evaluates each schema variant
+ *    independently.
  * 3. We pass it into our `ProcessNormalizedResult` matcher.
  */
 export type NormalizedResult<I, S> = I extends object
-  ? S extends unknown // <-- The Front Door for Unions
+  ? S extends unknown // Union distribution
     ? ProcessNormalizedResult<I, S>
     : never
   : I;

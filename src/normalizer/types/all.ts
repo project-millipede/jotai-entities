@@ -179,6 +179,26 @@ type IsWideSchema<S> = unknown extends S
       : true
     : false;
 
+// ----------------------------------------------------------------------------
+// UNION DISTRIBUTION
+//
+// Every engine type below starts with `S extends unknown ? ... : never`,
+// marked `// Union distribution`. It uses `S extends unknown` to distribute
+// the conditional over union members, evaluating each schema variant
+// independently.
+//
+// Why distribution matters for unions:
+// - The fields of an entity definition reach the engine as ONE union. For
+//   `{ author: userEntity, tags: [tagEntity] }` that union is
+//   `EntitySchema<User> | EntitySchema<Tag>[]`.
+// - Different variants take different branches (entity, array, object).
+// - The schema must be evaluated per variant and then re-unioned.
+//
+// Distributive conditional (TypeScript pattern):
+// - `S extends unknown ? ... : never` is the pattern explained in full at
+//   `KeysOfUnion` in `utils/type-utils` (Trigger, Effect, Why `unknown`).
+// ----------------------------------------------------------------------------
+
 /**
  * 1. ExtractInputType
  * Mathematically reverses a schema to determine the original input type.
@@ -191,7 +211,7 @@ export type ExtractInputType<S> =
     ? object // KILL SWITCH: wide schema
     : ExtractInputTypeOf<S>;
 
-type ExtractInputTypeOf<S> = S extends unknown // Distribution Door
+type ExtractInputTypeOf<S> = S extends unknown // Union distribution
   ? S extends EntitySchemaShape
     ? S['_Input']
     : S extends readonly (infer Element)[]
@@ -216,7 +236,7 @@ export type NormalizedEntitiesUnion<S> =
     ? never // KILL SWITCH: wide schema
     : NormalizedEntitiesUnionOf<S>;
 
-type NormalizedEntitiesUnionOf<S> = S extends unknown // Distribution Door
+type NormalizedEntitiesUnionOf<S> = S extends unknown // Union distribution
   ? S extends CircularMark
     ? never // KILL SWITCH: Stops infinite recursion safely
     : S extends EntitySchemaShape
@@ -250,7 +270,7 @@ export type NormalizedResult<I, S> = I extends object
   : I;
 
 type NormalizedResultOf<I, S> = I extends object
-  ? S extends unknown // Distribution Door
+  ? S extends unknown // Union distribution
     ? S extends EntitySchemaShape
       ? EntityIdType<S>
       : S extends readonly (infer ElementSchema)[]
@@ -361,7 +381,7 @@ type ListRelationPathsUnion<S> =
     ? never // KILL SWITCH: wide schema
     : ListRelationPathsUnionOf<S>;
 
-type ListRelationPathsUnionOf<S> = S extends unknown // Distribution Door
+type ListRelationPathsUnionOf<S> = S extends unknown // Union distribution
   ? S extends CircularMark
     ? never // KILL SWITCH: Stops infinite recursion safely
     : S extends EntitySchemaShape

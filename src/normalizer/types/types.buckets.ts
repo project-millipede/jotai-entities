@@ -1,3 +1,5 @@
+import type { KeysOfUnion } from '../../utils/type-utils';
+
 // ============================================================================
 // BUCKET MERGE
 // ============================================================================
@@ -15,7 +17,8 @@
  *   MergeBuckets     one property per name, typed with that value
  *
  * Nothing here depends on the rest of the engine or on `type-fest`: the types
- * work on any union of one-property records.
+ * work on any union of one-property records. The only import is the
+ * domain-free `KeysOfUnion` from `utils/type-utils`.
  *
  * Terms:
  * - Bucket: the place where all entities of ONE type are stored, keyed by id.
@@ -45,39 +48,28 @@
  * - Input: `Union`, a union of single-bucket records
  * - Result: the union of all bucket names
  *
- * Step-by-step:
- * 1) Split phase:
- *    `Union extends unknown ? ... : never`
- *    - `Union` stands alone in front of `extends`, so the condition is applied
- *      to every member of the union separately.
- *    - `extends unknown` is true for every type. It decides nothing; it is
- *      there only to trigger the split.
+ * Union distribution:
+ * Delegates to `KeysOfUnion` (`utils/type-utils`), which reads the key of each
+ * record independently and re-unions the results. See there for the full
+ * explanation of union distribution.
  *
- * 2) Key phase:
- *    `keyof Union`
- *    - Inside the true branch, `Union` stands for ONE member.
- *    - Reads the key of that one record, which is its bucket name.
+ * Why distribution matters for unions:
+ * - Single-bucket records share no key, so `keyof Buckets` is `never`.
  *
- * 3) Collect phase:
- *    - The answers of all members are joined back into one union.
- *    - `: never` is the branch for "condition false". It is never taken.
- *
- * Why the split phase is needed:
- * - Without it, `keyof Buckets` asks for the keys that EVERY member has.
- * - The three records share no key, so the answer would be `never`.
+ * Example:
+ * ```ts
+ * type Result = BucketKeyOf<Buckets>;
+ * // Result:
+ * //   | 'posts'      // keyof Record<'posts', ...>
+ * //   | 'users'      // keyof Record<'users', ...>
+ * //   | 'comments'   // keyof Record<'comments', ...>
+ * ```
  *
  * Example outcomes:
- * - `BucketKeyOf<Buckets>` -> `'posts' | 'users' | 'comments'`
  * - `BucketKeyOf<Record<'posts', X>>` -> `'posts'`
  * - `BucketKeyOf<never>` -> `never` (no members, so nothing to collect)
- * - `keyof Buckets` -> `never` (the version without the split)
  */
-export type BucketKeyOf<Union> =
-  // Split the union into its members.
-  Union extends unknown
-    ? // Read the bucket name of this one member.
-      keyof Union
-    : never;
+export type BucketKeyOf<Union> = KeysOfUnion<Union>;
 
 /**
  * Step 2 of the bucket merge: select the record that holds one bucket.
@@ -178,9 +170,6 @@ export type BucketValueOf<Union, Name extends PropertyKey> = BucketRecordOf<
  * - There is no bucket name to map over, so the result has no properties.
  *
  * Example outcomes:
- * - `MergeBuckets<Buckets>` ->
- *   `{ posts: Dictionary<NormalizedPost>; users: Dictionary<NormalizedUser>;
- *   comments: Dictionary<NormalizedComment> }`
  * - `MergeBuckets<Record<'posts', 'comments'> | Record<'comments', 'votes' |
  *   'replies'> | Record<'users', never>>` ->
  *   `{ posts: 'comments'; comments: 'votes' | 'replies'; users: never }`

@@ -62,3 +62,68 @@ export function stringKeysOf<TObject extends object>(
 ): Array<StringKeys<TObject>> {
   return Object.keys(obj) as Array<StringKeys<TObject>>;
 }
+
+/**
+ * The keys of EVERY member of a union.
+ *
+ * Why this exists:
+ *
+ * 1) TypeScript modeling:
+ *    - `keyof` on a union yields only the keys that ALL variants have in
+ *      common.
+ *    - That is correct (only shared keys are safe to read on "one or the
+ *      other"), but it is not what is wanted when the question is "which keys
+ *      occur at all?".
+ *
+ * 2) Practical motivation:
+ *    - Collecting the keys of each variant is the first step whenever a union
+ *      of objects is turned into one object (see `MergeBuckets` in
+ *      `normalizer/types/types.buckets.ts`).
+ *
+ * Non-union vs union behavior:
+ * - If `Union` is a single object type (non-union), no special distribution is
+ *   needed: this evaluates once as `keyof Union`.
+ * - If `Union` is a union of variants (`A | B | ...`), distribution is required
+ *   so each variant is evaluated independently and the results are re-unioned.
+ *
+ * Example:
+ *   type Variants = { a: 1 } | { b: 2; c: 3 };
+ *   type SharedKeys = keyof Variants;        // never
+ *   type AllKeys = KeysOfUnion<Variants>;    // 'a' | 'b' | 'c'
+ *
+ * Distributive conditional (TypeScript pattern):
+ * This is the one place that explains the pattern in full. Every other type
+ * that starts with `X extends unknown ? ... : never` refers to it.
+ *
+ * 1) Trigger:
+ *    - `Union` appears “naked” on the left side of `extends`
+ *      (`Union extends ... ? ... : ...`).
+ *    - When `Union` is a union, TypeScript evaluates the conditional once per
+ *      union member.
+ *
+ * 2) Effect:
+ *    - For `Union = A | B`, the expression
+ *      `Union extends unknown ? keyof Union : never`
+ *      becomes:
+ *      `keyof A | keyof B`.
+ *
+ * 3) Why `unknown`:
+ *    - `unknown` is used only to make the condition trivially true for all
+ *      types, so the conditional serves purely as a distribution mechanism.
+ *    - It does not narrow, filter, or otherwise change `Union`.
+ *
+ * Why the pattern cannot be extracted further:
+ * - TypeScript cannot take "a type function" as an argument, so a generic
+ *   `Distribute<Union, F>` cannot be written. The conditional has to appear in
+ *   every type that needs it; this type shares one common RESULT of it.
+ *
+ * Note:
+ * - This is a **type-level utility**. It has no runtime counterpart.
+ * - `KeysOfUnion<never>` is `never`: there is no variant to read a key from.
+ */
+export type KeysOfUnion<Union> =
+  // Union distribution: evaluated once per union member.
+  Union extends unknown
+    ? // Read the keys of this one variant.
+      keyof Union
+    : never;
