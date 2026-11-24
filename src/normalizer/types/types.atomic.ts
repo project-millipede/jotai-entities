@@ -192,13 +192,122 @@ export type IsObject<S> = ExtendsStrict<S, UnknownRecord>;
 //         | NormalizedEntitiesUnion<Definition> // Recursively process its definition!
 //     : never;
 
+/**
+ * OwnBucketOf<S>
+ * --------------
+ * The single-bucket record of ONE entity schema: its bucket name, mapped to
+ * the dictionary of its normalized entities.
+ *
+ * Contract:
+ * - Input: `S`, an entity schema
+ * - Result: `Record<bucket name, Dictionary<normalized entity>>`
+ *
+ * Step-by-step:
+ * 1) Name phase:
+ *    `S['key']`
+ *    - The bucket name, as given to `entity('posts', ...)`.
+ *
+ * 2) Entity phase:
+ *    `NormalizedEntity<InputOf<S>, S['definition']>`
+ *    - Takes the entity's data type (`InputOf<S>`) and replaces every
+ *      relation the definition names by the id of the related entity.
+ *
+ * 3) Bucket phase:
+ *    `Dictionary<...>`, then `Record<..., ...>`
+ *    - A dictionary stores those entities by id.
+ *    - The record puts that dictionary under the bucket name.
+ *
+ * Example:
+ * ```ts
+ * type Post = { id: string; title: string; author: User; comments: Comment[] };
+ *
+ * const postEntity = schema<Post>().entity('posts', {
+ *   author: userEntity,
+ *   comments: [commentEntity]
+ * });
+ *
+ * type Result = OwnBucketOf<typeof postEntity>;
+ * // Result:
+ * //   Record<'posts', Dictionary<{
+ * //     id: string;
+ * //     title: string;
+ * //     author: string;       // was User, now the user's id
+ * //     comments: string[];   // was Comment[], now the comments' ids
+ * //   }>>
+ * ```
+ */
+type OwnBucketOf<S extends EntitySchemaShape> = Record<
+  S['key'],
+  Dictionary<NormalizedEntity<InputOf<S>, S['definition']>>
+>;
+
+/**
+ * RelatedBucketsOf<S>
+ * -------------------
+ * The single-bucket records of every entity schema that `S` refers to.
+ *
+ * Contract:
+ * - Input: `S`, an entity schema
+ * - Result: a union with one record per related entity schema, or `never` if
+ *   `S` has no relations
+ *
+ * Step-by-step:
+ * 1) Relations phase:
+ *    `S['definition']`
+ *    - The relations of `S`: an object schema, field name to schema.
+ *
+ * 2) Walk phase:
+ *    `NormalizedEntitiesUnion<...>`
+ *    - Runs the whole engine again on that object schema. This is where the
+ *      walk goes one level deeper.
+ *
+ * Example, with `postEntity` from `OwnBucketOf`:
+ * ```ts
+ * // S['definition']:
+ * //   { author: typeof userEntity; comments: (typeof commentEntity)[] }
+ *
+ * type Result = RelatedBucketsOf<typeof postEntity>;
+ * // Result:
+ * //   | Record<'users', Dictionary<{ id: string; name: string }>>
+ * //   | Record<'comments', Dictionary<{ id: string; body: string }>>
+ * ```
+ *
+ * Example outcomes:
+ * - `RelatedBucketsOf<typeof userEntity>` -> `never` (no relations)
+ */
+type RelatedBucketsOf<S extends EntitySchemaShape> = NormalizedEntitiesUnion<
+  S['definition']
+>;
+
+/**
+ * HandleEntity<S>
+ * ---------------
+ * 1. Entity Handler: everything an entity schema contributes to the buckets.
+ *
+ * Contract:
+ * - Input: `S`, an entity schema (anything else gives `never`)
+ * - Result: the schema's own bucket, plus the buckets of everything it
+ *   refers to, as a union of single-bucket records
+ *
+ * Generic Composition:
+ * 1) `OwnBucketOf<S>`: the bucket of this schema.
+ * 2) `RelatedBucketsOf<S>`: the buckets reached through its relations.
+ *
+ * Example, with `postEntity` from `OwnBucketOf`:
+ * ```ts
+ * type Result = HandleEntity<typeof postEntity>;
+ * // Result:
+ * //   | Record<'posts', Dictionary<...>>      // OwnBucketOf
+ * //   | Record<'users', Dictionary<...>>      // RelatedBucketsOf
+ * //   | Record<'comments', Dictionary<...>>   // RelatedBucketsOf
+ * ```
+ *
+ * Note:
+ * - `MergeBuckets` later turns this union into one object:
+ *   `{ posts: ...; users: ...; comments: ... }`.
+ */
 type HandleEntity<S> = S extends EntitySchemaShape
-  ?
-      | Record<
-          S['key'],
-          Dictionary<NormalizedEntity<InputOf<S>, S['definition']>>
-        >
-      | NormalizedEntitiesUnion<S['definition']>
+  ? OwnBucketOf<S> | RelatedBucketsOf<S>
   : never;
 
 /**
