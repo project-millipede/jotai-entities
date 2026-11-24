@@ -228,6 +228,18 @@ type ExtractInputTypeOf<S> = S extends unknown // Union distribution
  * Three kill switches keep the recursion finite:
  * - `IsWideSchema<S>`: "some schema" names no buckets.
  * - `S extends CircularMark`: a self-reference, evaluated lazily and FIRST.
+ *   The check has two jobs:
+ *   1) A schema type that contains ITSELF would be walked forever (TS2589).
+ *      The mark ends the walk. `define()` does not produce such a type, but
+ *      one can be written by hand:
+ *        interface CommentSchema extends EntitySchemaNode<
+ *          Comment, 'comments', { replies: (CommentSchema & CircularMark)[] }
+ *        > {}
+ *   2) `define(self => ...)` hands out `self` as the schema was BEFORE that
+ *      call, plus the mark. That copy is outdated: its definition lacks the
+ *      relation being defined. This walk would end on its own, but the copy
+ *      would add a second, wrong shape for the same bucket
+ *      (`replies?: Comment[]` next to `replies?: string[]`).
  * - `string extends keyof S`: an object schema that is only known as "some
  *   fields" (`SchemaObjectNode` itself) has no finite list of fields to walk.
  */
@@ -238,7 +250,7 @@ export type NormalizedEntitiesUnion<S> =
 
 type NormalizedEntitiesUnionOf<S> = S extends unknown // Union distribution
   ? S extends CircularMark
-    ? never // KILL SWITCH: Stops infinite recursion safely
+    ? never // KILL SWITCH: self-reference (two jobs, see above)
     : S extends EntitySchemaShape
       ?
           | Record<
@@ -375,6 +387,11 @@ type ListRelationPathOfField<
 /**
  * Walks a schema like `NormalizedEntitiesUnion` does, but collects, per
  * bucket, the list relation paths instead of the entity shape.
+ *
+ * `S extends CircularMark` has the first of its two jobs here (see
+ * `NormalizedEntitiesUnion`): it ends the walk for a schema type that
+ * contains itself. For a `define(self => ...)` self-reference it changes
+ * nothing in this walk: the outdated copy only repeats paths already found.
  */
 type ListRelationPathsUnion<S> =
   IsWideSchema<S> extends true
@@ -383,7 +400,7 @@ type ListRelationPathsUnion<S> =
 
 type ListRelationPathsUnionOf<S> = S extends unknown // Union distribution
   ? S extends CircularMark
-    ? never // KILL SWITCH: Stops infinite recursion safely
+    ? never // KILL SWITCH: self-reference (see above)
     : S extends EntitySchemaShape
       ?
           | Record<S['key'], ListRelationPath<S['definition']>>
