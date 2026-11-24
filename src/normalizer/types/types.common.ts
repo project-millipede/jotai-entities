@@ -2,9 +2,9 @@
 // COMMON TYPES
 // ============================================================================
 //
-// Shared by every version of the type engine (`all.ts` and the four
-// `types.*.ts` files): the base types, what a schema is, what a schema for a
-// given data type may look like, and the guard for "some schema".
+// Shared by all files of the type engine: the base types, what a schema is,
+// what a schema for a given data type may look like, and the guard for "some
+// schema".
 // ============================================================================
 
 import type { Denormalizer } from '../denormalize';

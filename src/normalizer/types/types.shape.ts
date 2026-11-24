@@ -2,9 +2,9 @@
 // STRUCTURAL ENTITY MATCHER
 // ============================================================================
 //
-// Shared by every version of the type engine (`all.ts` and the four
-// `types.*.ts` files). It answers "is this an entity schema?" and "which data
-// type does it describe?" without importing the `EntitySchema` class.
+// Shared by all files of the type engine. It answers "is this an entity
+// schema?" and "which data type does it describe?" without importing the
+// `EntitySchema` class.
 // ============================================================================
 
 /**
@@ -20,9 +20,9 @@
  * - It would tie the type engine to the implementation: a change to any
  *   method of the class could change what the engine accepts.
  *
- * `INPUT_TYPE_ANCHOR` is optional (see `EntitySchemaNode` in `all.ts`), so
- * what tells an entity schema apart here is `key` being a string and
- * `definition` being an object.
+ * `INPUT_TYPE_ANCHOR` is optional (see `EntitySchemaNode` in
+ * `./types.common`), so what tells an entity schema apart here is `key` being
+ * a string and `definition` being an object.
  */
 export type EntitySchemaShape = {
   readonly INPUT_TYPE_ANCHOR?: object;

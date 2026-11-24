@@ -5,7 +5,8 @@ import type { KeysOfUnion } from '../../utils/type-utils';
 // ============================================================================
 
 /**
- * Shared by every version of the type engine (`all.ts`, `types.atomic.ts`).
+ * Shared by the bucket walk (`types.atomic.ts`) and the relation paths
+ * (`types.relations.ts`).
  *
  * The engine yields one "single-bucket record" per entity schema it reaches,
  * as a union. The four types below turn that union into one object with all
@@ -161,7 +162,7 @@ export type BucketValueOf<Union, Name extends PropertyKey> = BucketRecordOf<
  *   `entities.users['u1']` is a `NormalizedUser | undefined`.
  *
  * Case 2 — Relation paths per bucket (used by `ListRelationPathsByBucket`
- *   in `all.ts`)
+ *   in `types.relations.ts`)
  * - Each record holds the path names of one entity type.
  * - The merge is the same; only the values differ.
  *
