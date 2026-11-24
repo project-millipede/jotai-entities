@@ -116,17 +116,80 @@ type MatchSchema<S> = RouteSchema<
 >;
 
 /**
+ * ResolveSchema<S>
+ * ----------------
+ * Route ONE schema: skip a self-reference, send everything else through the
+ * Matcher.
+ *
+ * Contract:
+ * - Input: `S`, a single schema (not a union; `ProcessSchema` splits unions
+ *   before it calls this type)
+ * - Result: the single-bucket records `S` leads to, or `never` for a
+ *   self-reference
+ *
+ * Step-by-step:
+ * 1) Check phase:
+ *    `IsBlocked<S>`
+ *    - Does `S` carry the circular mark?
+ *
+ * 2) Skip phase:
+ *    `If<..., never, ...>`
+ *    - A marked schema yields `never`. It is not routed.
+ *
+ * 3) Route phase:
+ *    `MatchSchema<S>`
+ *    - Every other schema goes to the handler for its kind (entity, array,
+ *      object).
+ *
+ * Edge case — self-reference:
+ * - A schema refers to itself through `define(self => ...)`. Inside that
+ *   callback, `self` is the schema as it was BEFORE this `define` call, plus
+ *   the circular mark (`this & CircularMark`).
+ * - That marked copy is outdated: its definition does not yet contain the
+ *   relation that is being defined.
+ * - Routing it would add a second, wrong shape for the same bucket, one in
+ *   which the self-relation is still nested objects instead of ids.
+ * - So a marked schema is skipped: `IsBlocked<S>` is `true` and the result is
+ *   `never`. The bucket is not lost; it comes from the unmarked schema.
+ *
+ * Example:
+ * ```ts
+ * type Comment = { id: string; body: string; replies?: Comment[] };
+ *
+ * const commentEntity = schema<Comment>()
+ *   .entity('comments', {})
+ *   .define(self => ({ replies: [self] }));
+ *
+ * // The definition of `commentEntity`:
+ * //   { replies: (EntitySchema<Comment, 'comments', {}> & CircularMark)[] }
+ * // The marked copy still has the definition `{}`: it knows no `replies`.
+ *
+ * // With the skip:
+ * //   comments: Dictionary<{ id: string; body: string; replies?: string[] }>
+ *
+ * // Without the skip, the marked copy contributes a second shape:
+ * //   comments:
+ * //     | Dictionary<{ id: string; body: string; replies?: string[] }>
+ * //     | Dictionary<{ id: string; body: string; replies?: Comment[] }>
+ * ```
+ *
+ * Note:
+ * - Use it through `ProcessSchema`. Given a union directly, the Layer 2
+ *   detectors would judge that union as a whole (see `ProcessSchema`).
+ */
+type ResolveSchema<S> = If<IsBlocked<S>, never, MatchSchema<S>>;
+
+/**
  * ProcessSchema<S>
  * ----------------
- * Route a schema through the Matcher, across a schema type `S`. A
- * self-reference is skipped first (`IsBlocked<S>`).
+ * Route a schema through the Matcher, across a schema type `S`.
  *
  * Non-union vs union behavior:
  * - If `S` is a single schema (non-union), no special distribution is needed:
- *   this evaluates once as `MatchSchema<S>`.
+ *   this evaluates once as `ResolveSchema<S>`.
  * - If `S` is a union of variants (`A | B | ...`), distribution is required so
  *   each variant is evaluated independently and the results are re-unioned:
- *   `MatchSchema<A> | MatchSchema<B> | ...`.
+ *   `ResolveSchema<A> | ResolveSchema<B> | ...`.
  *
  * Why distribution matters for unions:
  * - The fields of an entity definition arrive here as ONE union. For
@@ -158,8 +221,8 @@ type MatchSchema<S> = RouteSchema<
 type ProcessSchema<S> =
   // Union distribution: evaluated once per union member.
   S extends unknown
-    ? // Skip a self-reference, route everything else through the Matcher.
-      If<IsBlocked<S>, never, MatchSchema<S>>
+    ? // Route this one schema.
+      ResolveSchema<S>
     : never;
 
 // ============================================================================
