@@ -8,11 +8,7 @@ export default defineConfig({
   },
   format: ['esm', 'cjs'],
   dts: true,
-  clean: true,
-  treeshake: true,
-  sourcemap: false,
   target: 'es2022',
-  outDir: 'dist',
   outExtensions: ({ format }) =>
     format === 'cjs'
       ? { js: '.cjs', dts: '.d.cts' }
