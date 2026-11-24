@@ -1,146 +1,35 @@
 import type { Simplify, ValueOf } from 'type-fest';
-import type { Denormalizer } from '../denormalize';
-import type { Normalizer } from '../normalize';
 import type { MergeBuckets } from './types.buckets';
+import type {
+  CircularMark,
+  Dictionary,
+  Entities,
+  EntityId,
+  IsWideSchema
+} from './types.common';
 import type { EntitySchemaShape, InputOf } from './types.shape';
 
 // ============================================================================
 // BASE TYPES & UTILS
 // ============================================================================
 
-export type Dictionary<T> = { [id: string]: T | undefined };
-export type EntityId = string | number;
-export type CircularMark = { __mark: 'circular' };
-export type Entities = Record<string, Dictionary<object>>;
-
-/**
- * The fields of one entity.
- *
- * Field values are intentionally `unknown`: they are the application's data,
- * and the normalizer moves them around without ever looking inside. Only the
- * fields a schema names as relations are interpreted, and those are narrowed
- * with guards at the point of use.
- */
-export type EntityFields = Record<string, unknown>;
-
-// ============================================================================
-// SCHEMA NODES (what a schema IS at runtime)
-// ============================================================================
-
-/**
- * A schema is a tree with exactly three kinds of node. The traversal code
- * (`Normalizer`, `Denormalizer`) receives a `SchemaNode` and narrows it with
- * `isEntitySchema` / `isArraySchema`; whatever remains is an object schema.
- *
- *   EntitySchemaNode   schema<Post>().entity('posts', { ... })
- *   SchemaArrayNode    [postEntity]
- *   SchemaObjectNode   { voter: userEntity }
- */
-export type SchemaNode = EntitySchemaNode | SchemaArrayNode | SchemaObjectNode;
-
-/** A list schema. Only the first element is consulted. */
-export type SchemaArrayNode = readonly SchemaNode[];
-
-/** A plain object schema: field name to the schema of that field. */
-export interface SchemaObjectNode {
-  readonly [field: string]: SchemaNode | undefined;
-}
-
-/**
- * The contract every entity schema fulfils. `EntitySchema` implements it.
- *
- * Types refer to this interface instead of to the class. It has no `define`
- * method and no methods that mention `Definition` in a parameter, so it is
- * covariant in all three parameters: an entity schema with any input, key and
- * definition is assignable to the bare `EntitySchemaNode`.
- */
-export interface EntitySchemaNode<
-  Input extends object = object,
-  Key extends string = string,
-  Definition extends SchemaObjectNode = SchemaObjectNode
-> {
-  /**
-   * Compile-time carrier for the `Input` type parameter.
-   *
-   * Why this exists:
-   * 1) Identity anchor:
-   *    Reserves a field where the entity's data type is attached in type
-   *    space. `key` and `definition` are real properties; `Input` appears
-   *    only in method signatures and could not be read back otherwise.
-   * 2) Runtime silence:
-   *    The field is optional, so no schema object has to assign it, and the
-   *    type does not claim a value that is not there.
-   *
-   * Why no `unique symbol`:
-   * - A plain optional field keeps the exported declarations portable. A
-   *   symbol key carries an identity that has to survive across package
-   *   boundaries.
-   *
-   * Read it through `InputOf`, not by index.
-   */
-  readonly INPUT_TYPE_ANCHOR?: Input;
-  readonly key: Key;
-  readonly definition: Definition;
-
-  normalize(input: Input, visitor: Normalizer): EntityId | undefined;
-  denormalize(entity: EntityFields, visitor: Denormalizer): EntityFields;
-  fallback(id: EntityId): object | undefined;
-}
-
-// ============================================================================
-// SCHEMA INPUT DEFINITIONS (what a schema for a given data type may look like)
-// ============================================================================
-
-/**
- * Maps entity fields to sub-schemas, filtering out primitives.
- */
-export type EntitySchemaDefinition<T> = {
-  [K in keyof T as [NonNullable<T[K]>] extends [object] ? K : never]?: Schema<
-    T[K]
-  >;
-};
-
-/**
- * Top-level schema generator based on raw data type T.
- */
-type ProcessSchemaType<U> = [U] extends [readonly (infer Element)[]]
-  ? Array<Schema<Element>>
-  : [U] extends [object]
-    ? EntitySchemaNode<U> | InlineObjectSchema<U>
-    : never;
-
-/**
- * A plain (non-entity) object schema for `U`, offered only when `U` has at
- * least one object-valued field to describe.
- *
- * Without that condition the definition of a flat type is `{}`, and `{}`
- * accepts every object, so a field typed `User` would take a schema for any
- * other entity without complaint.
- */
-type InlineObjectSchema<U> = [keyof EntitySchemaDefinition<U>] extends [never]
-  ? never
-  : EntitySchemaDefinition<U>;
-
-export type Schema<T> = ProcessSchemaType<NonNullable<T>>;
-
-/**
- * Turns every field a definition names, but the entity type does not offer as
- * a relation, into `never`.
- *
- * Used in the constraint of the definition parameter of `entity()` and
- * `define()` (`D extends ... & NoUnknownFields<Input, D>`), it makes a
- * misspelt or primitive field a compile error:
- *
- *   schema<Post>().entity('posts', { coments: [commentEntity] })
- *   // error: 'coments' is not assignable to never
- *
- * A plain `extends EntitySchemaDefinition<Input>` constraint cannot do this:
- * extra properties are allowed by assignability, so the stray field would be
- * accepted and then silently never normalized.
- */
-export type NoUnknownFields<Input, Definition> = {
-  [K in Exclude<keyof Definition, keyof EntitySchemaDefinition<Input>>]: never;
-};
+// The base types, the schema node types and the guard for "some schema"
+// (`IsWideSchema`) live in `./types.common`, shared with the other versions of
+// the engine. They are re-exported here so this file's exports stay the same.
+export type {
+  CircularMark,
+  Dictionary,
+  Entities,
+  EntityFields,
+  EntityId,
+  EntitySchemaDefinition,
+  EntitySchemaNode,
+  NoUnknownFields,
+  Schema,
+  SchemaArrayNode,
+  SchemaNode,
+  SchemaObjectNode
+} from './types.common';
 
 // ============================================================================
 // STRUCTURAL ENTITY MATCHER
@@ -152,35 +41,6 @@ export type NoUnknownFields<Input, Definition> = {
 // ============================================================================
 // THE NATIVELY LAZY TYPE ENGINE (No eager generic helpers!)
 // ============================================================================
-
-/**
- * WIDE SCHEMA KILL SWITCH
- *
- * `true` when `S` is not a specific schema but "some schema": the bare
- * `SchemaNode`, or an untyped value. Such a type matches the entity, array and
- * object branch all at once, and each of those leads back to "some schema", so
- * the engine below would expand forever (TS2589).
- *
- * The compiler produces these on its own: it substitutes the constraint
- * `SchemaNode` when it inspects a generic `S extends SchemaNode`, and an
- * untyped placeholder when it checks an overload against its implementation.
- * Each of the three engine types asks this first and answers with its widest
- * honest result instead of recursing.
- *
- * How it decides:
- * - `unknown extends S`: `S` is untyped.
- * - `[SchemaNode] extends [S]`: every kind of schema fits into `S`. That is
- *   also true of the empty definition `{}`, which is a perfectly specific
- *   schema ("no relations"). `{}` additionally accepts a `string`, the bare
- *   `SchemaNode` does not, and that is what tells the two apart.
- */
-type IsWideSchema<S> = unknown extends S
-  ? true
-  : [SchemaNode] extends [S]
-    ? string extends S
-      ? false
-      : true
-    : false;
 
 // ----------------------------------------------------------------------------
 // UNION DISTRIBUTION
