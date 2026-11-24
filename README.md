@@ -121,6 +121,14 @@ The test suite contains two helpers that widen a schema on purpose
 (`normalizeWith`, `createRuntimeOnlyBoundAdapter`), to check this case. They
 are test code, not library API, and not a pattern for application code.
 
+## Interfaces and type aliases
+
+In a few places an object type declared as an `interface` is rejected where
+the same shape declared as a `type` is accepted. This is a TypeScript rule
+about index signatures, not a choice of this library. Where it applies, why,
+and what to do:
+[docs/issues/interfaces-rejected-by-index-signatures.md](docs/issues/interfaces-rejected-by-index-signatures.md).
+
 ## One binding point rule
 
 Bind one adapter runtime per app store and pass that bound handle down through
