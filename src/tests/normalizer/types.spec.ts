@@ -22,7 +22,7 @@ import {
 
 type Vote = { id: string };
 
-type User = { id: number; name: string };
+type User = { id: string; name: string };
 
 type Comment = {
   id: string;
@@ -59,7 +59,7 @@ const createSchemas = () => {
 };
 
 const createPosts = (): Post[] => {
-  const ada: User = { id: 7, name: 'Ada' };
+  const ada: User = { id: 'u1', name: 'Ada' };
 
   return [
     {
@@ -85,7 +85,7 @@ type NormalizedPost = {
   title: string;
   tags: string[];
   comments: string[];
-  author: number;
+  author: string;
 };
 
 type NormalizedComment = {
@@ -93,7 +93,7 @@ type NormalizedComment = {
   text: string;
   votes: string[];
   comments: string[];
-  author?: number | null;
+  author?: string | null;
 };
 
 describe('normalizer inferred types', () => {
@@ -108,7 +108,7 @@ describe('normalizer inferred types', () => {
     expectTypeOf(normalized.entities.comments['c1']).toEqualTypeOf<
       NormalizedComment | undefined
     >();
-    expectTypeOf(normalized.entities.users['7']).toEqualTypeOf<
+    expectTypeOf(normalized.entities.users['u1']).toEqualTypeOf<
       User | undefined
     >();
     expectTypeOf(normalized.entities.votes['v1']).toEqualTypeOf<
@@ -123,7 +123,7 @@ describe('normalizer inferred types', () => {
             id: 'p1',
             title: 'Post 1',
             tags: ['a', 'b'],
-            author: 7,
+            author: 'u1',
             comments: ['c1']
           }
         },
@@ -132,12 +132,12 @@ describe('normalizer inferred types', () => {
             id: 'c1',
             text: 'first',
             votes: ['v1'],
-            author: 7,
+            author: 'u1',
             comments: ['c2']
           },
           c2: { id: 'c2', text: 'reply', votes: [], comments: [] }
         },
-        users: { 7: { id: 7, name: 'Ada' } },
+        users: { u1: { id: 'u1', name: 'Ada' } },
         votes: { v1: { id: 'v1' } }
       }
     });
@@ -157,7 +157,6 @@ describe('normalizer inferred types', () => {
   test('entity helper types resolve from a schema', () => {
     const { user, comment, post } = createSchemas();
 
-    expectTypeOf<EntityIdType<typeof user>>().toEqualTypeOf<number>();
     expectTypeOf<EntityIdType<typeof post>>().toEqualTypeOf<string>();
 
     expectTypeOf<EntityType<typeof post>>().toEqualTypeOf<NormalizedPost>();
@@ -238,5 +237,24 @@ describe('normalizer inferred types', () => {
     expectTypeOf(normalized.entities).toEqualTypeOf<Entities>();
 
     expect(normalized.result).toEqual(['p1']);
+  });
+
+  test('an id that is not a string is rejected', () => {
+    // @ts-expect-error `id` is a number; ids are strings.
+    schema<{ id: number; name: string }>();
+
+    // Data the compiler does not check is rejected when it is normalized. The
+    // schema goes through a `SchemaNode` parameter, as in the test above, so
+    // the wrong ids compile.
+    const { user } = createSchemas();
+    const normalizeWith = (wide: SchemaNode, id: unknown) =>
+      normalize([{ id, name: 'Ada' }], wide);
+
+    expect(() => normalizeWith([user], 7)).toThrow(
+      new TypeError('Entity "users": the id must be a string, got number.')
+    );
+    expect(() => normalizeWith([user], null)).toThrow(
+      new TypeError('Entity "users": the id must be a string, got null.')
+    );
   });
 });

@@ -45,7 +45,7 @@ import type { KeysOfUnion } from '../../utils/type-utils';
  * typecheck, so a green `pnpm test` says nothing about them.
  */
 
-type User = { id: number; name: string; friends?: User[] };
+type User = { id: string; name: string; friends?: User[] };
 
 type Tag = { id: string; label: string };
 
@@ -104,16 +104,16 @@ type CommentSchema = typeof commentEntity;
 type PostSchema = typeof postEntity;
 type OrderSchema = typeof orderEntity;
 
-type NormalizedUser = { id: number; name: string; friends?: number[] };
+type NormalizedUser = { id: string; name: string; friends?: string[] };
 type NormalizedTag = { id: string; label: string };
 type NormalizedVote = {
   id: string;
-  sentiment: { voter: number; note?: string };
+  sentiment: { voter: string; note?: string };
 };
 type NormalizedComment = {
   id: string;
   body: string;
-  author: number;
+  author: string;
   votes: string[];
   replies?: string[];
 };
@@ -121,14 +121,14 @@ type NormalizedPost = {
   id: string;
   title: string;
   tags: string[];
-  author: number;
+  author: string;
   comments: string[];
 };
 
 type Feed = { feed: Post[]; me: User; note: string; maybe?: User };
 type FeedSchema = { feed: PostSchema[]; me: UserSchema; maybe?: UserSchema };
 
-const ada: User = { id: 7, name: 'Ada' };
+const ada: User = { id: 'u1', name: 'Ada' };
 
 const createPost = (): Post => ({
   id: 'p1',
@@ -177,9 +177,9 @@ describe('type engine: the three kinds of schema', () => {
     // optional field stays optional.
     expectTypeOf<NormalizedResult<Feed, FeedSchema>>().toEqualTypeOf<{
       feed: string[];
-      me: number;
+      me: string;
       note: string;
-      maybe?: number;
+      maybe?: string;
     }>();
     expectTypeOf<ExtractInputType<FeedSchema>>().toEqualTypeOf<{
       feed: Post[];
@@ -203,9 +203,6 @@ describe('type engine: the three kinds of schema', () => {
     expectTypeOf<
       keyof NormalizedEntities<TagSchema | ProductSchemaForUnion>
     >().toEqualTypeOf<'tags' | 'products'>();
-    expectTypeOf<
-      NormalizedResult<Post, PostSchema | UserSchema>
-    >().toEqualTypeOf<string | number>();
     expectTypeOf<ExtractInputType<PostSchema | UserSchema>>().toEqualTypeOf<
       Post | User
     >();
@@ -266,7 +263,7 @@ describe('type engine: cases that were once wrong', () => {
       NormalizedResult<Feed, FeedSchemaAsInterface>
     >().toEqualTypeOf<{
       feed: string[];
-      me: number;
+      me: string;
       note: string;
       maybe?: User;
     }>();
@@ -293,7 +290,11 @@ describe('type engine: cases that were once wrong', () => {
     );
 
     expectTypeOf(normalized.result.feed).toEqualTypeOf<string[]>();
-    expect(normalized.result).toEqual({ feed: ['p1'], me: 7, note: 'hello' });
+    expect(normalized.result).toEqual({
+      feed: ['p1'],
+      me: 'u1',
+      note: 'hello'
+    });
   });
 
   test('a self-reference built with define adds no second shape', () => {

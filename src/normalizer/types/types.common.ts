@@ -39,17 +39,20 @@ export type Dictionary<T> = { [id: string]: T | undefined };
  * --------
  * What identifies an entity inside its bucket: the value of its `id` field.
  *
- * - A string or a number, as it appears in the data.
- * - Inside a bucket the id is a key of a plain object, and object keys are
- *   strings. An entity with `id: 7` is stored under `'7'`; its own `id` field
- *   still holds the number `7`.
+ * - Always a string. Inside a bucket the id is the key of a plain object, so
+ *   the key and the entity's own `id` field hold the same value.
+ * - `schema<T>()` does not accept a data type whose `id` is anything else,
+ *   and `normalize` throws a `TypeError` for an entity whose `id` is present
+ *   but not a string.
+ * - Numbers are not accepted: the merge engine (`RelationId`) and the adapter
+ *   work with string ids only.
  *
  * Example:
- *   normalize([{ id: 7, name: 'Jane' }], [userEntity])
- *   // result:   [7]
- *   // entities: { users: { '7': { id: 7, name: 'Jane' } } }
+ *   normalize([{ id: 'u7', name: 'Jane' }], [userEntity])
+ *   // result:   ['u7']
+ *   // entities: { users: { u7: { id: 'u7', name: 'Jane' } } }
  */
-export type EntityId = string | number;
+export type EntityId = string;
 
 /**
  * CircularMark

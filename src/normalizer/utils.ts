@@ -9,16 +9,15 @@ import type {
 /**
  * Determines whether a given value qualifies as an EntityId.
  *
- * An EntityId is defined as either a string or a number. This function serves
- * as a type guard, allowing TypeScript to narrow the type of the value when
- * this function returns `true`.
+ * An EntityId is a string (see `EntityId`). This function serves as a type
+ * guard, allowing TypeScript to narrow the type of the value when this
+ * function returns `true`.
  *
  * @param v - The value to test.
- * @returns `true` if the value is a string or number, otherwise `false`.
+ * @returns `true` if the value is a string, otherwise `false`.
  */
 export const isEntityId = (v: unknown): v is EntityId => {
-  const t = typeof v; // Determine the type of the value
-  return t === 'string' || t === 'number';
+  return typeof v === 'string';
 };
 
 /**

@@ -22,7 +22,7 @@
 //
 // The examples in this file all use these types:
 //
-//   type User = { id: number; name: string };
+//   type User = { id: string; name: string };
 //   type Post = { id: string; title: string; author: User; comments: Comment[] };
 //
 //   const userEntity = schema<User>().entity('users', {});

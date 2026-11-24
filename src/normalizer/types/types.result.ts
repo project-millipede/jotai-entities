@@ -16,7 +16,7 @@
 //
 // The examples in this file all use these types:
 //
-//   type User = { id: number; name: string };
+//   type User = { id: string; name: string };
 //   type Post = { id: string; title: string; author: User; comments: Comment[] };
 //
 //   const userEntity = schema<User>().entity('users', {});
@@ -60,7 +60,7 @@ import type { EntitySchemaShape, InputOf } from './types.shape';
  *
  * Example outcomes:
  * - `EntityIdType<typeof postEntity>` -> `string`
- * - `EntityIdType<typeof userEntity>` -> `number`
+ * - `EntityIdType<typeof userEntity>` -> `string`
  * - an entity schema whose data type has no `id` field -> `never`
  * - `EntityIdType<(typeof postEntity)[]>` -> `never` (not an entity schema)
  */
@@ -133,7 +133,7 @@ type ResultHandleArray<I, S> = I extends readonly (infer Item)[]
  * `I = { feed: Post[]; me: User; note: string }` and
  * `S = { feed: (typeof postEntity)[]; me: typeof userEntity }`:
  * - `ResultOfField<I, S, 'feed'>` -> `string[]`
- * - `ResultOfField<I, S, 'me'>` -> `number`
+ * - `ResultOfField<I, S, 'me'>` -> `string`
  * - `ResultOfField<I, S, 'note'>` -> `string` (not named by the schema)
  */
 type ResultOfField<I, S, K extends keyof I> = K extends keyof S
@@ -175,9 +175,9 @@ type ResultOfField<I, S, K extends keyof I> = K extends keyof S
  * // Result:
  * //   {
  * //     feed: string[];     // was Post[]
- * //     me: number;         // was User
+ * //     me: string;         // was User
  * //     note: string;       // unchanged, the schema does not name it
- * //     maybe?: number;     // was User, still optional
+ * //     maybe?: string;     // was User, still optional
  * //   }
  * ```
  *
@@ -253,7 +253,7 @@ type ProcessNormalizedResult<I, S> = RouteSchema<
  *
  * Example outcomes:
  * - `NormalizedEntity<Post, (typeof postEntity)['definition']>` ->
- *   `{ id: string; title: string; author: number; comments: string[] }`
+ *   `{ id: string; title: string; author: string; comments: string[] }`
  * - for a data type without an `id` field, `{ name: string }` ->
  *   `{ name: string; id: EntityId }`
  */
@@ -271,7 +271,7 @@ export type NormalizedEntity<Input extends object, Definition> = Simplify<
  *
  * Example outcomes:
  * - `EntityType<typeof postEntity>` ->
- *   `{ id: string; title: string; author: number; comments: string[] }`
+ *   `{ id: string; title: string; author: string; comments: string[] }`
  * - `EntityType<(typeof postEntity)[]>` -> `never` (not an entity schema)
  */
 export type EntityType<E> = E extends EntitySchemaShape
@@ -298,7 +298,7 @@ export type EntityType<E> = E extends EntitySchemaShape
  *    - Only objects (and lists) can hold entities. A string, a number or
  *      `undefined` is returned as it is.
  *    - A union is checked member by member, so an optional field
- *      (`User | undefined`) becomes `number | undefined`.
+ *      (`User | undefined`) becomes `string | undefined`.
  *
  * 2) Some-schema phase:
  *    `IsWideSchema<S> extends true ? EntityId | object | undefined : ...`
@@ -320,10 +320,10 @@ export type EntityType<E> = E extends EntitySchemaShape
  * - `NormalizedResult<Post, typeof postEntity>` -> `string`
  * - `NormalizedResult<Post[], (typeof postEntity)[]>` -> `string[]`
  * - `NormalizedResult<{ feed: Post[]; me: User }, { feed: [...]; me: ... }>`
- *   -> `{ feed: string[]; me: number }`
+ *   -> `{ feed: string[]; me: string }`
  * - `NormalizedResult<string, typeof postEntity>` -> `string`
  * - `NormalizedResult<Post, typeof postEntity | typeof userEntity>` ->
- *   `string | number` (one id type per schema variant)
+ *   `string` (the id types of both variants)
  * - `NormalizedResult<Post[], SchemaNode>` -> `EntityId | object | undefined`
  */
 export type NormalizedResult<I, S> = I extends object

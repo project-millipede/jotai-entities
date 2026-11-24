@@ -1,5 +1,6 @@
 import { EntitySchema } from './entity-v2';
 import type {
+  EntityId,
   EntitySchemaDefinition,
   NoUnknownFields,
   SchemaObjectNode
@@ -49,9 +50,14 @@ interface SchemaBuilder<Input extends object> {
  * The returned builder includes an `entity` method that allows you to create
  * new entity schemas in a type-safe manner.
  *
+ * `T` must be an object whose `id`, if it has one, is a string (see
+ * `EntityId`): `schema<{ id: number }>()` does not compile.
+ *
  * @returns An object implementing SchemaBuilder for the type `T`.
  */
-export const schema = <T extends object>(): SchemaBuilder<T> => {
+export const schema = <
+  T extends object & { id?: EntityId }
+>(): SchemaBuilder<T> => {
   return {
     /**
      * Implementation of the overloaded `entity` method.

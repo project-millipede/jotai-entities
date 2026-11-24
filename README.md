@@ -70,9 +70,21 @@ array of strings inside an entity is treated as a list relation. That includes
 arrays that are plain data, and it removes duplicate entries from them. Bind a
 schema when your entities carry such fields.
 
-Known limits, in both modes: relation lists hold string ids only (lists of
-numeric ids are not tracked), and single relations are reported by
-`relationsOf` but have no selector or mutation API of their own.
+Known limit, in both modes: single relations are reported by `relationsOf`
+but have no selector or mutation API of their own.
+
+## Ids are strings
+
+Every entity id is a string. A bucket stores its entities under their ids as
+object keys, and the merge engine and the adapter work with string ids only.
+
+- `schema<T>()` does not compile for a data type whose `id` is not a string,
+  such as `schema<{ id: number }>()`.
+- `normalize` throws a `TypeError` for an entity whose `id` is present but not
+  a string. This catches data the compiler does not check, such as parsed
+  JSON.
+
+Convert numeric ids to strings before normalizing.
 
 ## Keep the schema's inferred type
 

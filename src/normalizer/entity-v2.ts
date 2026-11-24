@@ -266,10 +266,26 @@ export class EntitySchema<
 
   /**
    * Extracts the entity's ID from the "id" property.
+   *
+   * - No `id` property: `undefined`, and the entity is not stored.
+   * - An `id` that is not a string: throws a `TypeError`. `schema<T>()`
+   *   already rejects such a data type, so this catches data the compiler
+   *   does not check, such as parsed JSON.
    */
   getId(input: Input): EntityId | undefined {
     const id = isRecord(input) ? input['id'] : undefined;
-    return isEntityId(id) ? id : undefined;
+    if (id === undefined) {
+      return undefined;
+    }
+
+    if (!isEntityId(id)) {
+      const kind = id === null ? 'null' : typeof id;
+      throw new TypeError(
+        `Entity "${this.key}": the id must be a string, got ${kind}.`
+      );
+    }
+
+    return id;
   }
 
   /**
