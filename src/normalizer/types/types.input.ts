@@ -3,7 +3,7 @@
 // ============================================================================
 
 import { RouteSchema } from './types.atomic';
-import { EntitySchema } from '../entity-v2';
+import type { EntitySchemaShape, InputOf } from './types.shape';
 
 /**
  * Extracts the `Input` generic directly from an EntitySchema.
@@ -22,12 +22,8 @@ import { EntitySchema } from '../entity-v2';
 //     ? Input
 //     : never;
 
-// Phantom
-type ExtractHandleEntity<S> = S extends {
-  readonly INPUT_TYPE_ANCHOR?: infer Input;
-}
-  ? NonNullable<Input>
-  : never;
+// Reads the data type from the schema's compile-time anchor.
+type ExtractHandleEntity<S> = S extends EntitySchemaShape ? InputOf<S> : never;
 
 /**
  * Extracts the element schema, recursively processes it, and wraps it in an Array.

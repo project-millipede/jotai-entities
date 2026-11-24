@@ -2,6 +2,7 @@ import type { Simplify, ValueOf } from 'type-fest';
 import type { Denormalizer } from '../denormalize';
 import type { Normalizer } from '../normalize';
 import type { MergeBuckets } from './types.buckets';
+import type { EntitySchemaShape, InputOf } from './types.shape';
 
 // ============================================================================
 // BASE TYPES & UTILS
@@ -145,49 +146,8 @@ export type NoUnknownFields<Input, Definition> = {
 // STRUCTURAL ENTITY MATCHER
 // ============================================================================
 
-/**
- * The three properties that carry an entity schema's type parameters.
- *
- * The type engine below asks "is `S` an entity schema?" against this shape and
- * then reads `InputOf<S>`, `S['key']` and `S['definition']`. That is three
- * property lookups.
- *
- * Why not match against the class (`EntitySchema<infer Input, ...>`):
- * - The compiler would compare every member of the class, methods included.
- *   That works, but costs about half as much compiler work again.
- * - It would tie the type engine to the implementation: a change to any
- *   method of the class could change what the engine accepts.
- *
- * `INPUT_TYPE_ANCHOR` is optional (see `EntitySchemaNode`), so what tells an
- * entity schema apart here is `key` being a string and `definition` being an
- * object.
- */
-type EntitySchemaShape = {
-  readonly INPUT_TYPE_ANCHOR?: object;
-  readonly key: string;
-  readonly definition: object;
-};
-
-/**
- * The entity data type an entity schema describes.
- *
- * Contract:
- * - Input: `S`, an entity schema
- * - Result: its `Input` type parameter
- *
- * Step-by-step:
- * 1) Read phase:
- *    `S['INPUT_TYPE_ANCHOR']`
- *    - The anchor is optional, so reading it gives `Input | undefined`.
- *
- * 2) Strip phase:
- *    `NonNullable<...>`
- *    - Removes the `undefined` that only the `?` added.
- *
- * Example outcomes:
- * - `InputOf<typeof postEntity>` -> `Post`
- */
-type InputOf<S extends EntitySchemaShape> = NonNullable<S['INPUT_TYPE_ANCHOR']>;
+// The structural entity matcher (`EntitySchemaShape` and `InputOf`) lives in
+// `./types.shape`, shared with the other versions of the engine.
 
 // ============================================================================
 // THE NATIVELY LAZY TYPE ENGINE (No eager generic helpers!)

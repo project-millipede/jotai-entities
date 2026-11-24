@@ -1,8 +1,8 @@
 import { If, IterableElement, ValueOf } from 'type-fest';
-import { EntitySchema } from '../entity-v2';
 import { NormalizedEntity } from './types.result';
 import { CircularMark, Dictionary, Entities } from './types.common';
 import type { MergeBuckets } from './types.buckets';
+import type { EntitySchemaShape, InputOf } from './types.shape';
 
 // ============================================================================
 // LAYER 1: Guards
@@ -74,13 +74,13 @@ type SkipSelfReference<S> = S extends CircularMark ? never : S;
 // ============================================================================
 
 /**
- * Because EntitySchema is a class with constraints (Input extends object),
- * we use `infer` to capture its generics dynamically.
- * If it matches the class signature, it safely returns `true`.
+ * `true` when `S` has the three properties that carry an entity schema's type
+ * parameters (see `EntitySchemaShape`).
+ *
+ * It asks for those properties and not for the `EntitySchema` class, so the
+ * type engine does not depend on the class and its methods.
  */
-export type IsEntity<S> = [S] extends [EntitySchema<infer I, infer K, infer D>]
-  ? true
-  : false;
+export type IsEntity<S> = [S] extends [EntitySchemaShape] ? true : false;
 
 export type IsArray<S> = [S] extends [readonly unknown[]] ? true : false;
 
@@ -98,12 +98,14 @@ export type IsObject<S> = [S] extends [Record<string, unknown>] ? true : false;
 //         | NormalizedEntitiesUnion<Definition> // Recursively process its definition!
 //     : never;
 
-type HandleEntity<S> =
-  S extends EntitySchema<infer Input, infer Key, infer Definition>
-    ?
-        | Record<Key, Dictionary<NormalizedEntity<Input, Definition>>> // <-- Used right here!
-        | NormalizedEntitiesUnion<Definition>
-    : never;
+type HandleEntity<S> = S extends EntitySchemaShape
+  ?
+      | Record<
+          S['key'],
+          Dictionary<NormalizedEntity<InputOf<S>, S['definition']>>
+        >
+      | NormalizedEntitiesUnion<S['definition']>
+  : never;
 
 /**
  * 2. Array Handler

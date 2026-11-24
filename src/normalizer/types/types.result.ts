@@ -10,24 +10,24 @@ import {
   NormalizedEntities,
   RouteSchema
 } from './types.atomic';
-import { EntitySchema } from '../entity-v2';
 import { EntityId } from './types.common';
+import type { EntitySchemaShape, InputOf } from './types.shape';
 
 // ============================================================================
 // Entity ID Extractor (Constraint-safe for the Class!)
 // ============================================================================
 
 /**
- * Extracts the `id` property type from an EntitySchema's Input.
- * We use `infer` for ALL generics (Input, Key, Definition) so we don't
- * violate the class's internal constraints!
+ * Extracts the `id` property type from an entity schema's Input.
+ *
+ * Reads `Input` through `InputOf`, from the three-property shape, so it does
+ * not depend on the `EntitySchema` class.
  */
-export type EntityIdType<E> =
-  E extends EntitySchema<infer Input, infer Key, infer Definition>
-    ? Input extends { id: infer Id }
-      ? Id
-      : never
-    : never;
+export type EntityIdType<E> = E extends EntitySchemaShape
+  ? InputOf<E> extends { id: infer Id }
+    ? Id
+    : never
+  : never;
 
 // ============================================================================
 // LAYER 3: Result Handlers (Replaces the old intermediate types)
@@ -97,15 +97,14 @@ export type NormalizedEntity<Input extends object, Definition> = Simplify<
 /**
  * EntityType<E>
  * -------------
- * The user-facing normalized entity type derived from an EntitySchema class.
+ * The user-facing normalized entity type derived from an entity schema.
  *
- * Uses `infer` to pull the `Input` and `Definition` generics directly out of
- * the class without relying on `any` or `AnyEntitySchema`.
+ * Reads the `Input` and `Definition` parts from the three-property shape,
+ * without relying on `any`, `AnyEntitySchema` or the `EntitySchema` class.
  */
-export type EntityType<E> =
-  E extends EntitySchema<infer Input, string, infer Definition>
-    ? NormalizedEntity<Input, Definition>
-    : never;
+export type EntityType<E> = E extends EntitySchemaShape
+  ? NormalizedEntity<InputOf<E>, E['definition']>
+  : never;
 
 // ============================================================================
 // LAYER 5: Public API
