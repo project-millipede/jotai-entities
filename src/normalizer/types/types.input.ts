@@ -6,23 +6,9 @@ import { RouteSchema } from './types.atomic';
 import type { EntitySchemaShape, InputOf } from './types.shape';
 
 /**
- * Extracts the `Input` generic directly from an EntitySchema.
+ * The data type an entity schema describes, read from the schema's
+ * compile-time anchor (see `InputOf`).
  */
-// type ExtractHandleEntity<S> =
-//   S extends EntitySchema<infer Input, string, unknown> ? Input : never;
-
-/**
- * Extracts the `Input` generic directly from an EntitySchema.
- *
- * We use `infer _Key` and `infer _Definition` to safely absorb the
- * other generics without violating the class's strict constraints!
- */
-// type ExtractHandleEntity<S> =
-//   S extends EntitySchema<infer Input, infer _Key, infer _Definition>
-//     ? Input
-//     : never;
-
-// Reads the data type from the schema's compile-time anchor.
 type ExtractHandleEntity<S> = S extends EntitySchemaShape ? InputOf<S> : never;
 
 /**

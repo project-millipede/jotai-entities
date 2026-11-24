@@ -7,7 +7,7 @@ import {
   ValueOf
 } from 'type-fest';
 import { NormalizedEntity } from './types.result';
-import { CircularMark, Dictionary, Entities } from './types.common';
+import { CircularMark, Dictionary } from './types.common';
 import type { MergeBuckets } from './types.buckets';
 import type { EntitySchemaShape, InputOf } from './types.shape';
 
@@ -183,14 +183,6 @@ export type IsObject<S> = ExtendsStrict<S, UnknownRecord>;
 // ============================================================================
 // LAYER 3: Handlers
 // ============================================================================
-
-// 1. Entity Handler
-// type HandleEntity<S> =
-//   S extends EntitySchema<infer Input, infer Key, infer Definition>
-//     ?
-//         | Record<Key, Dictionary<NormalizedEntity<Input, Definition>>>
-//         | NormalizedEntitiesUnion<Definition> // Recursively process its definition!
-//     : never;
 
 /**
  * OwnBucketOf<S>
@@ -397,24 +389,6 @@ type HandleArray<S> = S extends UnknownArray
 type HandleObject<S> = S extends UnknownRecord
   ? NormalizedEntitiesUnion<NonNullable<ValueOf<S>>>
   : never;
-
-// Not used. An earlier variant of `HandleArray` that reads the element with
-// `infer`; kept for reference.
-type HandleArrayPure<S> =
-  S extends Array<infer ElementSchema>
-    ? NormalizedEntitiesUnion<ElementSchema>
-    : never;
-
-/**
- * Not used. An earlier variant of `HandleObject`, kept for reference.
- *
- * Uses `NonNullable` to throw away `undefined` (from optional properties)
- * without needing to know what an "AnySchema" is!
- */
-type HandleObjectPure<S> =
-  S extends Record<string, infer ValueSchema>
-    ? NormalizedEntitiesUnion<NonNullable<ValueSchema>>
-    : never;
 
 // ============================================================================
 // LAYER 4: Matcher (Sequential Resolution)

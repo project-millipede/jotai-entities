@@ -2,14 +2,8 @@
 // Entity ID Extractor (Safely typed, no `any`)
 // ============================================================================
 
-import { If, Simplify } from 'type-fest';
-import {
-  IsArray,
-  IsEntity,
-  IsObject,
-  NormalizedEntities,
-  RouteSchema
-} from './types.atomic';
+import { Simplify } from 'type-fest';
+import { NormalizedEntities, RouteSchema } from './types.atomic';
 import { EntityId } from './types.common';
 import type { EntitySchemaShape, InputOf } from './types.shape';
 
