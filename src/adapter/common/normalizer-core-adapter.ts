@@ -1,22 +1,17 @@
-import { atom } from 'jotai/vanilla';
 import { mergeEntityRecord } from '../../merge-v2';
 import {
   getValueAtPath,
   syncEntityRelations,
   setValueAtPath
 } from './entity-store';
-import {
-  ensureEntityAtom,
-  ensureEntityRelationSlotAtom,
-  removeEntity,
-  type AdapterRegistry,
-  type EntityRelationMap,
-  type RelationIdsAtom
-} from './atom-graph-registry';
 import { applyNormalizedRelationOps } from './relation-store';
-import { declaredListRelationPaths } from './schema-relations';
+import {
+  declaredListRelationPaths,
+  type RelationResolver
+} from './schema-relations';
+import type { GraphStore } from './store-port';
 import type {
-  AdapterStore,
+  AdapterOptions,
   DeleteEntityPatch,
   EntityMergePatch,
   EntityRecord,
@@ -120,11 +115,66 @@ const resolveRelationIdsAfterPatch = (
   });
 };
 
+/**
+ * What the write rules work with.
+ *
+ * 1. `store`: where the data is kept, reached through the store port only.
+ * 2. `relationResolver`: what the bound schema declares as relations.
+ * 3. `options`: the caller's adapter options, such as `onDeleteCascade`.
+ *
+ * @example
+ * const context: GraphWriteContext = {
+ *   store: createJotaiGraphStore(jotaiStore, registry),
+ *   relationResolver: createRelationResolver([postSchema]),
+ *   options: undefined
+ * };
+ */
+export type GraphWriteContext = {
+  store: GraphStore;
+  relationResolver: RelationResolver;
+  options: AdapterOptions | undefined;
+};
+
+/**
+ * Reads the stored entity, creating it first when there is none.
+ *
+ * 1. An entity that exists is returned as it is stored.
+ * 2. A new entity starts as `{ id }`. That record is written before anything
+ *    else, so the entity exists, and is in its bucket's order, from this point
+ *    on, whatever the caller writes afterwards.
+ *
+ * @param store - The store port to read from and, for a new entity, write to.
+ * @param bucketKey - The bucket the entity belongs to.
+ * @param id - The id of the entity.
+ * @returns The stored record, or the `{ id }` record that was just written.
+ *
+ * @example
+ * // posts/p1 is stored as { id: 'p1', title: 'Post 1' }; posts/p9 is not stored.
+ * readOrCreateEntity(store, 'posts', 'p1');
+ * // => { id: 'p1', title: 'Post 1' }, nothing is written
+ * readOrCreateEntity(store, 'posts', 'p9');
+ * // => { id: 'p9' }, and posts/p9 now exists with that record
+ */
+const readOrCreateEntity = (
+  store: GraphStore,
+  bucketKey: string,
+  id: string
+): EntityRecord => {
+  const storedEntity = store.readEntity(bucketKey, id);
+  if (storedEntity !== undefined) {
+    return storedEntity;
+  }
+
+  const newEntity: EntityRecord = { id };
+  store.writeEntity(bucketKey, id, newEntity);
+  return newEntity;
+};
+
 export const ingestNormalizedPayload = (
-  store: AdapterStore,
-  registry: AdapterRegistry,
+  context: GraphWriteContext,
   payload: IngestPayload
 ): void => {
+  const { store, relationResolver } = context;
   const buckets = payload.entities;
   if (!isRecord(buckets)) {
     return;
@@ -137,10 +187,7 @@ export const ingestNormalizedPayload = (
     }
 
     // Read once per bucket: the same declaration applies to all its entities.
-    const declaredPaths = declaredListRelationPaths(
-      registry.relationResolver,
-      bucketKey
-    );
+    const declaredPaths = declaredListRelationPaths(relationResolver, bucketKey);
 
     for (const id of stringKeysOf(bucket)) {
       const candidate = bucket[id];
@@ -148,14 +195,9 @@ export const ingestNormalizedPayload = (
         continue;
       }
 
-      const entityAtom = ensureEntityAtom(store, registry, bucketKey, id, {
-        id
-      });
-
-      const existingEntity = store.get(entityAtom);
+      const existingEntity = readOrCreateEntity(store, bucketKey, id);
       const nextEntity = syncEntityRelations(
         store,
-        registry,
         bucketKey,
         id,
         candidate,
@@ -163,17 +205,16 @@ export const ingestNormalizedPayload = (
       );
 
       if (!areEntityValuesEqual(existingEntity, nextEntity)) {
-        store.set(entityAtom, nextEntity);
+        store.writeEntity(bucketKey, id, nextEntity);
       }
     }
   }
 
-  store.set(registry.rootResultAtom, payload.result);
+  store.writeResult(payload.result);
 };
 
 export const applyEntityMergePatch = (
-  store: AdapterStore,
-  registry: AdapterRegistry,
+  context: GraphWriteContext,
   patch: EntityMergePatch
 ): boolean => {
   /**
@@ -184,17 +225,9 @@ export const applyEntityMergePatch = (
    * Returning this boolean lets runtime emit events without read-before/read-after
    * probes around the write path.
    */
-  const entityAtom = ensureEntityAtom(
-    store,
-    registry,
-    patch.bucketKey,
-    patch.id,
-    {
-      id: patch.id
-    }
-  );
+  const { store, relationResolver } = context;
 
-  const existingEntity = store.get(entityAtom);
+  const existingEntity = readOrCreateEntity(store, patch.bucketKey, patch.id);
   const mergedEntity = mergeEntityRecord(
     existingEntity,
     patch.partial,
@@ -203,24 +236,22 @@ export const applyEntityMergePatch = (
 
   const syncedEntity = syncEntityRelations(
     store,
-    registry,
     patch.bucketKey,
     patch.id,
     mergedEntity,
-    declaredListRelationPaths(registry.relationResolver, patch.bucketKey)
+    declaredListRelationPaths(relationResolver, patch.bucketKey)
   );
 
   const changed = !Object.is(existingEntity, syncedEntity);
   if (changed) {
-    store.set(entityAtom, syncedEntity);
+    store.writeEntity(patch.bucketKey, patch.id, syncedEntity);
   }
 
   return changed;
 };
 
 export const applyRelationOps = (
-  store: AdapterStore,
-  registry: AdapterRegistry,
+  context: GraphWriteContext,
   patch: RelationOpsPatch
 ): boolean => {
   /**
@@ -231,42 +262,26 @@ export const applyRelationOps = (
    * Runtime can consume this signal directly instead of re-reading relation ids
    * before and after the operation for event diffing.
    */
-  const entityAtom = ensureEntityAtom(
-    store,
-    registry,
-    patch.bucketKey,
-    patch.id,
-    {
-      id: patch.id
-    }
-  );
+  const { store } = context;
 
-  const existingEntity = store.get(entityAtom);
+  const existingEntity = readOrCreateEntity(store, patch.bucketKey, patch.id);
   const currentPathValue = getValueAtPath(existingEntity, patch.relationPath);
   const fallbackIds = dedupeStringArray(
     isArray(currentPathValue) ? currentPathValue : []
   );
 
-  const relationSlotAtom = ensureEntityRelationSlotAtom(
-    registry,
-    patch.bucketKey,
-    patch.id
-  );
+  const storedLists = store.readEntityLists(patch.bucketKey, patch.id);
+  const storedRelationIds = storedLists?.get(patch.relationPath);
+  const trackedLists = new Map(storedLists ?? []);
 
-  const relationSlotValue = store.get(relationSlotAtom);
-  const currentRelationMap: EntityRelationMap =
-    relationSlotValue ?? new Map<string, RelationIdsAtom>();
-  let nextRelationMap = currentRelationMap;
-  let relationIdsAtom = currentRelationMap.get(patch.relationPath);
-
-  if (!relationIdsAtom) {
-    relationIdsAtom = atom<string[]>(fallbackIds);
-    nextRelationMap = new Map(currentRelationMap);
-    nextRelationMap.set(patch.relationPath, relationIdsAtom);
-    store.set(relationSlotAtom, nextRelationMap);
+  // A list that is not kept yet is first stored with the ids the entity
+  // holds at that path, and only then changed.
+  if (storedRelationIds === undefined) {
+    trackedLists.set(patch.relationPath, fallbackIds);
+    store.writeEntityLists(patch.bucketKey, patch.id, trackedLists);
   }
 
-  const existingRelationIds = store.get(relationIdsAtom);
+  const existingRelationIds = storedRelationIds ?? fallbackIds;
   const mergedRelationIds = resolveRelationIdsAfterPatch(
     existingRelationIds,
     patch
@@ -281,7 +296,9 @@ export const applyRelationOps = (
     : existingRelationIds;
 
   if (relationIdsChanged) {
-    store.set(relationIdsAtom, mergedRelationIds);
+    const changedLists = new Map(trackedLists);
+    changedLists.set(patch.relationPath, mergedRelationIds);
+    store.writeEntityLists(patch.bucketKey, patch.id, changedLists);
   }
 
   const updatedEntity = setValueAtPath(
@@ -292,21 +309,21 @@ export const applyRelationOps = (
 
   const entityChanged = !Object.is(updatedEntity, existingEntity);
   if (entityChanged) {
-    store.set(entityAtom, updatedEntity);
+    store.writeEntity(patch.bucketKey, patch.id, updatedEntity);
   }
 
   return relationIdsChanged || entityChanged;
 };
 
 export const deleteEntityPatch = (
-  store: AdapterStore,
-  registry: AdapterRegistry,
+  context: GraphWriteContext,
   patch: DeleteEntityPatch
 ): boolean => {
-  const deleted = removeEntity(store, registry, patch.bucketKey, patch.id);
+  const { store, options } = context;
+  const deleted = store.removeEntity(patch.bucketKey, patch.id);
 
-  if (deleted && patch.cascade && registry.options?.onDeleteCascade) {
-    registry.options.onDeleteCascade({
+  if (deleted && patch.cascade && options?.onDeleteCascade) {
+    options.onDeleteCascade({
       bucketKey: patch.bucketKey,
       id: patch.id
     });

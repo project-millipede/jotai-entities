@@ -1,11 +1,5 @@
-import { atom } from 'jotai/vanilla';
-import {
-  ensureEntityRelationSlotAtom,
-  type AdapterRegistry,
-  type EntityRelationMap,
-  type RelationIdsAtom
-} from './atom-graph-registry';
-import type { AdapterStore, EntityRecord } from './types';
+import type { GraphStore } from './store-port';
+import type { EntityRecord } from './types';
 import {
   areStringArraysEqual,
   dedupeStringArray,
@@ -116,21 +110,17 @@ export const resolveListRelationPaths = (
 };
 
 export const syncEntityRelations = (
-  store: AdapterStore,
-  registry: AdapterRegistry,
+  store: GraphStore,
   bucketKey: string,
   id: string,
   inputEntity: EntityRecord,
   declaredPaths: readonly string[]
 ): EntityRecord => {
   const relationPaths = resolveListRelationPaths(inputEntity, declaredPaths);
-  const relationPathSet = new Set(relationPaths);
-  const relationSlotAtom = ensureEntityRelationSlotAtom(registry, bucketKey, id);
-  const relationSlotValue = store.get(relationSlotAtom);
-  const currentRelationMap: EntityRelationMap =
-    relationSlotValue ?? new Map<string, RelationIdsAtom>();
+  const storedLists = store.readEntityLists(bucketKey, id);
+  const nextLists = new Map<string, string[]>();
 
-  let nextRelationMap = currentRelationMap;
+  let listsChanged = false;
   let normalizedEntity = inputEntity;
 
   for (const relationPath of relationPaths) {
@@ -150,35 +140,29 @@ export const syncEntityRelations = (
       );
     }
 
-    let relationIdsAtom = nextRelationMap.get(relationPath);
-    if (!relationIdsAtom) {
-      if (nextRelationMap === currentRelationMap) {
-        nextRelationMap = new Map(currentRelationMap);
-      }
-      relationIdsAtom = atom<string[]>(normalizedIds);
-      nextRelationMap.set(relationPath, relationIdsAtom);
+    const storedIds = storedLists?.get(relationPath);
+    if (
+      storedIds !== undefined &&
+      areStringArraysEqual(storedIds, normalizedIds)
+    ) {
+      // Unchanged: hand the stored array back, not the equal new one, so the
+      // store leaves that list alone.
+      nextLists.set(relationPath, storedIds);
       continue;
     }
 
-    const prevRelationIds = store.get(relationIdsAtom);
-    if (!areStringArraysEqual(prevRelationIds, normalizedIds)) {
-      store.set(relationIdsAtom, normalizedIds);
-    }
+    nextLists.set(relationPath, normalizedIds);
+    listsChanged = true;
   }
 
-  for (const existingPath of currentRelationMap.keys()) {
-    if (relationPathSet.has(existingPath)) {
-      continue;
-    }
+  const pathDropped =
+    storedLists !== undefined &&
+    [...storedLists.keys()].some(path => !nextLists.has(path));
 
-    if (nextRelationMap === currentRelationMap) {
-      nextRelationMap = new Map(currentRelationMap);
-    }
-    nextRelationMap.delete(existingPath);
-  }
-
-  if (nextRelationMap !== currentRelationMap || !relationSlotValue) {
-    store.set(relationSlotAtom, nextRelationMap);
+  // Written only when a list changed, a path was added or dropped, or no
+  // lists were ever written for this entity.
+  if (listsChanged || pathDropped || storedLists === undefined) {
+    store.writeEntityLists(bucketKey, id, nextLists);
   }
 
   return normalizedEntity;

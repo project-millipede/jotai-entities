@@ -7,6 +7,8 @@
 
 import { createAdapterRegistry } from '../../common/atom-graph-registry';
 import { getValueAtPath } from '../../common/entity-store';
+import { createJotaiGraphStore } from '../../common/jotai-graph-store';
+import type { GraphWriteContext } from '../../common/normalizer-core-adapter';
 import { declaredListRelationPaths } from '../../common/schema-relations';
 import type { AdapterMutationEvent } from '../../common/types';
 import type { GraphAdapterHandle, GraphBucketMap } from '../types';
@@ -53,7 +55,14 @@ function buildGraphRuntime({
   options,
   relationResolver
 }: BuildGraphRuntimeInput): BuildGraphRuntimeOutput {
-  const registry = createAdapterRegistry(options, relationResolver);
+  // The Jotai side: where values are kept. The write rules reach it only as
+  // a store port; the schema and the options stay with the rules.
+  const registry = createAdapterRegistry();
+  const writeContext: GraphWriteContext = {
+    store: createJotaiGraphStore(store, registry),
+    relationResolver,
+    options
+  };
 
   const isListRelationPath: IsListRelationPathFn = (bucketKey, relationPath) => {
     return declaredListRelationPaths(relationResolver, bucketKey).includes(
@@ -67,13 +76,9 @@ function buildGraphRuntime({
     options?.onMutation?.(event);
   };
 
-  const writePrimitives = buildWritePrimitives({
-    store,
-    registry,
-    emitMutation
-  });
+  const writePrimitives = buildWritePrimitives({ writeContext, emitMutation });
 
-  const ingest = buildIngest({ store, registry, emitMutation });
+  const ingest = buildIngest({ writeContext, emitMutation });
 
   const runtime = {
     store,

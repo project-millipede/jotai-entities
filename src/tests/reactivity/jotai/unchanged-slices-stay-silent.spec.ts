@@ -9,9 +9,12 @@ import {
   createAdapterRegistry,
   ensureEntityRelationSlotAtom
 } from '../../../adapter/common/atom-graph-registry';
+import { createJotaiGraphStore } from '../../../adapter/common/jotai-graph-store';
 import {
   applyEntityMergePatch,
-  ingestNormalizedPayload
+  applyRelationOps,
+  ingestNormalizedPayload,
+  type GraphWriteContext
 } from '../../../adapter/common/normalizer-core-adapter';
 import { createRelationResolver } from '../../../adapter/common/schema-relations';
 import { createSeedPayload, seedGraph } from '../graph-seed';
@@ -144,11 +147,13 @@ describe('relation tracking of an entity (internal guard)', () => {
   test('a plain field update leaves the set of tracked relations as it is', () => {
     const store = createStore();
     const { post, user } = createSeedSchemas();
-    const registry = createAdapterRegistry(
-      undefined,
-      createRelationResolver([post, user])
-    );
-    ingestNormalizedPayload(store, registry, createSeedPayload());
+    const registry = createAdapterRegistry();
+    const writeContext: GraphWriteContext = {
+      store: createJotaiGraphStore(store, registry),
+      relationResolver: createRelationResolver([post, user]),
+      options: undefined
+    };
+    ingestNormalizedPayload(writeContext, createSeedPayload());
 
     const relationSlotAtom = ensureEntityRelationSlotAtom(
       registry,
@@ -162,7 +167,7 @@ describe('relation tracking of an entity (internal guard)', () => {
       notifications += 1;
     });
 
-    applyEntityMergePatch(store, registry, {
+    applyEntityMergePatch(writeContext, {
       bucketKey: 'posts',
       id: 'p1',
       partial: {
@@ -173,6 +178,53 @@ describe('relation tracking of an entity (internal guard)', () => {
     expect([...(trackedBefore?.keys() ?? [])]).toEqual(['comments']);
     expect(store.get(relationSlotAtom)).toBe(trackedBefore);
     expect(notifications).toBe(0);
+
+    unsubscribe();
+  });
+
+  test('a change of ids alone leaves the set of tracked relations as it is', () => {
+    const store = createStore();
+    const { post, user } = createSeedSchemas();
+    const registry = createAdapterRegistry();
+    const writeContext: GraphWriteContext = {
+      store: createJotaiGraphStore(store, registry),
+      relationResolver: createRelationResolver([post, user]),
+      options: undefined
+    };
+    ingestNormalizedPayload(writeContext, createSeedPayload());
+
+    const relationSlotAtom = ensureEntityRelationSlotAtom(
+      registry,
+      'posts',
+      'p1'
+    );
+    const trackedBefore = store.get(relationSlotAtom);
+    const commentsAtomBefore = trackedBefore?.get('comments');
+
+    let notifications = 0;
+    const unsubscribe = store.sub(relationSlotAtom, () => {
+      notifications += 1;
+    });
+
+    // The list of comments changes; which lists are tracked does not.
+    applyRelationOps(writeContext, {
+      kind: 'append',
+      bucketKey: 'posts',
+      id: 'p1',
+      relationPath: 'comments',
+      ids: ['c2']
+    });
+
+    const trackedAfter = store.get(relationSlotAtom);
+    const commentsAtomAfter = trackedAfter?.get('comments');
+
+    expect(trackedAfter).toBe(trackedBefore);
+    expect(commentsAtomAfter).toBe(commentsAtomBefore);
+    expect(notifications).toBe(0);
+    expect(commentsAtomAfter && store.get(commentsAtomAfter)).toEqual([
+      'c1',
+      'c2'
+    ]);
 
     unsubscribe();
   });

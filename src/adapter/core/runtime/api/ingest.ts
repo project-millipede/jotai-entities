@@ -5,11 +5,12 @@
  * Handles the initial data loading flow into the graph adapter.
  */
 
-import { createAdapterRegistry } from '../../../common/atom-graph-registry';
-import { ingestNormalizedPayload as ingestNormalizedPayloadOperation } from '../../../common/normalizer-core-adapter';
+import {
+  ingestNormalizedPayload as ingestNormalizedPayloadOperation,
+  type GraphWriteContext
+} from '../../../common/normalizer-core-adapter';
 import type {
   AdapterMutationEvent,
-  AdapterStore,
   IngestPayload
 } from '../../../common/types';
 import { ADAPTER_MUTATION_KIND as mutationKind } from '../../../common/types';
@@ -27,15 +28,14 @@ import { getCurrentTimeMs } from '../utils';
 type IngestPayloadFn = (payload: IngestPayload) => void;
 
 const buildIngest = (input: {
-  store: AdapterStore;
-  registry: ReturnType<typeof createAdapterRegistry>;
+  writeContext: GraphWriteContext;
   emitMutation: (event: AdapterMutationEvent) => void;
 }): { api: GraphAdapterIngestApi; ingestPayload: IngestPayloadFn } => {
-  const { store, registry, emitMutation } = input;
+  const { writeContext, emitMutation } = input;
 
   const ingestPayload: IngestPayloadFn = payload => {
     const startedAtMs = getCurrentTimeMs();
-    ingestNormalizedPayloadOperation(store, registry, payload);
+    ingestNormalizedPayloadOperation(writeContext, payload);
     const endedAtMs = getCurrentTimeMs();
     const durationMs = endedAtMs - startedAtMs;
 

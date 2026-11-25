@@ -93,7 +93,7 @@ type GraphAdapterWithIngest<
 type BuildGraphRuntimeInput = {
   store: AdapterStore;
   options?: GraphAdapterOptions;
-  /** The relations of the bound schema. See `AdapterRegistry.relationResolver`. */
+  /** The relations the bound schema declares. See `GraphWriteContext`. */
   relationResolver: RelationResolver;
 };
 

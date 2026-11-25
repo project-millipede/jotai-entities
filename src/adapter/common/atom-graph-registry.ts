@@ -1,6 +1,5 @@
 import { atom, type PrimitiveAtom } from 'jotai/vanilla';
-import type { RelationResolver } from './schema-relations';
-import type { AdapterOptions, AdapterStore, EntityRecord } from './types';
+import type { AdapterStore, EntityRecord } from './types';
 
 export type EntityAtom = PrimitiveAtom<EntityRecord>;
 export type RelationIdsAtom = PrimitiveAtom<string[]>;
@@ -31,13 +30,6 @@ export type EntityRelationMap = Map<string, RelationIdsAtom>;
  *   without recreating atom configs during reads.
  */
 export type AdapterRegistry = {
-  options?: AdapterOptions;
-
-  /**
-   * Relations as declared by the schema this adapter is bound to. The schema
-   * alone decides which fields are relations; nothing is read off the data.
-   */
-  relationResolver: RelationResolver;
   entityTypeKeysAtom: PrimitiveAtom<string[]>;
   rootResultAtom: PrimitiveAtom<unknown>;
 
@@ -78,13 +70,8 @@ export const entityRegistryKey = (entityType: string, id: string): string => {
   return `${entityType}:${id}`;
 };
 
-export const createAdapterRegistry = (
-  options: AdapterOptions | undefined,
-  relationResolver: RelationResolver
-): AdapterRegistry => {
+export const createAdapterRegistry = (): AdapterRegistry => {
   return {
-    options,
-    relationResolver,
     entityTypeKeysAtom: atom<string[]>([]),
     rootResultAtom: atom<unknown>(undefined),
     // Type arguments are spelled out: a bare `new Map()` is `Map<any, any>`.

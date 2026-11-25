@@ -5,23 +5,18 @@
  * and emit mutation events. These primitives are used by CRUD and relationOps APIs.
  */
 
-import { createAdapterRegistry } from '../../common/atom-graph-registry';
 import {
   applyEntityMergePatch as applyEntityMergePatchOperation,
   applyRelationOps as applyRelationOpsOperation,
-  deleteEntityPatch as deleteEntityPatchOperation
+  deleteEntityPatch as deleteEntityPatchOperation,
+  type GraphWriteContext
 } from '../../common/normalizer-core-adapter';
-import type {
-  AdapterMutationEvent,
-  AdapterStore,
-  EntityBucketMap
-} from '../../common/types';
+import type { AdapterMutationEvent, EntityBucketMap } from '../../common/types';
 import { ADAPTER_MUTATION_KIND as mutationKind } from '../../common/types';
 import type { GraphAdapterWritePrimitives } from './types';
 
 const buildWritePrimitives = <TBuckets extends EntityBucketMap>(input: {
-  store: AdapterStore;
-  registry: ReturnType<typeof createAdapterRegistry>;
+  writeContext: GraphWriteContext;
   emitMutation: (event: AdapterMutationEvent) => void;
 }): GraphAdapterWritePrimitives<TBuckets> => {
   /**
@@ -31,11 +26,11 @@ const buildWritePrimitives = <TBuckets extends EntityBucketMap>(input: {
    *
    * This avoids duplicated read-before/read-after probes in runtime wrappers.
    */
-  const { store, registry, emitMutation } = input;
+  const { writeContext, emitMutation } = input;
 
   return {
     applyEntityMergePatch: patch => {
-      const changed = applyEntityMergePatchOperation(store, registry, patch);
+      const changed = applyEntityMergePatchOperation(writeContext, patch);
 
       emitMutation({
         kind: mutationKind.ENTITY_MERGE,
@@ -47,7 +42,7 @@ const buildWritePrimitives = <TBuckets extends EntityBucketMap>(input: {
       return changed;
     },
     applyRelationOps: patch => {
-      const changed = applyRelationOpsOperation(store, registry, patch);
+      const changed = applyRelationOpsOperation(writeContext, patch);
 
       emitMutation({
         kind: mutationKind.RELATION_OPS,
@@ -60,7 +55,7 @@ const buildWritePrimitives = <TBuckets extends EntityBucketMap>(input: {
       return changed;
     },
     deleteEntity: patch => {
-      const deleted = deleteEntityPatchOperation(store, registry, patch);
+      const deleted = deleteEntityPatchOperation(writeContext, patch);
 
       emitMutation({
         kind: mutationKind.ENTITY_DELETE,
