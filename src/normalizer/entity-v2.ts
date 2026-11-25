@@ -45,6 +45,8 @@ export type DefinitionEntries = Array<[field: string, schema: SchemaNode]>;
  * 2. A field the later copy leaves out, or holds as `undefined`, is kept.
  * 3. Plain nested objects are merged field by field, by the same rule.
  * 4. The rule is fixed: no option and no process-wide setting changes it.
+ *    The graph adapter applies the same merge when an entity arrives again
+ *    through `ingest` or `crud`, so all three ways in agree.
  *
  * @param existing - The entity stored so far.
  * @param incoming - The later copy.

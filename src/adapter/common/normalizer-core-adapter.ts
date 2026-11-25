@@ -178,10 +178,12 @@ const readOrCreateEntity = (
  * 1. The payload is checked against the input rules first
  *    (`assertIngestPayload`). A payload that breaks one throws and stores
  *    nothing.
- * 2. An entity equal to the stored one is not written, so nobody reading it
- *    is notified. Equal means equal by content, compared in depth.
- * 3. An entity that differs replaces the stored one as a whole: a field the
- *    payload leaves out is gone afterwards.
+ * 2. An entity is merged into the stored one, and the payload wins: a field
+ *    it holds replaces the stored value, a list of ids included, and a field
+ *    it leaves out is kept. This is the merge `crud` applies, and the one
+ *    `normalize` applies to copies inside one input.
+ * 3. An entity whose merge changes nothing is not written, so nobody reading
+ *    it is notified. Unchanged means equal by content, compared in depth.
  * 4. The relation lists of every entity are brought in line through
  *    `syncEntityRelations`, with the paths the schema declares for its bucket.
  * 5. An entity that is not stored yet is created, and joins the end of its
@@ -212,12 +214,13 @@ const readOrCreateEntity = (
  * // result:   ['p1', 'p2']
  *
  * @example
- * // stored: posts/p1 = { id: 'p1', title: 'Post 1', comments: ['c1'] }
+ * // stored: posts/p1 = { id: 'p1', title: 'Post 1', comments: ['c1', 'c2'] }
  * ingestNormalizedPayload(context, {
- *   entities: { posts: { p1: { id: 'p1', comments: ['c1'] } } },
+ *   entities: { posts: { p1: { id: 'p1', comments: ['c3'] } } },
  *   result: undefined
  * });
- * // posts/p1 = { id: 'p1', comments: ['c1'] }, the title is gone
+ * // posts/p1 = { id: 'p1', title: 'Post 1', comments: ['c3'] }
+ * // The title is kept; the list is replaced, not joined.
  * // result:   undefined
  */
 export const ingestNormalizedPayload = (
@@ -250,11 +253,12 @@ export const ingestNormalizedPayload = (
       }
 
       const existingEntity = readOrCreateEntity(store, bucketKey, id);
+      const mergedEntity = mergeEntityRecord(existingEntity, candidate);
       const nextEntity = syncEntityRelations(
         store,
         bucketKey,
         id,
-        candidate,
+        mergedEntity,
         declaredPaths
       );
 
