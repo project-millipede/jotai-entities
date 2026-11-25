@@ -109,7 +109,7 @@ function buildGraphRuntime({
 
   const runtime = {
     store,
-    entityTypeKeysAtom: registry.entityTypeKeysAtom,
+    entityTypeKeysAtom: selectors.bucketKeysAtom,
     resultAtom: registry.rootResultAtom,
     ingestNormalizedPayload: ingest.api.normalized,
     selectors

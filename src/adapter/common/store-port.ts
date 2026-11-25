@@ -27,7 +27,7 @@ import type { EntityRecord } from './types';
  *
  * const next = new Map(lists);
  * next.set('comments', ['c1', 'c2']);
- * store.writeEntity('posts', 'p1', fields, next);
+ * store.writeEntities('posts', [{ id: 'p1', fields, lists: next }]);
  * // 'comments' is replaced. The fields and 'meta.editors' were passed with
  * // the references they were read with, so they are left alone and nobody
  * // reading them is notified.
@@ -48,6 +48,23 @@ import type { EntityRecord } from './types';
  * ]);
  */
 export type EntityLists = ReadonlyMap<string, string[]>;
+
+/**
+ * What is stored for one entity in one write: its id, its own fields and its
+ * complete set of lists.
+ *
+ * @example
+ * const write: EntityWrite = {
+ *   id: 'p1',
+ *   fields: { id: 'p1', title: 'Post 1' },
+ *   lists: new Map([['comments', ['c1']]])
+ * };
+ */
+export type EntityWrite = {
+  id: string;
+  fields: EntityRecord;
+  lists: EntityLists;
+};
 
 /**
  * The operations a store has to offer the graph rules.
@@ -75,28 +92,34 @@ export type GraphStore = {
   readEntity: (bucketKey: string, id: string) => EntityRecord | undefined;
 
   /**
-   * Stores one entity: its fields and its lists, in one write.
+   * Stores entities of one bucket, each with its fields and its lists, in one
+   * write.
    *
-   * 1. One write: a reader of the whole entity is notified once, and never
-   *    sees the new fields next to the old lists or the other way round.
+   * 1. One write: a reader is notified once, when everything is stored. A
+   *    reader of a whole entity never sees its new fields next to its old
+   *    lists, and a reader of the bucket's order is notified once however
+   *    many entities are new.
    * 2. `fields` is replaced only when it is a different reference from the
    *    stored one; so is each list.
-   * 3. `lists` is the complete set: a new name is added, a stored name that
-   *    is missing is dropped. The set of names counts as changed only when a
-   *    name is added or dropped, or when no lists were written for this
-   *    entity before.
-   * 4. An entity that does not exist yet is created: it joins the end of its
-   *    bucket's id order, and the bucket becomes known.
+   * 3. `lists` is the complete set of an entity: a new name is added, a
+   *    stored name that is missing is dropped. The set of names counts as
+   *    changed only when a name is added or dropped.
+   * 4. An entity that does not exist yet is created at the end of its
+   *    bucket's id order, in the order of `entities`. A bucket that held no
+   *    entity becomes known.
+   * 5. Many entities belong in one call. Each call that adds an entity
+   *    replaces the bucket's set of entities once, and every reader that
+   *    looks an entity of that bucket up by id checks again.
    *
-   * @param bucketKey - The bucket the entity belongs to.
-   * @param id - The id of the entity inside that bucket.
-   * @param fields - The entity's own fields.
-   * @param lists - The complete set of lists the entity should have.
+   * @param bucketKey - The bucket the entities belong to.
+   * @param entities - What to store, one entry per entity.
    * @returns Nothing.
    *
    * @example
-   * // stored: fields F, lists Map { 'comments' => A, 'votes' => B }
-   * store.writeEntity('posts', 'p1', F, new Map([['comments', A], ['tags', C]]));
+   * // stored for posts/p1: fields F, lists Map { 'comments' => A, 'votes' => B }
+   * store.writeEntities('posts', [
+   *   { id: 'p1', fields: F, lists: new Map([['comments', A], ['tags', C]]) }
+   * ]);
    * // fields:     same reference F, untouched
    * // 'comments': same reference A, untouched
    * // 'tags':     new name, added
@@ -104,15 +127,14 @@ export type GraphStore = {
    *
    * @example
    * // posts holds p1 only.
-   * store.writeEntity('posts', 'p2', { id: 'p2', title: 'Post 2' }, new Map());
-   * // posts now holds p1 and p2, in that order.
+   * store.writeEntities('posts', [
+   *   { id: 'p2', fields: { id: 'p2' }, lists: new Map() },
+   *   { id: 'p3', fields: { id: 'p3' }, lists: new Map() }
+   * ]);
+   * // posts now holds p1, p2 and p3, in that order. A reader of the order
+   * // was notified once.
    */
-  writeEntity: (
-    bucketKey: string,
-    id: string,
-    fields: EntityRecord,
-    lists: EntityLists
-  ) => void;
+  writeEntities: (bucketKey: string, entities: readonly EntityWrite[]) => void;
 
   /**
    * Removes one entity together with its lists.

@@ -1,9 +1,8 @@
 import { atom, type Atom } from 'jotai/vanilla';
-import {
-  ensureEntitySlotAtom,
-  ensureOrderAtom,
-  ensureEntityRelationSlotAtom,
-  type AdapterRegistry
+import type {
+  AdapterRegistry,
+  BucketAtom,
+  EntityAtoms
 } from '../common/atom-graph-registry';
 import { overlayRelations } from '../common/entity-store';
 import type { EntityRecord } from '../common/types';
@@ -14,12 +13,18 @@ import { createAtomCache, getOrCreateCachedAtom } from './cache';
  * The path list of an entity that tracks no list, or does not exist.
  *
  * One shared array, so that "no paths" is always the same reference: going
- * from one empty state to another (an entity that is created and gets its
- * lists a moment later) notifies nobody. Frozen, because every reader of an
- * empty path list holds this very array.
+ * from one empty state to another notifies nobody. Frozen, because every
+ * reader of an empty path list holds this very array.
  */
 const NO_RELATION_PATHS: string[] = [];
 Object.freeze(NO_RELATION_PATHS);
+
+/**
+ * The id order of a bucket that holds no entity. One shared, frozen array,
+ * for the same reason as `NO_RELATION_PATHS`.
+ */
+const NO_IDS: string[] = [];
+Object.freeze(NO_IDS);
 
 /**
  * Builds the selector atoms on top of the registry.
@@ -31,12 +36,15 @@ Object.freeze(NO_RELATION_PATHS);
  * 2. Every atom follows its slice from the first read on, also when the
  *    slice does not exist yet.
  * 3. All atoms are derived: a reader can follow them but not write to them.
- * 4. Deliberately not generic. The registry is keyed by plain strings and
- *    stores plain entity records, so that is what these selectors are typed
- *    with. The caller's bucket map is applied to the whole runtime in one
- *    place (`buildGraphRuntime`), not asserted atom by atom in here.
+ * 4. Every selector reaches its data through the store: the root atom gives
+ *    the bucket's atom, and the bucket's atom gives the atoms of an entity
+ *    (`bucketRefAtom`, `entityRefAtom`). Nothing here keeps a data atom.
+ * 5. Deliberately not generic. The store is keyed by plain strings and holds
+ *    plain entity records, so that is what these selectors are typed with.
+ *    The caller's bucket map is applied to the whole runtime in one place
+ *    (`buildGraphRuntime`), not asserted atom by atom in here.
  *
- * @param registry - The registry that finds the atoms the values are kept in.
+ * @param registry - The two root atoms of the adapter.
  * @returns The selectors of one adapter.
  *
  * @example
@@ -48,12 +56,73 @@ Object.freeze(NO_RELATION_PATHS);
 export const createGraphSelectors = (
   registry: AdapterRegistry
 ): GraphAtomSelectors => {
+  const bucketRefCache = createAtomCache<BucketAtom | undefined>();
+  const entityRefCache = createAtomCache<EntityAtoms | undefined>();
   const orderSelectorCache = createAtomCache<string[]>();
   const sizeSelectorCache = createAtomCache<number>();
   const entitySelectorCache = createAtomCache<EntityRecord | undefined>();
   const entityFieldsSelectorCache = createAtomCache<EntityRecord | undefined>();
   const relationPathListSelectorCache = createAtomCache<string[]>();
   const relationIdListSelectorCache = createAtomCache<string[] | undefined>();
+
+  /**
+   * The atom that finds the atom of one bucket.
+   *
+   * 1. Its value is the bucket's atom, or `undefined` while the bucket holds
+   *    no entity.
+   * 2. It runs again whenever a bucket appears or goes. Its value changes
+   *    only when THIS bucket does, so the selectors that read it are left
+   *    alone when another bucket appears.
+   *
+   * @param entityType - The bucket.
+   * @returns The atom that holds the bucket's atom.
+   *
+   * @example
+   * store.get(bucketRefAtom('posts'));
+   * // => undefined before the first post is written, the atom of 'posts'
+   * //    afterwards
+   */
+  const bucketRefAtom = (entityType: string): Atom<BucketAtom | undefined> => {
+    return getOrCreateCachedAtom(bucketRefCache, [entityType], () =>
+      atom(get => get(registry.bucketsAtom).get(entityType))
+    );
+  };
+
+  /**
+   * The atom that finds the atoms of one entity.
+   *
+   * 1. Its value is the entity's atoms, or `undefined` while the entity is
+   *    not stored.
+   * 2. It runs again whenever an entity is added to or removed from the
+   *    bucket, because that replaces the bucket's map. This is the cost of
+   *    keeping the atoms in the store: one map lookup per reader that is
+   *    mounted on an entity of that bucket.
+   * 3. Its value changes only when THIS entity is created or removed, so the
+   *    selectors that read it do not run again, and nobody is notified, when
+   *    another entity comes or goes.
+   *
+   * @param entityType - The bucket the entity belongs to.
+   * @param id - The id of the entity.
+   * @returns The atom that holds the entity's atoms.
+   *
+   * @example
+   * store.get(entityRefAtom('posts', 'p1'));
+   * // => { fieldsAtom, listsAtom }, or undefined while posts/p1 is not stored
+   */
+  const entityRefAtom = (
+    entityType: string,
+    id: string
+  ): Atom<EntityAtoms | undefined> => {
+    return getOrCreateCachedAtom(entityRefCache, [entityType, id], () => {
+      const bucketRef = bucketRefAtom(entityType);
+
+      return atom(get => {
+        const bucketAtom = get(bucketRef);
+
+        return bucketAtom ? get(bucketAtom).get(id) : undefined;
+      });
+    });
+  };
 
   /**
    * The atom of one whole entity record: its fields joined with its lists.
@@ -79,32 +148,29 @@ export const createGraphSelectors = (
     entityType: string,
     id: string
   ): Atom<EntityRecord | undefined> => {
-    return getOrCreateCachedAtom(
-      entitySelectorCache,
-      [entityType, id],
-      () =>
-        atom(get => {
-          const fieldsAtom = get(ensureEntitySlotAtom(registry, entityType, id));
-          if (!fieldsAtom) {
-            return undefined;
-          }
+    return getOrCreateCachedAtom(entitySelectorCache, [entityType, id], () => {
+      const entityRef = entityRefAtom(entityType, id);
 
-          const fields = get(fieldsAtom);
-          const listAtoms = get(
-            ensureEntityRelationSlotAtom(registry, entityType, id)
-          );
-          if (!listAtoms || listAtoms.size === 0) {
-            return fields;
-          }
+      return atom(get => {
+        const entityAtoms = get(entityRef);
+        if (!entityAtoms) {
+          return undefined;
+        }
 
-          // Joined on every change of a slice. The lists are put in with the
-          // very arrays their atoms hold: nothing is copied.
-          return overlayRelations(
-            fields,
-            [...listAtoms].map(([path, listAtom]) => [path, get(listAtom)])
-          );
-        })
-    );
+        const fields = get(entityAtoms.fieldsAtom);
+        const listAtoms = get(entityAtoms.listsAtom);
+        if (listAtoms.size === 0) {
+          return fields;
+        }
+
+        // Joined on every change of a slice. The lists are put in with the
+        // very arrays their atoms hold: nothing is copied.
+        return overlayRelations(
+          fields,
+          [...listAtoms].map(([path, listAtom]) => [path, get(listAtom)])
+        );
+      });
+    });
   };
 
   /**
@@ -133,17 +199,25 @@ export const createGraphSelectors = (
     return getOrCreateCachedAtom(
       entityFieldsSelectorCache,
       [entityType, id],
-      () =>
-        atom(get => {
-          const fieldsAtom = get(ensureEntitySlotAtom(registry, entityType, id));
+      () => {
+        const entityRef = entityRefAtom(entityType, id);
 
-          return fieldsAtom ? get(fieldsAtom) : undefined;
-        })
+        return atom(get => {
+          const entityAtoms = get(entityRef);
+
+          return entityAtoms ? get(entityAtoms.fieldsAtom) : undefined;
+        });
+      }
     );
   };
 
   /**
    * The atom of the ids of one bucket, in the order the entities were added.
+   *
+   * 1. The order is the order of the bucket's map: an entity that is added
+   *    comes last, also one that was removed and comes back.
+   * 2. It notifies when an entity is added to or removed from the bucket,
+   *    once per write, however many entities the write adds.
    *
    * @param entityType - The bucket.
    * @returns The atom of the bucket's id order; an empty list for a bucket
@@ -154,22 +228,21 @@ export const createGraphSelectors = (
    * // => ['p1', 'p2']
    */
   const orderAtom = (entityType: string): Atom<string[]> => {
-    return getOrCreateCachedAtom(
-      orderSelectorCache,
-      [entityType],
-      () =>
-        atom(get => {
-          const orderAtom = ensureOrderAtom(registry, entityType);
-          return get(orderAtom);
-        })
-    );
+    return getOrCreateCachedAtom(orderSelectorCache, [entityType], () => {
+      const bucketRef = bucketRefAtom(entityType);
+
+      return atom(get => {
+        const bucketAtom = get(bucketRef);
+
+        return bucketAtom ? [...get(bucketAtom).keys()] : NO_IDS;
+      });
+    });
   };
 
   /**
    * The atom of the number of entities in one bucket.
    *
-   * 1. It depends on the bucket's id order from the first read on, so it
-   *    follows a bucket that gets its first entity later.
+   * 1. It follows a bucket that gets its first entity after the first read.
    * 2. It notifies only when the number changes.
    *
    * @param entityType - The bucket.
@@ -184,17 +257,15 @@ export const createGraphSelectors = (
    * store.get(postsSizeAtom);   // => 2
    */
   const sizeAtom = (entityType: string): Atom<number> => {
-    return getOrCreateCachedAtom(
-      sizeSelectorCache,
-      [entityType],
-      () =>
-        atom(get => {
-          // Always read through the order atom, also while the bucket does
-          // not exist yet. Only then does this atom depend on it and follow
-          // the bucket when it appears.
-          return get(ensureOrderAtom(registry, entityType)).length;
-        })
-    );
+    return getOrCreateCachedAtom(sizeSelectorCache, [entityType], () => {
+      const bucketRef = bucketRefAtom(entityType);
+
+      return atom(get => {
+        const bucketAtom = get(bucketRef);
+
+        return bucketAtom ? get(bucketAtom).size : 0;
+      });
+    });
   };
 
   /**
@@ -227,26 +298,24 @@ export const createGraphSelectors = (
     return getOrCreateCachedAtom(
       relationPathListSelectorCache,
       [entityType, id],
-      () =>
-        atom(get => {
-          // Depends on whether the entity exists, not on its record: the
-          // slot changes only when the entity is created or removed, so a
-          // change of a field does not run this again.
-          const entitySlot = get(ensureEntitySlotAtom(registry, entityType, id));
-          if (!entitySlot) {
+      () => {
+        const entityRef = entityRefAtom(entityType, id);
+
+        return atom(get => {
+          const entityAtoms = get(entityRef);
+          if (!entityAtoms) {
             return NO_RELATION_PATHS;
           }
 
           // The map is replaced only when a list is added or dropped.
-          const relationMap = get(
-            ensureEntityRelationSlotAtom(registry, entityType, id)
-          );
-          if (!relationMap || relationMap.size === 0) {
+          const listAtoms = get(entityAtoms.listsAtom);
+          if (listAtoms.size === 0) {
             return NO_RELATION_PATHS;
           }
 
-          return [...relationMap.keys()];
-        })
+          return [...listAtoms.keys()];
+        });
+      }
     );
   };
 
@@ -277,31 +346,26 @@ export const createGraphSelectors = (
     return getOrCreateCachedAtom(
       relationIdListSelectorCache,
       [entityType, id, relationPath],
-      () =>
-        atom(get => {
-          // Depends on whether the entity exists, not on its record: a
-          // change of a field does not run this again.
-          const entitySlot = get(ensureEntitySlotAtom(registry, entityType, id));
-          if (!entitySlot) {
+      () => {
+        const entityRef = entityRefAtom(entityType, id);
+
+        return atom(get => {
+          const entityAtoms = get(entityRef);
+          if (!entityAtoms) {
             return undefined;
           }
 
-          const relationMap = get(
-            ensureEntityRelationSlotAtom(registry, entityType, id)
-          );
-          if (!relationMap) {
-            return undefined;
-          }
+          const listAtom = get(entityAtoms.listsAtom).get(relationPath);
 
-          const relationIds = relationMap.get(relationPath);
-          return relationIds ? get(relationIds) : undefined;
-        })
+          return listAtom ? get(listAtom) : undefined;
+        });
+      }
     );
   };
 
   // Derived, so that a reader can follow them but cannot write to them.
   const resultAtom = atom(get => get(registry.rootResultAtom));
-  const bucketKeysAtom = atom(get => get(registry.entityTypeKeysAtom));
+  const bucketKeysAtom = atom(get => [...get(registry.bucketsAtom).keys()]);
 
   return {
     resultAtom,
