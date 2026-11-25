@@ -12,8 +12,10 @@ import type { GraphWriteContext } from '../../common/normalizer-core-adapter';
 import { declaredListRelationPaths } from '../../common/schema-relations';
 import type { AdapterMutationEvent } from '../../common/types';
 import type { GraphAdapterHandle, GraphBucketMap } from '../types';
-import { isArray } from '../../../utils/guards';
-import { dedupeStringArray } from '../../../utils/string-array';
+import {
+  dedupeStringArray,
+  isStringArray
+} from '../../../utils/string-array';
 import { buildWritePrimitives } from './write-primitives';
 import {
   buildSelectors,
@@ -177,7 +179,7 @@ export function buildGraphAdapterWithIngest<
     }
 
     const fallbackPathValue = getValueAtPath(entity, input.relationPath);
-    if (!isArray(fallbackPathValue)) {
+    if (!isStringArray(fallbackPathValue)) {
       return [];
     }
 

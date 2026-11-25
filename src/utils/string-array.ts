@@ -92,38 +92,28 @@ export const areStringArraysEqual = (
 };
 
 /**
- * Extract string values and deduplicate by keeping only the first occurrence of each.
+ * Removes duplicates from a list of strings, keeping the first occurrence of
+ * each.
  *
- * Performs two operations on `values`:
- * 1. Filters input to keep only string values (non-strings are excluded).
- * 2. Removes duplicate strings, keeping only the first occurrence of each.
+ * 1. First occurrence wins: of equal strings only the leftmost stays.
+ * 2. Order is kept: the result lists the first occurrences in the order of
+ *    the input.
+ * 3. The values are not checked. The parameter type takes strings only, so a
+ *    caller that holds unchecked data has to check it first and decide what a
+ *    value that is not a string means. Nothing is dropped here.
  *
- * Key behaviors:
- * 1. Type filtering: Non-string values are silently excluded from the result.
- * 2. First occurrence wins: When duplicate strings exist, only the earliest (leftmost)
- *    instance is retained.
- * 3. Order preservation: The relative order of first occurrences matches the original
- *    input sequence.
+ * @param values - The strings to remove duplicates from (not mutated).
+ * @returns A new array without duplicates.
  *
- * Example:
- * // Initial: acc = { order: [], lookup: Set() }
- * // Input:   values = ['a', 123, 'b', 'a', null, 'c']
- * // Process:
- * //   - Index 0: 'a' → keep (string, new) → order: ['a'], lookup: Set(['a'])
- * //   - Index 1: 123 → skip (not a string)
- * //   - Index 2: 'b' → keep (string, new) → order: ['a', 'b'], lookup: Set(['a', 'b'])
- * //   - Index 3: 'a' → skip (duplicate, first was at index 0)
- * //   - Index 4: null → skip (not a string)
- * //   - Index 5: 'c' → keep (string, new) → order: ['a', 'b', 'c'], lookup: Set(['a', 'b', 'c'])
- * // Final:   ['a', 'b', 'c']
- *
- * @param values - Array of unknown values to filter and deduplicate (not mutated).
+ * @example
+ * dedupeStringArray(['a', 'b', 'a', 'c', 'b']);
+ * // => ['a', 'b', 'c']
  */
-export const dedupeStringArray = (values: ReadonlyArray<unknown>): string[] => {
+export const dedupeStringArray = (values: ReadonlyArray<string>): string[] => {
   const acc: OrderedSetAccumulator<string> = { order: [], lookup: new Set() };
 
   for (const value of values) {
-    if (typeof value !== 'string' || acc.lookup.has(value)) {
+    if (acc.lookup.has(value)) {
       continue;
     }
     acc.lookup.add(value);

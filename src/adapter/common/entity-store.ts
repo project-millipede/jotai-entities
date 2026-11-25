@@ -5,7 +5,7 @@ import {
   dedupeStringArray,
   isStringArray
 } from '../../utils/string-array';
-import { isArray, isPlainObject } from '../../utils/guards';
+import { isPlainObject } from '../../utils/guards';
 
 /**
  * Utility helper: normalize dotted path syntax into clean path segments.
@@ -168,7 +168,7 @@ export const syncEntityRelations = (
   for (const relationPath of relationPaths) {
     const currentValue = getValueAtPath(normalizedEntity, relationPath);
     const normalizedIds = dedupeStringArray(
-      isArray(currentValue) ? currentValue : []
+      isStringArray(currentValue) ? currentValue : []
     );
 
     if (

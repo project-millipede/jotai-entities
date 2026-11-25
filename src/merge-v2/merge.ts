@@ -9,7 +9,11 @@ import {
   isStringArray
 } from '../utils/string-array';
 import { applyIdArrayOperations } from './relation-operations';
-import { type StringKeys, stringKeysOf } from '../utils/type-utils';
+import {
+  describeValueKind,
+  type StringKeys,
+  stringKeysOf
+} from '../utils/type-utils';
 import { isArray, isPlainObject } from '../utils/guards';
 
 /**
@@ -136,10 +140,44 @@ const parseIdArrayOperationsObject = (
   };
 };
 
+/**
+ * Checks that an id list holds strings only, and throws when it does not.
+ *
+ * 1. A value that is not a string is never dropped from an id list. Dropping
+ *    it would lose data without anybody noticing, so the merge stops.
+ * 2. The message names the field and the first value that is not a string.
+ *
+ * @param path - The dotted path of the field, used in the message only.
+ * @param values - The list to check (not mutated).
+ * @returns Nothing. After the call TypeScript treats `values` as strings.
+ * @throws {TypeError} When a value in the list is not a string.
+ *
+ * @example
+ * assertIdList('comments', ['c1', 'c2']);
+ * // passes
+ * assertIdList('comments', ['c1', 3]);
+ * // TypeError: Field "comments": an id list must hold strings only, got
+ * // number at index 1.
+ */
+function assertIdList(
+  path: string,
+  values: readonly unknown[]
+): asserts values is readonly string[] {
+  for (const [index, value] of values.entries()) {
+    if (typeof value !== 'string') {
+      throw new TypeError(
+        `Field "${path}": an id list must hold strings only, got ${describeValueKind(value)} at index ${index}.`
+      );
+    }
+  }
+}
+
 const resolveIdArrayOperations = (
-  incomingValue: unknown
+  incomingValue: unknown,
+  path: string
 ): IdArrayOperations | undefined => {
   if (isArray(incomingValue)) {
+    assertIdList(path, incomingValue);
     return { add: dedupeStringArray(incomingValue), remove: [] };
   }
 
@@ -148,9 +186,13 @@ const resolveIdArrayOperations = (
     return undefined;
   }
 
+  const { add = [], remove = [] } = operationsObject;
+  assertIdList(path, add);
+  assertIdList(path, remove);
+
   return {
-    add: dedupeStringArray(operationsObject.add ?? []),
-    remove: dedupeStringArray(operationsObject.remove ?? [])
+    add: dedupeStringArray(add),
+    remove: dedupeStringArray(remove)
   };
 };
 
@@ -161,7 +203,8 @@ const resolveIdArrayOperations = (
  * - non-array/non-undefined -> invalid shape for id-array mode
  */
 const normalizeExistingIdArray = (
-  existingValue: unknown
+  existingValue: unknown,
+  path: string
 ): string[] | undefined => {
   if (existingValue === undefined) {
     return [];
@@ -171,6 +214,7 @@ const normalizeExistingIdArray = (
     return undefined;
   }
 
+  assertIdList(path, existingValue);
   return dedupeStringArray(existingValue);
 };
 
@@ -178,21 +222,23 @@ const normalizeExistingIdArray = (
  * Relation-id array strategy (`idArrayOps` mode).
  *
  * Rules:
- * - accepted ids are strings only
+ * - ids are strings only; any other value in a list throws a `TypeError`
+ *   (see `assertIdList`)
  * - remove runs first, then add
  * - keep existing order for retained ids
  * - append new ids in add order
  */
 const mergeIdArray = (
   existingValue: unknown,
-  incomingValue: unknown
+  incomingValue: unknown,
+  path: string
 ): unknown => {
-  const operations = resolveIdArrayOperations(incomingValue);
+  const operations = resolveIdArrayOperations(incomingValue, path);
   if (!operations) {
     return existingValue;
   }
 
-  const existingIds = normalizeExistingIdArray(existingValue);
+  const existingIds = normalizeExistingIdArray(existingValue, path);
   if (!existingIds) {
     return existingValue;
   }
@@ -263,7 +309,7 @@ const resolveMergedValue = (
   }
 
   if (isIdArrayOpsEnabled(path, fieldPolicies)) {
-    return mergeIdArray(existingValue, incomingValue);
+    return mergeIdArray(existingValue, incomingValue, path);
   }
 
   if (isPlainObject(existingValue) && isPlainObject(incomingValue)) {

@@ -21,7 +21,8 @@ import type {
 import { RELATION_OP_KIND } from './types';
 import {
   areStringArraysEqual,
-  dedupeStringArray
+  dedupeStringArray,
+  isStringArray
 } from '../../utils/string-array';
 import { isArray, isPlainObject, isRecord } from '../../utils/guards';
 import { stringKeysOf } from '../../utils/type-utils';
@@ -400,7 +401,7 @@ export const applyRelationOps = (
   const existingEntity = readOrCreateEntity(store, patch.bucketKey, patch.id);
   const currentPathValue = getValueAtPath(existingEntity, patch.relationPath);
   const fallbackIds = dedupeStringArray(
-    isArray(currentPathValue) ? currentPathValue : []
+    isStringArray(currentPathValue) ? currentPathValue : []
   );
 
   const storedLists = store.readEntityLists(patch.bucketKey, patch.id);
