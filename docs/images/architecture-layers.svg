@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 852" width="900" height="852" role="img" aria-labelledby="t d">
+<title id="t">The layers of the library, and the two paths through them</title>
+<desc id="d">A write goes down: your code calls the adapter handle, which checks the input and calls the graph rules. The rules use the schema and the merge function of layer 1 and know no store; they reach the store through a port called GraphStore. The Jotai store binding implements the port and performs one Jotai write per call. The data lives in atoms inside the Jotai store: a root atom, a bucket atom per bucket, and per entity a fields atom, a lists atom and a list atom per list. A read does not go through the library: selectors are derived atoms that read the data atoms, and components subscribe to them with the hooks of Jotai.</desc>
+<rect x="0.5" y="0.5" width="899" height="851" rx="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+<text x="24" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="22" font-weight="800" fill="#0f172a" text-anchor="start">The layers, and the two paths through them</text>
+<text x="24" y="68" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="400" fill="#64748b" text-anchor="start">A write goes down through the rules and the port. A read goes straight from the store to React.</text>
+<rect x="272" y="96" width="300" height="60" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="286" y="121" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#0f172a" text-anchor="start">Your code</text>
+<text x="286" y="143" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">ingest · crud · relationOps</text>
+<rect x="608" y="96" width="268" height="60" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="622" y="121" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#0f172a" text-anchor="start">Your components</text>
+<text x="622" y="143" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">useAtomValue(atom)</text>
+<path d="M422.0 156 V188" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<polygon points="422.0,196 416.5,186 427.5,186" fill="#475569"/>
+<text x="435.0" y="181.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#475569" text-anchor="start">calls</text>
+<rect x="272" y="196" width="300" height="76" rx="12" fill="#ffffff" stroke="#475569" stroke-width="1.8"/>
+<text x="286" y="217" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#475569" text-anchor="start">PUBLIC ENTRY</text>
+<text x="558" y="217" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="400" fill="#64748b" text-anchor="end">adapter/core</text>
+<text x="286" y="239" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#0f172a" text-anchor="start">The adapter handle</text>
+<text x="286" y="260" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">checks every id and bucket first</text>
+<path d="M422.0 272 V304" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<polygon points="422.0,312 416.5,302 427.5,302" fill="#475569"/>
+<text x="435.0" y="297.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#475569" text-anchor="start">checked input</text>
+<rect x="272" y="312" width="300" height="114" rx="12" fill="#f0fdf4" stroke="#059669" stroke-width="1.8"/>
+<text x="286" y="333" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#059669" text-anchor="start">LAYER 2</text>
+<text x="558" y="333" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="400" fill="#64748b" text-anchor="end">adapter/common</text>
+<text x="286" y="355" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#0f172a" text-anchor="start">Graph rules</text>
+<text x="286" y="376" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">merge with what is stored</text>
+<text x="286" y="395" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">split into fields and lists</text>
+<text x="286" y="414" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">keep the reference of what is equal</text>
+<path d="M422.0 426 V454" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<polygon points="422.0,462 416.5,452 427.5,452" fill="#475569"/>
+<text x="435.0" y="449.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#475569" text-anchor="start">pieces, by bucket and id</text>
+<rect x="272" y="462" width="300" height="56" rx="12" fill="#0f172a" stroke="#0f172a" stroke-width="1.5"/>
+<text x="286" y="485" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" font-weight="700" fill="#ffffff" text-anchor="start">GraphStore</text>
+<text x="558" y="485" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#cbd5e1" text-anchor="end">the store port</text>
+<text x="286" y="505" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="400" fill="#cbd5e1" text-anchor="start">readEntity · writeEntities · …</text>
+<path d="M422.0 518 V546" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<polygon points="422.0,554 416.5,544 427.5,544" fill="#475569"/>
+<text x="435.0" y="541.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#475569" text-anchor="start">implemented for Jotai</text>
+<rect x="272" y="554" width="300" height="76" rx="12" fill="#eff6ff" stroke="#2563eb" stroke-width="1.8"/>
+<text x="286" y="575" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#2563eb" text-anchor="start">LAYER 3 · JOTAI</text>
+<text x="558" y="575" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="400" fill="#64748b" text-anchor="end">jotai-graph-store.ts</text>
+<text x="286" y="597" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#0f172a" text-anchor="start">Store binding</text>
+<text x="286" y="618" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">one call is one Jotai write</text>
+<path d="M422.0 630 V660" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<polygon points="422.0,668 416.5,658 427.5,658" fill="#475569"/>
+<text x="435.0" y="654.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#475569" text-anchor="start">sets what changed</text>
+<rect x="24" y="196" width="212" height="230" rx="12" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
+<text x="38" y="217" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#7c3aed" text-anchor="start">LAYER 1</text>
+<text x="222" y="217" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="400" fill="#64748b" text-anchor="end"></text>
+<text x="38" y="239" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#0f172a" text-anchor="start">Schema and normalizer</text>
+<text x="38" y="260" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">which fields are relations</text>
+<text x="38" y="279" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">nested to flat and back</text>
+<text x="38" y="298" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">the merge function</text>
+<text x="38" y="404" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="400" fill="#64748b" text-anchor="start">normalizer · merge-v2</text>
+<text x="38" y="340" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#7c3aed" text-anchor="start">Knows no store.</text>
+<path d="M272 234 H244" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<polygon points="236,234 246,228.5 246,239.5" fill="#475569"/>
+<text x="256.0" y="226" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#475569" text-anchor="middle">uses</text>
+<path d="M272 368 H244" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round"/>
+<polygon points="236,368 246,362.5 246,373.5" fill="#475569"/>
+<text x="256.0" y="360" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#475569" text-anchor="middle">uses</text>
+<text x="38" y="470" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0f172a" text-anchor="start">The rules know no Jotai:</text>
+<text x="38" y="490" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">no atom and no store library,</text>
+<text x="38" y="509" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">only the port. A second store</text>
+<text x="38" y="528" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">is one more binding.</text>
+<rect x="608" y="196" width="268" height="76" rx="12" fill="#eff6ff" stroke="#2563eb" stroke-width="1.8"/>
+<text x="622" y="217" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#2563eb" text-anchor="start">LAYER 3 · JOTAI</text>
+<text x="862" y="217" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="400" fill="#64748b" text-anchor="end">selectors.ts</text>
+<text x="622" y="239" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#0f172a" text-anchor="start">Selectors</text>
+<text x="622" y="260" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">one derived atom per piece</text>
+<path d="M678 196 V164" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="2 5"/>
+<polygon points="678,156 672.5,166 683.5,166" fill="#94a3b8"/>
+<text x="690" y="181" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#64748b" text-anchor="start">subscribed</text>
+<path d="M784 196 V164" fill="none" stroke="#ea580c" stroke-width="2.4" stroke-linecap="round"/>
+<polygon points="784,156 778.5,166 789.5,166" fill="#ea580c"/>
+<text x="796" y="181" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#ea580c" text-anchor="start">notified</text>
+<path d="M640 668 V280" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round"/>
+<polygon points="640,272 634.5,282 645.5,282" fill="#2563eb"/>
+<text x="658" y="330" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#2563eb" text-anchor="start">derived atoms read</text>
+<text x="658" y="349" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#2563eb" text-anchor="start">the data atoms</text>
+<text x="658" y="392" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0f172a" text-anchor="start">The library is not in this path.</text>
+<text x="658" y="412" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">React subscribes to the store</text>
+<text x="658" y="431" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">through the hooks of Jotai.</text>
+<text x="658" y="464" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">The library hands out the atoms</text>
+<text x="658" y="483" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">and is the only writer of their</text>
+<text x="658" y="502" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">values. Nothing else.</text>
+<rect x="272" y="668" width="604" height="156" rx="14" fill="#ffffff" stroke="#2563eb" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="288" y="692" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#2563eb" text-anchor="start">JOTAI STORE</text>
+<text x="380" y="692" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start">the only place the data lives</text>
+<rect x="288" y="734" width="126" height="48" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+<text x="299" y="754" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="start">root atom</text>
+<text x="299" y="772" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#64748b" text-anchor="start">bucket → its atom</text>
+<rect x="436" y="734" width="126" height="48" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+<text x="447" y="754" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="start">bucket atom</text>
+<text x="447" y="772" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#64748b" text-anchor="start">id → its atoms</text>
+<rect x="584" y="706" width="126" height="48" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+<text x="595" y="726" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="start">fields atom</text>
+<text x="595" y="744" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#64748b" text-anchor="start">its own data</text>
+<rect x="584" y="762" width="126" height="48" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+<text x="595" y="782" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="start">lists atom</text>
+<text x="595" y="800" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#64748b" text-anchor="start">path → its atom</text>
+<rect x="732" y="762" width="126" height="48" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+<text x="743" y="782" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0f172a" text-anchor="start">list atom</text>
+<text x="743" y="800" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#64748b" text-anchor="start">['c1', 'c2']</text>
+<path d="M414 758 H429" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="436,758 428,753.5 428,762.5" fill="#2563eb"/>
+<path d="M562 750 H573 V730" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-linecap="round"/>
+<path d="M573 730 H577" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="584,730 576,725.5 576,734.5" fill="#2563eb"/>
+<path d="M562 766 H573 V786" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-linecap="round"/>
+<path d="M573 786 H577" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="584,786 576,781.5 576,790.5" fill="#2563eb"/>
+<path d="M710 786 H725" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="732,786 724,781.5 724,790.5" fill="#2563eb"/>
+</svg>

@@ -25,7 +25,7 @@ variable or type is declared with `interface`:
 | A schema object passed to `normalize`, `denormalize`, `createSchemaBoundGraphAdapter` | `SchemaNode` (its object form has `[field: string]: …`) |
 | A definition passed to `entity()` or `define()`                                       | `SchemaObjectNode`                                      |
 | The registry passed to `createRegistryBoundGraphAdapter`                              | `Record<string, EntitySchemaNode>`                      |
-| The bucket map and record types of `createGraphAdapter<TBuckets>()`                   | `Record<string, Record<string, unknown>>`               |
+| A bucket map given to an adapter type, such as `GraphAdapterHandle<TBuckets>`         | `Record<string, Record<string, unknown>>`               |
 | The value written by `crud.create`, `crud.update`, `crud.upsert`                      | `… & Record<string, unknown>`                           |
 | The record passed to `mergeEntityRecord`                                              | `Record<string, unknown>`                               |
 
@@ -75,8 +75,10 @@ is closed as not planned.
 
 ### The four combinations
 
-`createGraphAdapter<TBuckets>()` checks two index
-signatures, one on the bucket map and one on each record type
+An adapter creates its bucket map from its schema, so application code
+rarely writes one. Where it does, to name an adapter type such as
+`GraphAdapterHandle<TBuckets>`, two index signatures are checked: one on the
+bucket map and one on each record type
 (`Record<string, Record<string, unknown>>`). Each of the two fails on its own
 when its type is an interface.
 

@@ -322,8 +322,6 @@ export type EntityType<E> = E extends EntitySchemaShape
  * - `NormalizedResult<{ feed: Post[]; me: User }, { feed: [...]; me: ... }>`
  *   -> `{ feed: string[]; me: string }`
  * - `NormalizedResult<string, typeof postEntity>` -> `string`
- * - `NormalizedResult<Post, typeof postEntity | typeof userEntity>` ->
- *   `string` (the id types of both variants)
  * - `NormalizedResult<Post[], SchemaNode>` -> `EntityId | object | undefined`
  */
 export type NormalizedResult<I, S> = I extends object

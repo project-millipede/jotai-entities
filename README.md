@@ -1,237 +1,901 @@
 # Normalizer Core + Jotai Adapter
 
-External implementation that keeps normalizer logic framework-agnostic and
-exposes a typed graph adapter on top of Jotai.
+Keep server data in Jotai, normalized, and let React re-render only what
+changed.
 
-## Structure
+![Three stages. 1: a nested post is loaded, with Ada in it twice, as author and as the writer of a comment. 2: the Jotai store keeps five pieces, each in its own atom: post p1, comments c1 and c2, users u1 and u2. Renaming Ada changes the atom of u1 and no other. 3: four components are subscribed to the atoms they show. The two that read u1 render again, the other two do not.](docs/images/write-store-read.svg)
 
-- `src/normalizer`: normalizer core baseline.
-- `src/merge-v2`: merge policy implementation.
-- `src/adapter/core`: stable public graph-adapter API.
-- `src/adapter/common`: internal graph runtime helpers.
-- `src/tests`: normalizer, merge-v2, adapter, and reactivity tests.
+1. **You load data the way the server sends it.** Nested, and with the same
+   entity in it more than once: Ada is the author of the post and of a
+   comment. `ingest` takes it apart by id, so Ada is kept once.
+2. **The store keeps each piece in its own atom.** This is what makes it
+   reactive, and not just a place to keep data. Every piece is a Jotai atom:
+   a value that components subscribe to. A change names an entity by its id
+   and is one write: renaming Ada changes the atom of `u1`. Every other atom
+   keeps the value it had.
+3. **Components subscribe to the atoms they show.** The store notifies the
+   readers of an atom that changed, and nobody else. Both labels that show
+   Ada render again; the post title and Bob's comment do not.
 
-## Public API shape
+Why not Jotai alone, or a normalizer alone:
 
-An adapter is always created from a schema:
+- **Jotai alone leaves the normalizing to you.** Every routine that loads,
+  creates, updates or removes server data has to take it apart and keep the
+  atoms in step, by hand, again and again.
+- **A normalizer alone gives you plain objects.** They are new on every
+  call, and React compares by reference. So everything renders again,
+  changed or not.
 
-- `createSchemaBoundGraphAdapter({ store, schema, options? })`
-- `createRegistryBoundGraphAdapter({ store, registry, rootKey, options? })`
+This library does both jobs as one. You describe your data once. It keeps
+every entity once, each piece in an atom of its own, and replaces a piece
+only when its content really changed.
 
-Both return the normalizer functions for that schema (`normalize`,
-`denormalize`, `ingest`, `ingestNormalized`, `relationsOf`) and `graph`, one
-stable handle:
+New here? Start with the [quick start](#quick-start). Want the reasons first?
+Read [why this exists](#why-this-exists).
 
-- `ingest.normalized(payload)`
-- `query.bucket(bucketKey).entityRecord(id)`
-- `query.bucket(bucketKey).relationIdList(id, relationPath)`
-- `query.bucket(bucketKey).idList()`
-- `query.result()`
-- `selectors.*Atom(...)`
-- `crud.*` (`create`, `read`, `update`, `upsert`, `remove`)
-- `relationOps.*` (`appendIds`, `prependIds`, `removeIds`, `replaceIds`)
-- `debug.*` diagnostics utilities
+## Contents
 
-### RelationOps Contract
+- [Imports](#imports)
+- [Quick start](#quick-start)
+- [Describe your data](#describe-your-data)
+- [Create the adapter](#create-the-adapter)
+- [Load data](#load-data)
+- [Read in components](#read-in-components)
+- [Change data](#change-data)
+- [Errors](#errors)
+- [Good to know](#good-to-know)
+- [React to writes](#react-to-writes)
+- [TypeScript](#typescript)
+- [Debugging](#debugging)
+- [Why this exists](#why-this-exists)
+- [Further reading](#further-reading)
 
-`relationOps` methods return `boolean`:
+## Imports
 
-- `true`: operation executed against an existing target entity.
-- `false`: no-op because target entity is missing (or `ids` is empty for
-  `appendIds`/`prependIds`/`removeIds`).
+| Import from | What you get |
+| --- | --- |
+| `normalizer-core-jotai-adapter` | `schema`, `normalize`, `denormalize` and the schema types |
+| `normalizer-core-jotai-adapter/adapter` | `createSchemaBoundGraphAdapter`, `createRegistryBoundGraphAdapter` and the adapter types |
+| `normalizer-core-jotai-adapter/merge-v2` | `mergeEntityRecord`, the merge function on its own |
 
-This is intentional: relation ops never create placeholder entities.
+The library works on a Jotai 3 store. Your components read its atoms with
+Jotai's own hooks (`useAtomValue`).
 
-## Which fields are relations
+## Quick start
 
-The schema an adapter is bound to decides which fields of an entity refer to
-other entities. A field is a list relation only if the schema declares it as a
-list of entities. Nothing is read off the data.
+```tsx
+import { memo } from 'react';
+import { Provider, useAtomValue } from 'jotai';
+import { createStore } from 'jotai/vanilla';
+import { schema } from 'normalizer-core-jotai-adapter';
+import { createSchemaBoundGraphAdapter } from 'normalizer-core-jotai-adapter/adapter';
 
-```ts
-const post = schema<Post>().entity('posts', {
-  author: user, // single relation
-  comments: [comment] // list relation
-});
+// 1. Describe your data.
+type User = { id: string; name: string };
+type Comment = { id: string; body: string; author: User };
+type Post = { id: string; title: string; author: User; comments: Comment[] };
 
-const bound = createSchemaBoundGraphAdapter({ store, schema: [post] });
-
-bound.relationsOf('posts');
-// [
-//   { path: 'author',   kind: 'single', target: 'users' },
-//   { path: 'comments', kind: 'list',   target: 'comments' }
-// ]
-```
-
-- A field the schema does not name, such as `tags: string[]`, is plain data.
-  It is stored as it comes in and never tracked as a relation.
-- `relationOps` on a field that is not a declared list relation is a no-op and
-  returns `false`; reading its relation ids returns `[]`.
-- Relations added later with `define()` are picked up; nothing is cached.
-
-Known limit: single relations are reported by `relationsOf` but have no
-selector or mutation API of their own.
-
-## Ids are strings
-
-Every entity id is a string. A bucket stores its entities under their ids as
-object keys, and the merge engine and the adapter work with string ids only.
-
-- `schema<T>()` does not compile for a data type whose `id` is not a string,
-  such as `schema<{ id: number }>()`.
-- `normalize` throws a `TypeError` for an entity whose `id` is present but not
-  a string. This catches data the compiler does not check, such as parsed
-  JSON.
-
-Convert numeric ids to strings before normalizing.
-
-## Keep the schema's inferred type
-
-Every result type (`normalize`, `denormalize`, bound adapters) is computed
-from the **type** of the schema you pass in. Let TypeScript infer that type
-and the results are precise:
-
-```ts
+const user = schema<User>().entity('users');
+const comment = schema<Comment>().entity('comments', { author: user });
 const post = schema<Post>().entity('posts', {
   author: user,
   comments: [comment]
 });
 
-const { result, entities } = normalize(posts, [post]);
-// result               => string[]
-// entities.posts['p1'] => { id: string; title: string; author: string; comments: string[] } | undefined
-
-denormalize(result, [post], entities);
-// => Post[]
-```
-
-Typing a schema as the general `SchemaNode` throws that information away. The
-code runs exactly the same, but the compiler only knows "some schema":
-
-```ts
-import type { SchemaNode } from 'normalizer-core-jotai-adapter';
-
-// The parameter is typed `SchemaNode`, so the specific type is lost here.
-const load = (wide: SchemaNode) => normalize(posts, wide);
-
-const normalized = load([post]);
-// normalized.result   => EntityId | object | undefined
-// normalized.entities => Entities (some buckets of some objects)
-```
-
-- With a widened schema `denormalize` returns `object`, and a bound adapter
-  accepts every bucket key and relation path at compile time. Undeclared
-  relation paths are still refused at runtime.
-- Widening is one-way. The specific type cannot be recovered from a
-  `SchemaNode`; use the original variable instead.
-- A helper of your own that takes a schema should be generic so the type
-  passes through: `<S extends SchemaNode>(schema: S) => ...`, not
-  `(schema: SchemaNode) => ...`.
-
-The test suite contains three helpers that widen a schema on purpose
-(`normalizeWith`, `createRuntimeOnlyBoundAdapter`, `createSeedGraphAdapter`),
-to check this case and to drive table-based tests. They are test code, not
-library API, and not a pattern for application code.
-
-## Interfaces and type aliases
-
-In a few places an object type declared as an `interface` is rejected where
-the same shape declared as a `type` is accepted. This is a TypeScript rule
-about index signatures, not a choice of this library. Where it applies, why,
-and what to do:
-[docs/issues/interfaces-rejected-by-index-signatures.md](docs/issues/interfaces-rejected-by-index-signatures.md).
-
-## One binding point rule
-
-Bind one adapter runtime per app store and pass that bound handle down through
-your feature boundary. Do not create adapter instances ad-hoc in leaf modules.
-
-Recommended pattern:
-
-1. App integration layer creates the bound adapter once for its store.
-2. Feature operations/orchestrators call into that bound adapter.
-3. UI consumes selectors from that same bound handle.
-
-## Tiny usage example
-
-```ts
-import { createStore } from 'jotai/vanilla';
-import { schema } from 'normalizer-core-jotai-adapter';
-import { createSchemaBoundGraphAdapter } from 'normalizer-core-jotai-adapter/adapter';
-
-type Comment = { id: string; body: string };
-type Post = { id: string; title: string; comments: Comment[] };
-
-const comment = schema<Comment>().entity('comments');
-const post = schema<Post>().entity('posts', { comments: [comment] });
-
+// 2. Create the adapter, once, for your store.
 const store = createStore();
 const { graph, ingest } = createSchemaBoundGraphAdapter({
   store,
   schema: [post]
 });
 
+// 3. Load data as it comes from the server. Ada is in it twice.
 ingest([
   {
     id: 'p1',
-    title: 'Post 1',
+    title: 'Hello world',
+    author: { id: 'u1', name: 'Ada' },
     comments: [
-      { id: 'c1', body: 'first' },
-      { id: 'c2', body: 'second' }
+      { id: 'c1', body: 'Nice!', author: { id: 'u1', name: 'Ada' } },
+      { id: 'c2', body: 'Agreed', author: { id: 'u2', name: 'Bob' } }
     ]
   }
 ]);
 
+// 4. Read it in components. Each one reads the piece it shows.
+const UserName = ({ id }: { id: string }) => {
+  const user = useAtomValue(graph.selectors.entityFieldsAtom('users', id));
+
+  return <b>{user?.name}</b>;
+};
+
+// `memo` on the rows of a list, and only there: see "Lists" below.
+const CommentRow = memo(({ id }: { id: string }) => {
+  const comment = useAtomValue(
+    graph.selectors.entityFieldsAtom('comments', id)
+  );
+
+  if (!comment) return null;
+
+  return (
+    <li>
+      <UserName id={comment.author} />: {comment.body}
+    </li>
+  );
+});
+
+const PostRow = memo(({ id }: { id: string }) => {
+  const post = useAtomValue(graph.selectors.entityFieldsAtom('posts', id));
+  const commentIds = useAtomValue(
+    graph.selectors.relationIdListAtom('posts', id, 'comments')
+  );
+
+  if (!post) return null;
+
+  return (
+    <article>
+      <h2>{post.title}</h2>
+      <p>
+        by <UserName id={post.author} />
+      </p>
+      <ul>
+        {commentIds?.map(commentId => (
+          <CommentRow key={commentId} id={commentId} />
+        ))}
+      </ul>
+    </article>
+  );
+});
+
+const PostList = () => {
+  const ids = useAtomValue(graph.selectors.orderAtom('posts'));
+
+  return (
+    <main>
+      {ids.map(id => (
+        <PostRow key={id} id={id} />
+      ))}
+    </main>
+  );
+};
+
+const App = () => (
+  <Provider store={store}>
+    <PostList />
+  </Provider>
+);
+
+// 5. Change it once. Ada is stored once, so renaming her is one write.
+graph.crud.update({
+  bucketKey: 'users',
+  id: 'u1',
+  partial: { name: 'Ada L.' }
+});
+```
+
+This is the example of the picture at the top. What the store holds after
+step 3:
+
+```
+posts     p1  { title: 'Hello world', author: 'u1' }   comments: ['c1', 'c2']
+comments  c1  { body: 'Nice!',  author: 'u1' }
+          c2  { body: 'Agreed', author: 'u2' }
+users     u1  { name: 'Ada' }                           once, not twice
+          u2  { name: 'Bob' }
+```
+
+After step 5 both places that show Ada read `Ada L.`. The two `UserName`
+components of `u1` rendered again. The list, the post, both comments and
+Bob's name did not. Loading the same data a second time renders nothing at
+all.
+
+![A Jotai store with one atom per post, comment and user. Ada, one of the users, is renamed: that changes one atom. On the screen, only the two labels that show Ada render again.](docs/images/one-change-one-render.svg)
+
+## Describe your data
+
+A schema says which entities there are and which of their fields point at
+other entities. It is the only source for that: nothing is guessed from the
+data.
+
+```ts
+type User = { id: string; name: string };
+type Comment = { id: string; body: string; author: User; replies?: Comment[] };
+type Post = {
+  id: string;
+  title: string;
+  tags: string[];
+  author: User;
+  comments: Comment[];
+  meta: { note: string; editors: User[] };
+};
+
+const user = schema<User>().entity('users');
+
+const comment = schema<Comment>()
+  .entity('comments', { author: user })
+  // An entity that refers to itself is completed with `define`.
+  .define(self => ({ replies: [self] }));
+
+const post = schema<Post>().entity('posts', {
+  author: user, // one entity:        a single relation
+  comments: [comment], // a list of entities: a list relation
+  meta: { editors: [user] } // a list inside a plain object, path 'meta.editors'
+});
+```
+
+- **The first argument of `entity` is the bucket.** All posts are stored
+  under `'posts'`.
+- **Every entity needs an `id` that is a string.** Convert numeric ids
+  before you load them.
+- **A field the schema does not name is plain data.** `tags: string[]` stays
+  an array of strings on the post, duplicates included.
+- **A list relation** is stored as a list of ids, without duplicates, and has
+  an atom of its own.
+- **A single relation** is stored as one id on the entity. It has no atom or
+  write function of its own yet.
+
+The schema you bind an adapter to describes the data you will load:
+
+| Root schema | Data it takes | `result` |
+| --- | --- | --- |
+| `[post]` | `Post[]` | `string[]` |
+| `post` | `Post` | `string` |
+| `{ feed: [post], me: user }` | `{ feed: Post[]; me: User }` | `{ feed: string[]; me: string }` |
+
+`relationsOf` lists what a schema declares for a bucket:
+
+```ts
+bound.relationsOf('posts');
+// [
+//   { path: 'author',       kind: 'single', target: 'users' },
+//   { path: 'comments',     kind: 'list',   target: 'comments' },
+//   { path: 'meta.editors', kind: 'list',   target: 'users' }
+// ]
+```
+
+## Create the adapter
+
+Create one adapter per Jotai store, in one place, and pass it down. Do not
+create adapters in leaf modules.
+
+```ts
+const bound = createSchemaBoundGraphAdapter({ store, schema: [post] });
+```
+
+| You get | For |
+| --- | --- |
+| `bound.graph` | reading and writing: `selectors`, `crud`, `relationOps`, `query`, `ingest`, `debug` |
+| `bound.ingest(data)` | loading nested data |
+| `bound.ingestNormalized(payload)` | loading data you normalized yourself |
+| `bound.normalize(data)` / `bound.denormalize(result, entities)` | nested to flat and back, without storing |
+| `bound.relationsOf(bucket)` | the relations the schema declares |
+
+Every bucket the root schema reaches is known to the adapter: with `[post]`
+above these are `posts`, `comments` and `users`. A bucket the schema does not
+describe is refused (see [Errors](#errors)).
+
+### Loading single entities by bucket
+
+When your data arrives entity by entity (a post from one endpoint, a comment
+from another), bind a registry of entity schemas:
+
+```ts
+const bound = createRegistryBoundGraphAdapter({
+  store,
+  registry: { posts: post, comments: comment, users: user },
+  rootKey: 'posts'
+});
+
+bound.ingest.root(onePost); // a Post
+bound.ingest.entity('comments', oneComment); // a Comment
+```
+
+## Load data
+
+```ts
+const { result, entities, resultAtom } = bound.ingest(postsFromServer);
+// result     => ['p1', 'p2']        the ids, in the order of the data
+// entities   => { posts: { p1: … }, comments: { … }, users: { … } }
+// resultAtom => an atom of the ids, to read in a component
+```
+
+`result` is a snapshot of this call. `resultAtom` is the adapter's one result
+atom (`graph.selectors.resultAtom`): it shows the result of the most recent
+ingest, so a list component that reads it follows the next load.
+
+### Loading the same entity again
+
+Data for an entity that is stored already is merged into it, and the data you
+load wins:
+
+1. A field that is in the data you load replaces the stored value. A list of
+   related entities is replaced as a whole, not added to the stored list.
+2. A field that is not in the data you load, or is `undefined`, is kept.
+3. `null` is a value: it is stored.
+4. Plain nested objects are merged field by field.
+
+```ts
+// stored: { id: 'p1', title: 'Post 1', comments: ['c1', 'c2'] }
+
+bound.ingest([{ id: 'p1', comments: [{ id: 'c3', body: 'third' }] }]);
+
+// stored: { id: 'p1', title: 'Post 1', comments: ['c3'] }
+// title:    not in the data, so it stays
+// comments: in the data, so the list is replaced
+```
+
+So a partial response is safe to load: it changes what it carries and leaves
+the rest. To add to a list, use `relationOps.appendIds`. To take an id out of
+a list, load the new list or use `relationOps.removeIds`. To clear a field,
+load `null`.
+
+`crud.update` and `crud.upsert` follow the same rule.
+
+## Read in components
+
+Ask `graph.selectors` for the atom of the piece a component shows, and read
+it with `useAtomValue`.
+
+| Atom | Value | Renders again when |
+| --- | --- | --- |
+| `entityFieldsAtom(bucket, id)` | the entity without its list relations | a field changes |
+| `relationIdListAtom(bucket, id, path)` | the ids of one list | the ids of that list change |
+| `entityAtom(bucket, id)` | the whole entity, lists included | a field or any of its lists changes |
+| `relationPathListAtom(bucket, id)` | the paths of the lists the entity has | a list is added or dropped |
+| `orderAtom(bucket)` | the ids of the bucket, in the order they were added | an entity is added or removed |
+| `sizeAtom(bucket)` | how many entities the bucket holds | that number changes |
+| `bucketKeysAtom` | the buckets that hold an entity | a bucket gets its first entity or loses its last |
+| `resultAtom` | the `result` of the latest ingest | another result is loaded |
+
+- An entity that does not exist reads as `undefined`, a bucket without
+  entities as `[]` or `0`. A component can mount before its data arrives and
+  will render when it does.
+- When an entity is removed its atoms give `undefined`; when it comes back
+  they follow it again. No atom has to be asked for anew.
+
+### Read the narrowest atom
+
+`entityAtom` is the convenient one and the widest: it renders again on any
+change of the entity. A component that shows a title should read
+`entityFieldsAtom`, one that shows comments `relationIdListAtom`.
+
+```tsx
+// Renders again when the title changes, not when a comment is added.
+const PostTitle = ({ id }: { id: string }) => {
+  const fields = useAtomValue(graph.selectors.entityFieldsAtom('posts', id));
+
+  return <h2>{fields?.title}</h2>;
+};
+
+// Renders again when a comment is added, not when the title changes.
+const CommentCount = ({ id }: { id: string }) => {
+  const ids = useAtomValue(
+    graph.selectors.relationIdListAtom('posts', id, 'comments')
+  );
+
+  return <span>{ids?.length ?? 0}</span>;
+};
+```
+
+### Lists
+
+Let the list read `orderAtom` (or `resultAtom`) and each row read its own
+entity, as `PostList` and `PostRow` do in the [quick start](#quick-start).
+Wrap the row component in `memo`, and pass it nothing but its `id`.
+
+| What happens | List | Rows that render |
+| --- | --- | --- |
+| a field or a list of one entity changes | does not render | the row of that entity |
+| an entity is added | renders once | the new row |
+| an entity is removed | renders once | none |
+| several entities are loaded in one `ingest` | renders once | the new rows, once each |
+
+Why the row needs `memo`: the atoms decide which component is notified, and
+a row is never notified for data that did not change. But when an entity is
+added or removed the list itself has to render, and React then renders every
+child of the list again, whatever the child reads. `memo` on the row is what
+stops that: React compares the row's props, finds the same `id`, and skips
+the row.
+
+Where to put it, measured with 1,000 rows and one post added:
+
+| `memo` is | Rows that render |
+| --- | --- |
+| on the row | 1 |
+| nowhere | 1,001 |
+| on the list | 1,001 |
+| on a component inside the row | 1,001 (only that inner component is skipped) |
+| on the row, but the list passes it a function it creates while rendering | 1,001 |
+
+So:
+
+- **On the row, not on the list.** The list has to render when its ids
+  change; `memo` on it changes nothing.
+- **Pass the row only its `id`.** An object or a function created in the
+  list's render is a new value every time, so the comparison fails and every
+  row renders. Whatever else a row needs, it reads from an atom.
+- **Nowhere else by default.** A component renders when the atom it reads
+  changes. `memo` only matters for a component that sits under one that
+  renders often, and the row of a list is that place.
+
+### Atoms of your own
+
+You can derive atoms from the selector atoms. Keep such an atom: at module
+level, or in `useMemo` when it depends on a prop. An atom created anew in
+every render makes the component subscribe again on every render.
+
+```tsx
+// Module level: created once.
+const p1TitleAtom = atom(
+  get => get(graph.selectors.entityFieldsAtom('posts', 'p1'))?.title
+);
+
+// Depends on a prop: created once per id.
+const PostTitleLength = ({ id }: { id: string }) => {
+  const lengthAtom = useMemo(
+    () =>
+      atom(
+        get =>
+          get(graph.selectors.entityFieldsAtom('posts', id))?.title.length ?? 0
+      ),
+    [id]
+  );
+
+  return <span>{useAtomValue(lengthAtom)}</span>;
+};
+```
+
+The selector atoms themselves need no `useMemo`: asking twice gives the same
+atom.
+
+### Outside React
+
+For code that runs once and does not need to follow changes (an event
+handler, a service), read the value of the moment:
+
+```ts
+graph.query.bucket('posts').entityRecord('p1'); // the whole entity, or undefined
+graph.query.bucket('posts').relationIdList('p1', 'comments'); // string[]
+graph.query.bucket('posts').idList(); // string[]
+graph.query.result(); // the result of the latest ingest
+graph.crud.read({ bucketKey: 'posts', id: 'p1' }); // the whole entity, or undefined
+```
+
+`store.get(atom)` on any selector atom gives the same values.
+
+## Change data
+
+### Entities: `crud`
+
+```ts
 graph.crud.create({
   bucketKey: 'comments',
   id: 'c3',
   entity: { body: 'third' }
 });
+// => true; false when comments/c3 exists already (nothing is written then)
 
-graph.relationOps.removeIds({
+graph.crud.update({
   bucketKey: 'posts',
   id: 'p1',
-  relationPath: 'comments',
+  partial: { title: 'New title' }
+});
+// => true; false when posts/p1 does not exist (nothing is written then)
+
+graph.crud.upsert({
+  bucketKey: 'posts',
+  id: 'p2',
+  partial: { title: 'Post 2' }
+});
+// => { created: true } the first time, { created: false } afterwards
+
+graph.crud.remove({ bucketKey: 'posts', id: 'p2' });
+// => true; false when there was nothing to remove
+```
+
+`create`, `update` and `upsert` work like
+[loading the same entity again](#loading-the-same-entity-again): the fields
+you pass are written over the stored ones, and what you leave out stays. You do not pass the `id` inside the record; it is
+taken from the call.
+
+### Lists: `relationOps`
+
+```ts
+const target = { bucketKey: 'posts', id: 'p1', relationPath: 'comments' } as const;
+
+// list before: ['c1', 'c2']
+graph.relationOps.appendIds({ ...target, ids: ['c2', 'c3'] }); // ['c1', 'c2', 'c3']
+graph.relationOps.prependIds({ ...target, ids: ['c0'] }); // ['c0', 'c1', 'c2', 'c3']
+graph.relationOps.removeIds({ ...target, ids: ['c1'] }); // ['c0', 'c2', 'c3']
+graph.relationOps.replaceIds({ ...target, ids: ['c9'] }); // ['c9']
+```
+
+- An id that is in the list already is not added a second time.
+- Each returns `true` when it was carried out on an existing entity, and
+  `false` when it did nothing: the entity is missing, the field is not a
+  list relation of the schema, or `ids` is empty (`replaceIds` takes an empty
+  list). `true` does not say that an id changed.
+- A relation operation never creates an entity, and it does not check that
+  the ids you pass exist as entities.
+
+### What a write re-renders
+
+| Write | Readers of the fields | Readers of that list | Readers of the whole entity |
+| --- | --- | --- | --- |
+| a field changes | render | no | render |
+| the ids of a list change | no | render | render |
+| a field and a list in one write | render | render | render, once |
+| values that are already stored | no | no | no |
+
+The last row holds for every write: loading an equal payload, an update with
+equal values (a new array with the same ids counts as equal), appending an
+id that is there already.
+
+## Errors
+
+Input that cannot be right is not repaired and not ignored. The call throws a
+`TypeError`, and the store is left exactly as it was.
+
+| What you passed | Thrown by | Message |
+| --- | --- | --- |
+| an id that is not a string | `ingest`, `normalize`, `crud`, `relationOps` | `Entity "posts": the id must be a string, got number.` |
+| the empty string as an id | same | `Entity "posts": the id must not be an empty string.` |
+| a bucket the schema does not describe | `ingest.normalized`, `crud`, `relationOps` | `Bucket "drafts": the schema does not describe this bucket.` |
+| an entry of `ids` that is not a string with content | `relationOps` | `Entity "posts": the list "comments" must hold string ids, got number at index 1.` |
+| a list relation that is not a list of string ids | `ingest.normalized`, `crud` | same, or `Entity "posts": the list "comments" must be a list of string ids, got string.` |
+| an entity whose `id` differs from the key it sits under | `ingest.normalized` | `Entity "posts": the id "p8" does not match its key "p9".` |
+
+- A load is all or nothing: one faulty entity, and nothing of that payload is
+  stored.
+- A list relation that is missing or `null` is fine: the entity then has no
+  such list.
+- Reading never throws. An unknown bucket or id reads as empty.
+- TypeScript rejects most of these before they run. The checks are for data
+  the compiler does not see, such as parsed JSON.
+
+## Good to know
+
+### Load many entities with `ingest`, not in a loop
+
+Adding or removing an entity makes every mounted component that reads a
+single entity of that bucket look its entity up again. None of them renders,
+but the look-ups take time. Measured with one mounted row per stored post:
+
+| Mounted rows | One add | 1,000 adds, one `crud.create` each | 1,000 adds in one `ingest` |
+| --- | --- | --- | --- |
+| 1,000 | 2.5 ms | 2.1 s | 7 ms |
+| 10,000 | 33 ms | 29.5 s | 40 ms |
+
+A single `crud.create` or `crud.remove` is fine. Many belong in one load.
+There is no bulk form of `remove`.
+
+### When the same entity appears twice in one load
+
+Nested data often contains the same entity more than once: a post in a list,
+and the same post again inside one of its comments. The rule from
+[Loading the same entity again](#loading-the-same-entity-again) applies
+between the two: the one that comes later in the data is written over the
+earlier one, field by field.
+
+So a short mention of an entity should carry its `id` and nothing else. If it
+also carries an empty list, that empty list is written over the full one:
+
+```ts
+const { entities } = normalize(
+  [
+    { id: 'p1', title: 'Post 1', comments: [{ id: 'c1', body: 'first' }] },
+    { id: 'p1', comments: [] } // p1 again, with an empty list
+  ],
+  [post]
+);
+// entities.posts.p1 => { id: 'p1', title: 'Post 1', comments: [] }
+
+// With { id: 'p1' } as the second entry, the list would have stayed ['c1'].
+```
+
+### The order of keys in an entity
+
+In the whole entity (`entityAtom`, `query`, `crud.read`) the list relations
+come after the plain fields, whatever order the data had them in.
+
+### Removed entities are released
+
+An entity you remove is given up together with its record, once no component
+reads it any more. You do not have to clean anything up.
+
+## React to writes
+
+Two optional callbacks, given when the adapter is created:
+
+```ts
+const bound = createSchemaBoundGraphAdapter({
+  store,
+  schema: [post],
+  options: {
+    onMutation: event => {
+      // One event per write, also when nothing changed.
+      // { kind: 'ingest', bucketKeys, startedAtMs, endedAtMs, durationMs }
+      // { kind: 'entity.merge',  bucketKey, id, changed }
+      // { kind: 'relation.ops',  bucketKey, id, relationPath, changed }
+      // { kind: 'entity.delete', bucketKey, id, deleted }
+    },
+    onDeleteCascade: ({ bucketKey, id }) => {
+      // Called after `crud.remove({ bucketKey, id, cascade: true })` removed
+      // an entity. Remove what belonged to it here; nothing else is removed
+      // for you.
+    }
+  }
+});
+```
+
+`changed` tells whether a write changed anything that is stored. It is
+`false` when the values were there already.
+
+## TypeScript
+
+### Let the schema keep its inferred type
+
+Everything is typed from the type of the schema you pass in: bucket keys,
+entity types, relation paths, results.
+
+```ts
+const bound = createSchemaBoundGraphAdapter({ store, schema: [post] });
+
+bound.graph.selectors.entityAtom('posts', 'p1');
+// Atom<{ id: string; title: string; comments: string[]; … } | undefined>
+
+bound.graph.selectors.entityFieldsAtom('posts', 'p1');
+// Atom<{ id: string; title: string; … } | undefined>     no `comments`
+
+bound.graph.relationOps.appendIds({
+  bucketKey: 'posts',
+  id: 'p1',
+  relationPath: 'comments', // only the list relations of posts are accepted
   ids: ['c1']
+});
+```
+
+Typing a schema as the general `SchemaNode` throws that away. The code runs
+the same, but the compiler only knows "some schema" and accepts every bucket
+key and relation path:
+
+```ts
+import type { SchemaNode } from 'normalizer-core-jotai-adapter';
+
+// The parameter is typed `SchemaNode`, so the specific type is lost here.
+const load = (wide: SchemaNode) => normalize(posts, wide);
+// load([post]).result => EntityId | object | undefined
+```
+
+A helper of your own that takes a schema should therefore be generic:
+`<S extends SchemaNode>(schema: S) => …`, not `(schema: SchemaNode) => …`.
+
+### Interfaces and type aliases
+
+In a few places an object type declared as an `interface` is rejected where
+the same shape declared as a `type` is accepted. This is a TypeScript rule
+about index signatures. Where it applies and what to do:
+[docs/issues/interfaces-rejected-by-index-signatures.md](docs/issues/interfaces-rejected-by-index-signatures.md).
+
+## Debugging
+
+`graph.debug` shows what the adapter holds:
+
+```ts
+graph.debug.logEntityAtoms('posts'); // the stored posts, to the console
+graph.debug.verifyEntityAtoms('posts'); // { ok, violations, summary }
+
+// Called right away with the current value, then on every change.
+const stop = graph.debug.subscribeEntity('posts', 'p1', value => {
+  console.log('posts/p1 is now', value);
+});
+
+stop();
+```
+
+## Why this exists
+
+### Server data is nested, and the same thing is in it many times
+
+An answer from a server looks like the screen it was made for. A post carries
+its author and its comments, and every comment carries its author again:
+
+```
+GET /posts
+
+[
+  {
+    id: 'p1',
+    title: 'Hello world',
+    author: { id: 'u1', name: 'Ada' },                                  ◀─ Ada
+    comments: [
+      { id: 'c1', body: 'Nice!',  author: { id: 'u1', name: 'Ada' } },  ◀─ Ada again
+      { id: 'c2', body: 'Agreed', author: { id: 'u2', name: 'Bob' } }
+    ]
+  }
+]
+```
+
+Ada is in this one answer twice, and she is in every other answer that
+mentions her.
+
+There are three obvious ways to keep such data in a Jotai app. Each one fixes
+the one before it and runs into something else. The numbers below are
+measured with 100 posts, 200 comments and 10 users, and one reader for each
+of them.
+
+### First try: keep it the way it arrives
+
+```ts
+const postsAtom = atom<Post[]>([]);
+```
+
+Nothing to learn, and a component gets what the server sent. Then Ada
+changes her name:
+
+```ts
+const renameUser = (id: string, name: string) => {
+  const rename = (user: User) => (user.id === id ? { ...user, name } : user);
+
+  store.set(postsAtom, posts =>
+    posts.map(post => ({
+      ...post,
+      author: rename(post.author),
+      comments: post.comments.map(comment => ({
+        ...comment,
+        author: rename(comment.author)
+      }))
+    }))
+  );
+};
+```
+
+- **There is no single place for Ada.** Every place she appears in has to be
+  found and changed: here, and in every other atom that mentions her.
+- **Everything comes out new.** 30 of the 100 posts mention Ada. All 100 post
+  components are notified.
+
+### Second try: normalize it, and keep the result in one atom
+
+The known way out is to normalize: keep every entity once, in a bucket for
+its kind, and let the others refer to it by id.
+
+```
+nested, as it arrives                  flat, as it is kept
+
+post p1                                posts     p1  { title: 'Hello world', author: u1, comments: [c1, c2] }
+ ├─ author ─── Ada                     comments  c1  { body: 'Nice!',  author: u1 }
+ └─ comments                                     c2  { body: 'Agreed', author: u2 }
+     ├─ c1 ─── author ─── Ada          users     u1  { name: 'Ada' }      ◀─ once
+     └─ c2 ─── author ─── Bob                    u2  { name: 'Bob' }
+```
+
+```ts
+const dataAtom = atom(normalize(answer, [post]));
+
+const userAtom = (id: string) =>
+  atom(get => get(dataAtom).entities.users[id]);
+```
+
+Writing got simple: Ada is in one place. Reading did not get reactive:
+
+- **One atom is one subscription.** Every reader depends on all of the data.
+  Rename Ada, and all 310 selectors run to find out that one of them has a
+  new value.
+- **A normalizer returns new objects on every call.** Load the same answer a
+  second time and every entity is an equal object, but a different one.
+  Jotai and React decide by asking "is this the same object as before?". All
+  310 readers are notified, although nothing is different.
+
+This is a place to keep data. It is not a reactive store: who gets notified
+is found out by comparing everything after every write, and a plain object
+from a normalizer was never made to be compared that way.
+
+### Third try: one atom per entity, by hand
+
+Now a write touches only the atom of what changed, which is what Jotai is
+made for. And normalizing has become your job:
+
+```ts
+const atoms = new Map<string, PrimitiveAtom<object | undefined>>();
+
+const entityAtom = (bucket: string, id: string) => {
+  const key = `${bucket}/${id}`;
+  let found = atoms.get(key);
+
+  if (!found) {
+    found = atom<object | undefined>(undefined);
+    atoms.set(key, found);
+  }
+
+  return found;
+};
+
+const load = (answer: Post[]) => {
+  const { entities } = normalize(answer, [post]);
+
+  for (const [bucket, byId] of Object.entries(entities)) {
+    for (const [id, entity] of Object.entries(byId)) {
+      const target = entityAtom(bucket, id);
+
+      // Without this comparison every load renders everything again.
+      if (!isEqual(store.get(target), entity)) {
+        store.set(target, entity);
+      }
+    }
+  }
+};
+```
+
+This works: one reader is notified for the rename, none for the same answer
+again. But it is only loading. Adding a comment is the same steps once more
+(store the comment, store its author, add the id to the post's list unless
+it is there). So is removing one, and so is every other create, update and
+delete. It is the same code each time, and each time it can go slightly
+wrong. And this version still leaves out:
+
+- the order of the posts, which no entity holds;
+- a post's title and its list of comments are one object, so a new comment
+  notifies the component that only shows the title;
+- a removed entity stays in the map for good.
+
+### What this library does
+
+It is the third try, written once and driven by the schema you describe your
+data with. It takes the nested answer apart, keeps every piece in an atom of
+its own, and replaces a piece only when its content really changed.
+
+![The normalized data of the example, and which parts of it are an atom. One root atom holds three bucket atoms: posts, comments and users. A bucket atom holds its entities under their ids. Post p1 is kept as a fields atom with its id, its title and the id of its author, and a list atom with the ids of its comments. Each comment and each user is kept in one fields atom. An id that points at another entity is plain data inside an atom. The whole post is not stored; it is put together when a component reads it.](docs/images/normalized-data-and-atoms.svg)
+
+The routines become one call each:
+
+```ts
+ingest(answer); // load, or load again
+
+graph.crud.update({
+  bucketKey: 'users',
+  id: 'u1',
+  partial: { name: 'Ada L.' }
 });
 
 graph.relationOps.appendIds({
   bucketKey: 'posts',
   id: 'p1',
   relationPath: 'comments',
-  ids: ['c2', 'c3']
+  ids: ['c3']
 });
-
-graph.crud.update({
-  bucketKey: 'posts',
-  id: 'p1',
-  partial: { title: 'Post 1 (updated)' }
-});
-
-const result = graph.query.result();
-const stored = store.get(graph.selectors.entityAtom('posts', 'p1'));
-
-// result => ['p1']
-// stored => { id: 'p1', title: 'Post 1 (updated)', comments: ['c2', 'c3'] }
 ```
 
-## Migration note (legacy API -> stable handle)
+The same measurement for all four:
 
-- `createGraphAdapterRuntime(store)` and `createGraphAdapter(store)` ->
-  `createSchemaBoundGraphAdapter({ store, schema })`; the handle is its `graph`.
-  An adapter can no longer be created without a schema.
-- `adapter.ingestNormalizedPayload(payload)` -> `adapter.ingest.normalized(payload)`
-- `adapter.readEntity(...)` -> `adapter.query.bucket(bucketKey).entityRecord(id)`
-- `adapter.readRelationIds(...)` -> `adapter.query.bucket(bucketKey).relationIdList(id, relationPath)`
-- `adapter.bucket ids` -> `adapter.query.bucket(bucketKey).idList()`
-- relation writes:
-  - generic ops -> `adapter.relationOps.appendIds/prependIds/removeIds/replaceIds`
-  - CRUD-style helpers -> `adapter.crud.addRelationIds/removeRelationIds`
-- entity writes:
-  - `adapter.applyEntityMergePatch(...)` -> `adapter.crud.update(...)` / `adapter.crud.upsert(...)`
-  - `adapter.deleteEntity(...)` -> `adapter.crud.remove(...)`
+| The data is kept | Ada changes her name | The same answer arrives again |
+| --- | --- | --- |
+| nested, in one atom | 100 of 100 posts notified | 100 of 100 |
+| normalized, in one atom | 1 of 310 notified, after all 310 selectors ran | 310 of 310 |
+| one atom per entity, by hand | 1 of 310 | 0 of 310, if you wrote the comparison |
+| with this library | 1 of 310 | 0 of 310 |
 
-## Scripts
+And for the example above:
+
+| What happens | What changes | What renders |
+| --- | --- | --- |
+| a comment is added | only the list atom of `p1` | only the component that shows the comments of `p1` |
+| Ada changes her name | only the fields atom of `u1` | the components that show Ada |
+| the same answer arrives again | nothing | nothing |
+
+Two things you can rely on:
+
+1. **The same piece always gives the same atom.** You can ask for an atom on
+   every render.
+2. **A piece that did not change keeps its value and notifies nobody.**
+   Writing data that is already stored re-renders nothing.
+
+## Further reading
+
+- [docs/architecture.md](docs/architecture.md): how the library is built, how
+  entities are stored, and what it keeps in memory.
+
+## Development
 
 - `pnpm typecheck`
 - `pnpm test`
