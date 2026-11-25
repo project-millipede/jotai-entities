@@ -1,5 +1,8 @@
-import type { GraphAdapterHandle, GraphNormalizedPayload } from '../../adapter';
 import { createGraphSeedPayload } from '../shared/graph-seed';
+import type {
+  SeedGraphAdapter,
+  SeedGraphPayload
+} from '../shared/graph-schema';
 
 /**
  * Canonical normalized payload used by reactivity tests.
@@ -7,13 +10,13 @@ import { createGraphSeedPayload } from '../shared/graph-seed';
  * A fresh object is created per call to avoid accidental shared mutation
  * between scenarios.
  */
-export const createSeedPayload = (): GraphNormalizedPayload => {
+export const createSeedPayload = (): SeedGraphPayload => {
   return createGraphSeedPayload();
 };
 
 /**
  * Seeds the adapter graph with the canonical payload.
  */
-export const seedGraph = (adapter: GraphAdapterHandle): void => {
+export const seedGraph = (adapter: SeedGraphAdapter): void => {
   adapter.ingest.normalized(createSeedPayload());
 };

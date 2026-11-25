@@ -74,8 +74,7 @@ type BuildGraphRuntimeOutput<
 /**
  * Whether `relationPath` may be used as a list relation of `bucketKey`.
  *
- * Bound to a schema: only the paths that schema declares as lists of entities.
- * Not bound: any path, because without a schema nothing rules one out.
+ * Only the paths the bound schema declares as lists of entities.
  */
 type IsListRelationPathFn = (bucketKey: string, relationPath: string) => boolean;
 
@@ -94,8 +93,8 @@ type GraphAdapterWithIngest<
 type BuildGraphRuntimeInput = {
   store: AdapterStore;
   options?: GraphAdapterOptions;
-  /** Set by the schema-bound wrappers. See `AdapterRegistry.relationResolver`. */
-  relationResolver?: RelationResolver;
+  /** The relations of the bound schema. See `AdapterRegistry.relationResolver`. */
+  relationResolver: RelationResolver;
 };
 
 export type {

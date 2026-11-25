@@ -1,4 +1,4 @@
-import type { GraphAdapterHandle } from '../../adapter';
+import type { SeedGraphAdapter } from '../shared/graph-schema';
 
 /**
  * Mutable counters used by reactivity tests.
@@ -54,7 +54,7 @@ export const createStoreNotificationCounts = (): StoreNotificationCounts => {
  */
 export const subscribeTrackedStoreAtoms = (
   // Runtime gives access to selector factories and the underlying Jotai store.
-  adapter: GraphAdapterHandle,
+  adapter: SeedGraphAdapter,
   // Shared mutable counters incremented by listener callbacks.
   counts: StoreNotificationCounts
 ): (() => void) => {

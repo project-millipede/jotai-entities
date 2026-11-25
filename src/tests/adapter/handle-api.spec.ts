@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { createStore } from 'jotai/vanilla';
 
-import { createGraphAdapter } from '../../adapter';
+import { createSeedGraphAdapter } from '../shared/graph-schema';
 
 describe('graph adapter handle API', () => {
-  test('createGraphAdapter returns stable handle sections', () => {
-    const adapter = createGraphAdapter(createStore());
+  test('the adapter handle has its stable sections', () => {
+    const adapter = createSeedGraphAdapter(createStore());
 
     expect(typeof adapter.ingest.normalized).toBe('function');
     expect(typeof adapter.query.bucket).toBe('function');
@@ -22,26 +22,8 @@ describe('graph adapter handle API', () => {
     expect(typeof adapter.debug.verifyEntityAtoms).toBe('function');
   });
 
-  test('createGraphAdapter supports explicit bucket typing', () => {
-    const adapter = createGraphAdapter<{
-      posts: { id: string; title: string };
-    }>(createStore());
-    adapter.ingest.normalized({
-      entities: {
-        posts: {
-          p1: { id: 'p1', title: 'Post 1' }
-        }
-      },
-      result: 'p1'
-    });
-
-    expect(adapter.query.bucket('posts').entityRecord('p1')?.title).toBe('Post 1');
-  });
-
   test('relationOps no-op on missing target and return execution status', () => {
-    const adapter = createGraphAdapter<{
-      posts: { id: string; title: string; comments: string[] };
-    }>(createStore());
+    const adapter = createSeedGraphAdapter(createStore());
 
     expect(
       adapter.relationOps.appendIds({

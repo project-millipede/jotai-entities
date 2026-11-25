@@ -1,15 +1,13 @@
 import { describe, expect, expectTypeOf, test } from 'vitest';
 import { createStore } from 'jotai/vanilla';
 import {
-  createGraphAdapter,
   createRegistryBoundGraphAdapter,
   createSchemaBoundGraphAdapter
 } from '../../adapter';
-import { normalize, schema, type SchemaNode } from '../../normalizer';
+import { schema, type SchemaNode } from '../../normalizer';
 
 /**
- * An adapter bound to a schema takes its relations from that schema.
- * An adapter without one has to guess them from the data.
+ * An adapter takes its relations from the schema it is bound to.
  */
 
 type User = { id: string; name: string; friends?: User[] };
@@ -144,23 +142,6 @@ describe('schema-derived relations', () => {
     expect(graph.query.bucket('comments').relationIdList('c1', 'replies')).toEqual(
       ['c2']
     );
-  });
-
-  test('adapter without a schema treats every string array as a relation', () => {
-    const { post } = createSchemas();
-    const graph = createGraphAdapter(createStore());
-
-    graph.ingest.normalized(normalize([createPost()], [post]));
-
-    // The contrast to the bound adapter: `tags` is taken for a relation, and
-    // its duplicate entry is removed along the way.
-    expect(
-      graph.store.get(graph.selectors.relationPathListAtom('posts', 'p1'))
-    ).toEqual(['tags', 'comments']);
-    expect(graph.query.bucket('posts').entityRecord('p1')?.tags).toEqual([
-      'a',
-      'b'
-    ]);
   });
 
   test('relation path types offer declared list relations only', () => {

@@ -1,18 +1,18 @@
 import { describe, expect, test, vi } from 'vitest';
 import { createStore } from 'jotai/vanilla';
+import type { EntityCrudUtils } from '../../../adapter';
 import {
-  createGraphAdapter,
-  type EntityCrudUtils,
-  type GraphAdapterDebug,
-  type GraphAdapterHandle
-} from '../../../adapter';
+  createSeedGraphAdapter,
+  type SeedGraphAdapter,
+  type SeedGraphDebug
+} from '../../shared/graph-schema';
 import type { TestScenario } from '../types';
 
 type JotaiSubScenarioInput = {
   build: () => {
-    adapter: GraphAdapterHandle;
+    adapter: SeedGraphAdapter;
     crud: EntityCrudUtils;
-    debug: GraphAdapterDebug;
+    debug: SeedGraphDebug;
   };
   beforeMutation?: (input: {
     unsubscribe: () => void;
@@ -30,7 +30,8 @@ type JotaiSubScenarioExpected = {
 };
 
 /**
- * What `subscribeEntity` calls back with on an adapter without a bucket map.
+ * What `subscribeEntity` calls back with on a widely typed adapter (see
+ * `createSeedGraphAdapter`).
  * Giving the mock this type keeps its recorded calls typed; a bare `vi.fn()`
  * records them as `any[]`.
  */
@@ -56,7 +57,7 @@ describe('Jotai sub subscription contract', () => {
           'subscribeEntity uses Jotai store.sub and emits on a subsequent single update',
         input: {
           build: () => {
-            const adapter = createGraphAdapter(createStore());
+            const adapter = createSeedGraphAdapter(createStore());
             const crud = adapter.crud;
             const debug = adapter.debug;
             adapter.ingest.normalized(createSinglePostPayload());
@@ -85,7 +86,7 @@ describe('Jotai sub subscription contract', () => {
           'unsubscribe stops subsequent update notifications when Jotai store.sub is available',
         input: {
           build: () => {
-            const adapter = createGraphAdapter(createStore());
+            const adapter = createSeedGraphAdapter(createStore());
             const crud = adapter.crud;
             const debug = adapter.debug;
             adapter.ingest.normalized(createSinglePostPayload());

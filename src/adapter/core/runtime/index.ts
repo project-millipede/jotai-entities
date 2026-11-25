@@ -4,4 +4,4 @@
  * Provides the main entry point for building a graph adapter instance.
  */
 
-export { buildGraphAdapter, buildGraphAdapterWithIngest } from './build-adapter';
+export { buildGraphAdapterWithIngest } from './build-adapter';

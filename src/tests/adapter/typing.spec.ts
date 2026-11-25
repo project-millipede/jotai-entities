@@ -1,7 +1,6 @@
 import { describe, expect, expectTypeOf, test } from 'vitest';
 import { createStore } from 'jotai/vanilla';
 import {
-  createGraphAdapter,
   createRegistryBoundGraphAdapter,
   createSchemaBoundGraphAdapter
 } from '../../adapter';
@@ -34,74 +33,18 @@ const createPost = (): Post => ({
 });
 
 describe('adapter typing', () => {
-  test('adapter without a bucket map accepts any relation path', () => {
-    const adapter = createGraphAdapter(createStore());
-
-    adapter.crud.create({
-      bucketKey: 'posts',
-      id: 'p1',
-      entity: { title: 'Post 1', comments: ['c1'] }
+  test('result is undefined before the first ingest', () => {
+    const { post } = createSchemas();
+    const bound = createSchemaBoundGraphAdapter({
+      store: createStore(),
+      schema: [post]
     });
 
-    adapter.relationOps.appendIds({
-      bucketKey: 'posts',
-      id: 'p1',
-      relationPath: 'comments',
-      ids: ['c2']
-    });
+    expect(bound.graph.query.result()).toBeUndefined();
 
-    expect(adapter.query.bucket('posts').relationIdList('p1', 'comments')).toEqual(
-      ['c1', 'c2']
-    );
-    expect(
-      adapter.store.get(
-        adapter.selectors.relationIdListAtom('posts', 'p1', 'comments')
-      )
-    ).toEqual(['c1', 'c2']);
-  });
+    bound.ingest([createPost()]);
 
-  test('adapter with a bucket map restricts buckets and relation paths', () => {
-    const adapter = createGraphAdapter<{ posts: NormalizedPost }>(createStore());
-    const posts = adapter.query.bucket('posts');
-
-    expectTypeOf(posts.entityRecord('p1')).toEqualTypeOf<
-      NormalizedPost | undefined
-    >();
-    expectTypeOf(posts.relationIdList).parameter(1).toEqualTypeOf<'comments'>();
-
-    // @ts-expect-error `title` is not an array field, so not a relation path.
-    posts.relationIdList('p1', 'title');
-
-    // @ts-expect-error `psots` is not a bucket of this adapter.
-    adapter.query.bucket('psots');
-
-    expect(posts.relationIdList('p1', 'comments')).toEqual([]);
-  });
-
-  test('result is undefined before ingest and typed when declared', () => {
-    const untyped = createGraphAdapter(createStore());
-    const typed = createGraphAdapter<{ posts: NormalizedPost }, string>(
-      createStore()
-    );
-
-    // Without a declared result type it is whatever the payload carried.
-    expectTypeOf(untyped.query.result()).toEqualTypeOf<unknown>();
-    expectTypeOf(typed.query.result()).toEqualTypeOf<string | undefined>();
-
-    expect(typed.query.result()).toBeUndefined();
-
-    typed.ingest.normalized({
-      entities: { posts: { p1: { id: 'p1', title: 'Post 1', comments: [] } } },
-      result: 'p1'
-    });
-
-    expect(typed.query.result()).toBe('p1');
-
-    // The declared result type also constrains what may be ingested.
-    expectTypeOf(typed.ingest.normalized)
-      .parameter(0)
-      .toHaveProperty('result')
-      .toEqualTypeOf<string>();
+    expect(bound.graph.query.result()).toEqual(['p1']);
   });
 
   test('schema-bound adapter derives entity types from the schema', () => {

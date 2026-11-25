@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { createStore } from 'jotai/vanilla';
+import type { EntityCrudUtils } from '../../../adapter';
 import {
-  createGraphAdapter,
-  type EntityCrudUtils,
-  type GraphAdapterHandle
-} from '../../../adapter';
+  createSeedGraphAdapter,
+  type SeedGraphAdapter
+} from '../../shared/graph-schema';
 import { seedGraph } from '../graph-seed';
 import {
   createStoreNotificationCounts,
@@ -15,7 +15,7 @@ import type { TestScenario } from '../types';
 
 type StoreNotificationScenarioInput = {
   runMutation: (input: {
-    adapter: GraphAdapterHandle;
+    adapter: SeedGraphAdapter;
     crud: EntityCrudUtils;
   }) => void;
 };
@@ -99,7 +99,7 @@ describe('adapter store notification isolation', () => {
   ];
 
   test.for(scenarios)('[$id] $description', ({ input, expected }) => {
-    const adapter = createGraphAdapter(createStore());
+    const adapter = createSeedGraphAdapter(createStore());
     const crud = adapter.crud;
     seedGraph(adapter);
 

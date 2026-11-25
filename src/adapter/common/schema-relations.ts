@@ -192,18 +192,13 @@ export const createRelationResolver = (
 /**
  * The list-relation paths declared for a bucket.
  *
- * - `undefined`: no resolver, i.e. the adapter is not bound to a schema.
- * - `[]`: bound to a schema that declares no list relation for this bucket
- *   (or does not know the bucket at all).
+ * `[]` when the schema declares no list relation for this bucket, or does not
+ * know the bucket at all.
  */
 export const declaredListRelationPaths = (
-  resolver: RelationResolver | undefined,
+  resolver: RelationResolver,
   bucketKey: string
-): readonly string[] | undefined => {
-  if (!resolver) {
-    return undefined;
-  }
-
+): readonly string[] => {
   const descriptors = resolver(bucketKey) ?? [];
 
   return descriptors

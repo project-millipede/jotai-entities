@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { createStore } from 'jotai/vanilla';
-import { createGraphAdapter, type GraphAdapterHandle } from '../../../adapter';
+import {
+  createSeedGraphAdapter,
+  createSeedSchemas,
+  type SeedGraphAdapter
+} from '../../shared/graph-schema';
 import {
   createAdapterRegistry,
   ensureEntityRelationSlotAtom
@@ -9,6 +13,7 @@ import {
   applyEntityMergePatch,
   ingestNormalizedPayload
 } from '../../../adapter/common/normalizer-core-adapter';
+import { createRelationResolver } from '../../../adapter/common/schema-relations';
 import { createSeedPayload, seedGraph } from '../graph-seed';
 import {
   createStoreNotificationCounts,
@@ -28,7 +33,7 @@ import type { TestScenario } from '../types';
  */
 
 type UnchangedSliceScenarioInput = {
-  runWrite: (adapter: GraphAdapterHandle) => void;
+  runWrite: (adapter: SeedGraphAdapter) => void;
 };
 
 describe('adapter writes leave unchanged slices silent', () => {
@@ -80,7 +85,7 @@ describe('adapter writes leave unchanged slices silent', () => {
   ];
 
   test.for(scenarios)('[$id] $description', ({ input, expected }) => {
-    const adapter = createGraphAdapter(createStore());
+    const adapter = createSeedGraphAdapter(createStore());
     seedGraph(adapter);
 
     const counts = createStoreNotificationCounts();
@@ -94,7 +99,7 @@ describe('adapter writes leave unchanged slices silent', () => {
   });
 
   test('an unchanged slice keeps its value reference', () => {
-    const adapter = createGraphAdapter(createStore());
+    const adapter = createSeedGraphAdapter(createStore());
     seedGraph(adapter);
 
     const p1EntityAtom = adapter.selectors.entityAtom('posts', 'p1');
@@ -138,7 +143,11 @@ describe('adapter writes leave unchanged slices silent', () => {
 describe('relation tracking of an entity (internal guard)', () => {
   test('a plain field update leaves the set of tracked relations as it is', () => {
     const store = createStore();
-    const registry = createAdapterRegistry();
+    const { post, user } = createSeedSchemas();
+    const registry = createAdapterRegistry(
+      undefined,
+      createRelationResolver([post, user])
+    );
     ingestNormalizedPayload(store, registry, createSeedPayload());
 
     const relationSlotAtom = ensureEntityRelationSlotAtom(

@@ -1,17 +1,19 @@
 import { describe, expect, test } from 'vitest';
-import { atom, createStore } from 'jotai/vanilla';
-import { createGraphAdapter } from '../../adapter';
+import { atom, createStore, type Atom } from 'jotai/vanilla';
 import type {
   EntityCrudUtils,
-  GraphAdapterHandle,
-  GraphAdapterMutationEvent,
-  GraphNormalizedPayload
+  GraphAdapterMutationEvent
 } from '../../adapter';
 import type { TestScenario } from '../shared/types';
 import {
   createGraphSeedPayload,
   getGraphSeedBaseline
 } from '../shared/graph-seed';
+import {
+  createSeedGraphAdapter,
+  type SeedGraphAdapter,
+  type SeedGraphPayload
+} from '../shared/graph-schema';
 
 type SelectorMutationScenarioInput = {
   runMutation: (crud: EntityCrudUtils) => void;
@@ -44,7 +46,7 @@ type DerivedSelectorScenarioExpected = {
 };
 
 type RuntimeResultScenarioInput = {
-  payload: GraphNormalizedPayload;
+  payload: SeedGraphPayload;
 };
 
 type RuntimeResultScenarioExpected = {
@@ -53,14 +55,20 @@ type RuntimeResultScenarioExpected = {
 };
 
 type IngestTimingScenarioInput = {
-  payload: GraphNormalizedPayload;
+  payload: SeedGraphPayload;
 };
 
 type IngestTimingScenarioExpected = {
   kind: string;
 };
 
-const seedPostsGraph = (adapter: GraphAdapterHandle): void => {
+/** The atoms `assertSelectorMutationOutcome` reads, by what they hold. */
+type PostAtom = Atom<Record<string, unknown> | undefined>;
+type CommentIdsAtom = Atom<string[] | undefined>;
+type PostsOrderAtom = Atom<string[]>;
+type PostsSizeAtom = Atom<number>;
+
+const seedPostsGraph = (adapter: SeedGraphAdapter): void => {
   adapter.ingest.normalized(createGraphSeedPayload());
 };
 
@@ -73,11 +81,11 @@ const createDerivedNotificationCounts = (): DerivedNotifications => {
 };
 
 const assertSelectorMutationOutcome = (input: {
-  adapter: GraphAdapterHandle;
-  postAtom: ReturnType<GraphAdapterHandle['selectors']['entityAtom']>;
-  commentIdsAtom: ReturnType<GraphAdapterHandle['selectors']['relationIdListAtom']>;
-  orderAtom: ReturnType<GraphAdapterHandle['selectors']['orderAtom']>;
-  sizeAtom: ReturnType<GraphAdapterHandle['selectors']['sizeAtom']>;
+  adapter: SeedGraphAdapter;
+  postAtom: PostAtom;
+  commentIdsAtom: CommentIdsAtom;
+  orderAtom: PostsOrderAtom;
+  sizeAtom: PostsSizeAtom;
   expected: SelectorMutationScenarioExpected;
 }): void => {
   const { adapter, postAtom, commentIdsAtom, orderAtom, sizeAtom, expected } = input;
@@ -129,7 +137,7 @@ describe('adapter selectors', () => {
     ];
 
     test.for(scenarios)('[$id] $description', ({ input, expected }) => {
-      const adapter = createGraphAdapter(createStore());
+      const adapter = createSeedGraphAdapter(createStore());
 
       const atomA = adapter.selectors.entityAtom(input.bucketKey, input.id);
       const atomB = adapter.selectors.entityAtom(input.bucketKey, input.id);
@@ -150,7 +158,7 @@ describe('adapter selectors', () => {
     ];
 
     test.for(scenarios)('[$id] $description', ({ expected }) => {
-      const adapter = createGraphAdapter(createStore());
+      const adapter = createSeedGraphAdapter(createStore());
       seedPostsGraph(adapter);
 
       const postAtom = adapter.selectors.entityAtom('posts', 'p1');
@@ -267,7 +275,7 @@ describe('adapter selectors', () => {
     ];
 
     test.for(scenarios)('[$id] $description', ({ input, expected }) => {
-      const adapter = createGraphAdapter(createStore());
+      const adapter = createSeedGraphAdapter(createStore());
       const crud = adapter.crud;
 
       const postAtom = adapter.selectors.entityAtom('posts', 'p1');
@@ -379,7 +387,7 @@ describe('adapter selectors', () => {
     ];
 
     test.for(scenarios)('[$id] $description', ({ input, expected }) => {
-      const adapter = createGraphAdapter(createStore());
+      const adapter = createSeedGraphAdapter(createStore());
       const crud = adapter.crud;
       seedPostsGraph(adapter);
 
@@ -459,7 +467,7 @@ describe('adapter selectors', () => {
     ];
 
     test.for(resultScenarios)('[$id] $description', ({ input, expected }) => {
-      const adapter = createGraphAdapter(createStore());
+      const adapter = createSeedGraphAdapter(createStore());
       adapter.ingest.normalized(input.payload);
 
       expect(adapter.query.result()).toEqual(expected.result);
@@ -491,7 +499,7 @@ describe('adapter selectors', () => {
 
     test.for(timingScenarios)('[$id] $description', ({ input, expected }) => {
       const mutationEvents: GraphAdapterMutationEvent[] = [];
-      const adapter = createGraphAdapter(createStore(), {
+      const adapter = createSeedGraphAdapter(createStore(), {
         onMutation: event => {
           mutationEvents.push(event);
         }

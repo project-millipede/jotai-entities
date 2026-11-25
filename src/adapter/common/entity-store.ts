@@ -12,7 +12,6 @@ import {
   isStringArray
 } from '../../utils/string-array';
 import { isArray, isPlainObject } from '../../utils/guards';
-import { stringKeysOf } from '../../utils/type-utils';
 
 /**
  * Utility helper: normalize dotted path syntax into clean path segments.
@@ -86,34 +85,6 @@ export const setValueAtPath = (
   };
 };
 
-export const collectRelationPaths = (
-  input: unknown,
-  basePath = ''
-): string[] => {
-  if (!isPlainObject(input)) {
-    return [];
-  }
-
-  const paths: string[] = [];
-  const inputRecord: EntityRecord = input;
-
-  for (const key of stringKeysOf(inputRecord)) {
-    const value = inputRecord[key];
-    const nextPath = basePath ? `${basePath}.${key}` : key;
-
-    if (isStringArray(value)) {
-      paths.push(nextPath);
-      continue;
-    }
-
-    if (isPlainObject(value)) {
-      paths.push(...collectRelationPaths(value, nextPath));
-    }
-  }
-
-  return paths;
-};
-
 export const overlayRelations = (
   baseEntity: EntityRecord,
   relationEntries: ReadonlyArray<readonly [string, string[]]>
@@ -128,22 +99,17 @@ export const overlayRelations = (
 };
 
 /**
- * Decides which paths of an entity are list relations.
+ * Decides which paths of an entity are list relations: exactly the paths the
+ * schema declares that currently hold a list of string ids.
  *
- * - `declaredPaths` given (adapter bound to a schema): exactly the declared
- *   paths that currently hold a list of string ids. Any other array of strings
- *   in the entity (`tags`, `keywords`, ...) is plain data and is left alone.
- * - `declaredPaths` undefined (no schema): every array of strings found in the
- *   entity, which is the best that can be done from the data alone.
+ * Any other array of strings in the entity (`tags`, `keywords`, ...) is plain
+ * data and is left alone. Nothing is read off the data: without a declaration
+ * a field is never a relation.
  */
 export const resolveListRelationPaths = (
   inputEntity: EntityRecord,
-  declaredPaths: readonly string[] | undefined
+  declaredPaths: readonly string[]
 ): string[] => {
-  if (declaredPaths === undefined) {
-    return collectRelationPaths(inputEntity);
-  }
-
   return declaredPaths.filter(path =>
     isStringArray(getValueAtPath(inputEntity, path))
   );
@@ -155,7 +121,7 @@ export const syncEntityRelations = (
   bucketKey: string,
   id: string,
   inputEntity: EntityRecord,
-  declaredPaths: readonly string[] | undefined
+  declaredPaths: readonly string[]
 ): EntityRecord => {
   const relationPaths = resolveListRelationPaths(inputEntity, declaredPaths);
   const relationPathSet = new Set(relationPaths);

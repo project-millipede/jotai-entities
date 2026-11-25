@@ -56,8 +56,9 @@ function buildGraphRuntime({
   const registry = createAdapterRegistry(options, relationResolver);
 
   const isListRelationPath: IsListRelationPathFn = (bucketKey, relationPath) => {
-    const declaredPaths = declaredListRelationPaths(relationResolver, bucketKey);
-    return declaredPaths === undefined || declaredPaths.includes(relationPath);
+    return declaredListRelationPaths(relationResolver, bucketKey).includes(
+      relationPath
+    );
   };
   const selectors = buildSelectors(registry);
   const debug = buildDebug({ store, registry, selectors });
@@ -89,13 +90,6 @@ function buildGraphRuntime({
     ingestPayload: ingest.ingestPayload,
     isListRelationPath
   };
-}
-
-export function buildGraphAdapter<
-  TBuckets extends GraphBucketMap,
-  TResult = unknown
->(input: BuildGraphRuntimeInput): GraphAdapterHandle<TBuckets, TResult> {
-  return buildGraphAdapterWithIngest<TBuckets, TResult>(input).graph;
 }
 
 /**

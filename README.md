@@ -13,7 +13,14 @@ exposes a typed graph adapter on top of Jotai.
 
 ## Public API shape
 
-`createGraphAdapter(store, options?)` returns one stable handle:
+An adapter is always created from a schema:
+
+- `createSchemaBoundGraphAdapter({ store, schema, options? })`
+- `createRegistryBoundGraphAdapter({ store, registry, rootKey, options? })`
+
+Both return the normalizer functions for that schema (`normalize`,
+`denormalize`, `ingest`, `ingestNormalized`, `relationsOf`) and `graph`, one
+stable handle:
 
 - `ingest.normalized(payload)`
 - `query.bucket(bucketKey).entityRecord(id)`
@@ -37,12 +44,9 @@ This is intentional: relation ops never create placeholder entities.
 
 ## Which fields are relations
 
-An adapter learns which fields of an entity refer to other entities in one of
-two ways.
-
-**Bound to a schema** (`createSchemaBoundGraphAdapter`,
-`createRegistryBoundGraphAdapter`): the schema decides. A field is a list
-relation only if the schema declares it as a list of entities.
+The schema an adapter is bound to decides which fields of an entity refer to
+other entities. A field is a list relation only if the schema declares it as a
+list of entities. Nothing is read off the data.
 
 ```ts
 const post = schema<Post>().entity('posts', {
@@ -65,13 +69,8 @@ bound.relationsOf('posts');
   returns `false`; reading its relation ids returns `[]`.
 - Relations added later with `define()` are picked up; nothing is cached.
 
-**Not bound** (`createGraphAdapter`): there is no schema to ask, so every
-array of strings inside an entity is treated as a list relation. That includes
-arrays that are plain data, and it removes duplicate entries from them. Bind a
-schema when your entities carry such fields.
-
-Known limit, in both modes: single relations are reported by `relationsOf`
-but have no selector or mutation API of their own.
+Known limit: single relations are reported by `relationsOf` but have no
+selector or mutation API of their own.
 
 ## Ids are strings
 
@@ -129,9 +128,10 @@ const normalized = load([post]);
   passes through: `<S extends SchemaNode>(schema: S) => ...`, not
   `(schema: SchemaNode) => ...`.
 
-The test suite contains two helpers that widen a schema on purpose
-(`normalizeWith`, `createRuntimeOnlyBoundAdapter`), to check this case. They
-are test code, not library API, and not a pattern for application code.
+The test suite contains three helpers that widen a schema on purpose
+(`normalizeWith`, `createRuntimeOnlyBoundAdapter`, `createSeedGraphAdapter`),
+to check this case and to drive table-based tests. They are test code, not
+library API, and not a pattern for application code.
 
 ## Interfaces and type aliases
 
@@ -156,23 +156,36 @@ Recommended pattern:
 
 ```ts
 import { createStore } from 'jotai/vanilla';
-import { createGraphAdapter } from 'normalizer-core-jotai-adapter/adapter';
+import { schema } from 'normalizer-core-jotai-adapter';
+import { createSchemaBoundGraphAdapter } from 'normalizer-core-jotai-adapter/adapter';
+
+type Comment = { id: string; body: string };
+type Post = { id: string; title: string; comments: Comment[] };
+
+const comment = schema<Comment>().entity('comments');
+const post = schema<Post>().entity('posts', { comments: [comment] });
 
 const store = createStore();
-const graph = createGraphAdapter(store);
+const { graph, ingest } = createSchemaBoundGraphAdapter({
+  store,
+  schema: [post]
+});
 
-graph.ingest.normalized({
-  entities: {
-    posts: {
-      p1: { id: 'p1', title: 'Post 1', comments: ['c1', 'c2'] }
-    },
-    comments: {
-      c1: { id: 'c1', body: 'first' },
-      c2: { id: 'c2', body: 'second' },
-      c3: { id: 'c3', body: 'third' }
-    }
-  },
-  result: 'p1'
+ingest([
+  {
+    id: 'p1',
+    title: 'Post 1',
+    comments: [
+      { id: 'c1', body: 'first' },
+      { id: 'c2', body: 'second' }
+    ]
+  }
+]);
+
+graph.crud.create({
+  bucketKey: 'comments',
+  id: 'c3',
+  entity: { body: 'third' }
 });
 
 graph.relationOps.removeIds({
@@ -196,15 +209,17 @@ graph.crud.update({
 });
 
 const result = graph.query.result();
-const post = store.get(graph.selectors.entityAtom('posts', 'p1'));
+const stored = store.get(graph.selectors.entityAtom('posts', 'p1'));
 
-// result => 'p1'
-// post   => { id: 'p1', title: 'Post 1 (updated)', comments: ['c2', 'c3'] }
+// result => ['p1']
+// stored => { id: 'p1', title: 'Post 1 (updated)', comments: ['c2', 'c3'] }
 ```
 
 ## Migration note (legacy API -> stable handle)
 
-- `createGraphAdapterRuntime(store)` -> `createGraphAdapter(store)`
+- `createGraphAdapterRuntime(store)` and `createGraphAdapter(store)` ->
+  `createSchemaBoundGraphAdapter({ store, schema })`; the handle is its `graph`.
+  An adapter can no longer be created without a schema.
 - `adapter.ingestNormalizedPayload(payload)` -> `adapter.ingest.normalized(payload)`
 - `adapter.readEntity(...)` -> `adapter.query.bucket(bucketKey).entityRecord(id)`
 - `adapter.readRelationIds(...)` -> `adapter.query.bucket(bucketKey).relationIdList(id, relationPath)`

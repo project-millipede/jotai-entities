@@ -6,29 +6,6 @@ export type AdapterStore = Pick<
   'get' | 'set' | 'sub'
 >;
 
-type RelationArrayLike = readonly unknown[] | unknown[] | undefined;
-
-/**
- * Names of the relation-id fields on an entity.
- *
- * - Entity with known fields: the keys whose value is an array.
- * - Entity with a string index signature (an adapter created without a bucket
- *   map, or a bucket typed as plain `EntityRecord`): any `string`. There are no
- *   known fields to pick from, and filtering an index signature by value type
- *   would leave `never`, which makes every relation call uncallable.
- */
-export type RelationPath<TEntity extends EntityRecord> =
-  string extends keyof TEntity
-    ? string
-    : Extract<
-        {
-          [K in keyof TEntity]-?: TEntity[K] extends RelationArrayLike
-            ? K
-            : never;
-        }[keyof TEntity],
-        string
-      >;
-
 /**
  * Type-level tag for a bucket map that states its list relation paths.
  *
@@ -39,8 +16,8 @@ export type RelationPath<TEntity extends EntityRecord> =
  * Why a symbol here, when `INPUT_TYPE_ANCHOR` on a schema is a plain optional
  * field:
  * - An optional field cannot tell a tagged map from an untagged one. Every
- *   bucket map would match `WithRelationPaths`, and a plain adapter would
- *   lose its relation paths (`never`).
+ *   bucket map would match `WithRelationPaths`, and the string-keyed map the
+ *   runtime is typed with would lose its relation paths (`never`).
  * - A required field would be one of the map's string keys, so it would
  *   count as a bucket: `bucket('RELATION_PATHS_ANCHOR')` would be accepted,
  *   with the paths map as its "entity record".
@@ -55,9 +32,8 @@ declare const RELATION_PATHS: unique symbol;
  *
  *   type Buckets = { posts: Post } & WithRelationPaths<{ posts: 'comments' }>;
  *
- * The schema-bound adapters build their bucket maps this way, from the schema.
- * It is not meant for a plain `createGraphAdapter`: without a schema the
- * runtime cannot enforce what the types would then claim.
+ * The adapters build their bucket maps this way, from the schema they are
+ * bound to, so the types claim exactly what the runtime enforces.
  */
 export type WithRelationPaths<TPaths> = {
   readonly [RELATION_PATHS]: TPaths;
@@ -66,10 +42,12 @@ export type WithRelationPaths<TPaths> = {
 /**
  * The list relation paths of one bucket.
  *
- * - Bucket map tagged with `WithRelationPaths` (bound to a schema): exactly
- *   the paths the schema declares for that bucket; `never` for a bucket the
- *   schema does not describe.
- * - Untagged bucket map: derived from the entity type, see `RelationPath`.
+ * - Bucket map tagged with `WithRelationPaths` (what an adapter gets from its
+ *   schema): exactly the paths the schema declares for that bucket; `never`
+ *   for a bucket the schema does not describe.
+ * - Untagged bucket map: any `string`. This is the string-keyed map the
+ *   runtime itself is typed with; which paths are relations is decided there
+ *   by the schema at runtime, never read off an entity's field types.
  */
 export type BucketRelationPath<
   TBuckets extends EntityBucketMap,
@@ -79,7 +57,7 @@ export type BucketRelationPath<
     ? K extends keyof TPaths
       ? Extract<TPaths[K], string>
       : never
-    : RelationPath<TBuckets[K]>;
+    : string;
 
 export type EntityRecord = Record<string, unknown>;
 

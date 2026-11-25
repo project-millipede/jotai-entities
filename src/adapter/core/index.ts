@@ -1,29 +1,10 @@
-import type { AdapterStore } from '../common/types';
-import { buildGraphAdapter } from './runtime';
-import type {
-  GraphAdapterHandle,
-  GraphBucketMap,
-  GraphAdapterOptions
-} from './types';
-
 /**
- * Create a stable graph adapter handle.
- * The returned handle has fixed sections:
- * - ingest
- * - query
- * - selectors
- * - crud
- * - debug
+ * Public entry of the graph adapter.
+ *
+ * An adapter is always created from a schema, with
+ * `createSchemaBoundGraphAdapter` or `createRegistryBoundGraphAdapter`. The
+ * schema is what tells the adapter which fields of an entity are relations.
  */
-export function createGraphAdapter<
-  TBuckets extends GraphBucketMap = GraphBucketMap,
-  TResult = unknown
->(
-  store: AdapterStore,
-  options?: GraphAdapterOptions
-): GraphAdapterHandle<TBuckets, TResult> {
-  return buildGraphAdapter<TBuckets, TResult>({ store, options });
-}
 
 export * from './types';
 export * from './schema-bound';

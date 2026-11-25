@@ -34,13 +34,10 @@ export type AdapterRegistry = {
   options?: AdapterOptions;
 
   /**
-   * Relations as declared by the schema this adapter is bound to.
-   *
-   * - Present: the schema decides which fields are relations.
-   * - Absent: the adapter was created without a schema and falls back to
-   *   treating every array of strings in an entity as a relation.
+   * Relations as declared by the schema this adapter is bound to. The schema
+   * alone decides which fields are relations; nothing is read off the data.
    */
-  relationResolver?: RelationResolver;
+  relationResolver: RelationResolver;
   entityTypeKeysAtom: PrimitiveAtom<string[]>;
   rootResultAtom: PrimitiveAtom<unknown>;
 
@@ -82,8 +79,8 @@ export const entityRegistryKey = (entityType: string, id: string): string => {
 };
 
 export const createAdapterRegistry = (
-  options?: AdapterOptions,
-  relationResolver?: RelationResolver
+  options: AdapterOptions | undefined,
+  relationResolver: RelationResolver
 ): AdapterRegistry => {
   return {
     options,

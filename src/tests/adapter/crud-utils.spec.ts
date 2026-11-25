@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { createStore } from 'jotai/vanilla';
-import { createGraphAdapter } from '../../adapter';
+import { createSeedGraphAdapter } from '../shared/graph-schema';
 import type { TestScenario } from '../shared/types';
 
 type CreateScenarioInput = {
@@ -96,7 +96,7 @@ describe('adapter CRUD utils', () => {
     ];
 
     test.for(scenarios)('[$id] $description', ({ input, expected }) => {
-      const { crud } = createGraphAdapter(createStore());
+      const { crud } = createSeedGraphAdapter(createStore());
 
       const result = crud.create({
         bucketKey: input.bucketKey,
@@ -147,7 +147,7 @@ describe('adapter CRUD utils', () => {
     ];
 
     test.for(scenarios)('[$id] $description', ({ input, expected }) => {
-      const { crud } = createGraphAdapter(createStore());
+      const { crud } = createSeedGraphAdapter(createStore());
 
       if (input.seedEntity) {
         crud.create({
@@ -193,7 +193,7 @@ describe('adapter CRUD utils', () => {
     ];
 
     test.for(scenarios)('[$id] $description', ({ input, expected }) => {
-      const adapter = createGraphAdapter(createStore());
+      const adapter = createSeedGraphAdapter(createStore());
       const { crud } = adapter;
 
       crud.create({
@@ -254,7 +254,7 @@ describe('adapter CRUD utils', () => {
     ];
 
     test.for(scenarios)('[$id] $description', ({ input, expected }) => {
-      const adapter = createGraphAdapter(createStore());
+      const adapter = createSeedGraphAdapter(createStore());
       const { crud } = adapter;
 
       crud.create({
@@ -315,7 +315,7 @@ describe('adapter CRUD utils', () => {
     ];
 
     test.for(scenarios)('[$id] $description', ({ input, expected }) => {
-      const { crud } = createGraphAdapter(createStore());
+      const { crud } = createSeedGraphAdapter(createStore());
 
       if (input.seedEntity) {
         crud.create({
@@ -375,7 +375,7 @@ describe('adapter CRUD utils', () => {
     ];
 
     test.for(scenarios)('[$id] $description', ({ input, expected }) => {
-      const { crud } = createGraphAdapter(createStore());
+      const { crud } = createSeedGraphAdapter(createStore());
 
       if (input.seedEntity) {
         crud.create({

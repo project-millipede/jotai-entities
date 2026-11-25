@@ -7,11 +7,11 @@ import { act, cleanup, render } from '@testing-library/react';
 import { Provider, useAtomValue } from 'jotai';
 import { createStore } from 'jotai/vanilla';
 
+import type { EntityCrudUtils } from '../../../adapter';
 import {
-  createGraphAdapter,
-  type EntityCrudUtils,
-  type GraphAdapterHandle
-} from '../../../adapter';
+  createSeedGraphAdapter,
+  type SeedGraphAdapter
+} from '../../shared/graph-schema';
 import { seedGraph } from '../graph-seed';
 import {
   createRenderCounts,
@@ -25,8 +25,9 @@ type ReactRenderScenarioInput = {
 };
 
 /**
- * Entity fields are `unknown` on an adapter without a bucket map. A field is
- * rendered when it is a string and left out otherwise.
+ * Entity fields are `unknown` on a widely typed adapter (see
+ * `createSeedGraphAdapter`). A field is rendered when it is a string and left
+ * out otherwise.
  */
 const asText = (value: unknown): string | undefined => {
   return typeof value === 'string' ? value : undefined;
@@ -37,7 +38,7 @@ const asText = (value: unknown): string | undefined => {
  * rerender isolation per mutation scenario.
  */
 const renderTrackedViews = (
-  adapter: GraphAdapterHandle,
+  adapter: SeedGraphAdapter,
   counts: RenderCounts
 ): void => {
   const p1EntityAtom = adapter.selectors.entityAtom('posts', 'p1');
@@ -164,7 +165,7 @@ describe('adapter React render isolation', () => {
 
   test.for(scenarios)('[$id] $description', ({ input, expected }) => {
     const counts = createRenderCounts();
-    const adapter = createGraphAdapter(createStore());
+    const adapter = createSeedGraphAdapter(createStore());
     const crud = adapter.crud;
 
     seedGraph(adapter);
