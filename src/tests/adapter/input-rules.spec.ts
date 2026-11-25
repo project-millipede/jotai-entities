@@ -344,3 +344,237 @@ describe('a bucket the schema does not describe', () => {
     ).not.toThrow();
   });
 });
+
+type RejectedEntity = {
+  id: string;
+  /** The key the entity sits under in the `posts` bucket of the payload. */
+  key: string;
+  entity: Record<string, unknown>;
+  message: string;
+};
+
+const rejectedPayloadEntities: RejectedEntity[] = [
+  {
+    id: 'an id that is a number',
+    key: '7',
+    entity: { id: 7, title: 'Post 7', comments: [] },
+    message: 'Entity "posts": the id must be a string, got number.'
+  },
+  {
+    id: 'no id',
+    key: 'p9',
+    entity: { title: 'Post 9', comments: [] },
+    message: 'Entity "posts": the id must be a string, got undefined.'
+  },
+  {
+    id: 'an id that differs from its key',
+    key: 'p9',
+    entity: { id: 'p8', title: 'Post 9', comments: [] },
+    message: 'Entity "posts": the id "p8" does not match its key "p9".'
+  },
+  {
+    id: 'the empty string as key and id',
+    key: '',
+    entity: { id: '', title: 'Post', comments: [] },
+    message: 'Entity "posts": the id must not be an empty string.'
+  },
+  {
+    id: 'a declared list that holds a number',
+    key: 'p9',
+    entity: { id: 'p9', title: 'Post 9', comments: ['c1', 7] },
+    message:
+      'Entity "posts": the list "comments" must hold string ids, got number at index 1.'
+  },
+  {
+    id: 'a declared list that holds the empty string',
+    key: 'p9',
+    entity: { id: 'p9', title: 'Post 9', comments: [''] },
+    message:
+      'Entity "posts": the list "comments" must hold string ids, got an empty string at index 0.'
+  },
+  {
+    id: 'a declared list that is a single id',
+    key: 'p9',
+    entity: { id: 'p9', title: 'Post 9', comments: 'c1' },
+    message:
+      'Entity "posts": the list "comments" must be a list of string ids, got string.'
+  },
+  {
+    id: 'a declared list that is an object',
+    key: 'p9',
+    entity: { id: 'p9', title: 'Post 9', comments: { add: ['c1'] } },
+    message:
+      'Entity "posts": the list "comments" must be a list of string ids, got object.'
+  }
+];
+
+describe('the entities of an ingested payload', () => {
+  test.for(rejectedPayloadEntities)(
+    'rejects $id and stores nothing of the payload',
+    ({ key, entity, message }) => {
+      const { adapter, events, snapshot } = createSeededAdapter();
+      const before = snapshot();
+
+      expect(() =>
+        adapter.ingest.normalized({
+          entities: {
+            // Valid entities before the faulty one: not stored either.
+            users: { u9: { id: 'u9', name: 'Grace' } },
+            posts: {
+              p8: { id: 'p8', title: 'Post 8', comments: [] },
+              [key]: entity
+            }
+          },
+          result: 'p8'
+        })
+      ).toThrow(new TypeError(message));
+
+      expect(snapshot()).toEqual(before);
+      expect(events).toEqual([]);
+    }
+  );
+
+  test('a declared list that is missing or null means "no list"', () => {
+    const { adapter } = createSeededAdapter();
+
+    adapter.ingest.normalized({
+      entities: {
+        posts: {
+          p8: { id: 'p8', title: 'Post 8' },
+          p9: { id: 'p9', title: 'Post 9', comments: null }
+        }
+      },
+      result: undefined
+    });
+
+    const posts = adapter.query.bucket('posts');
+    expect(posts.entityRecord('p8')).toEqual({ id: 'p8', title: 'Post 8' });
+    expect(posts.entityRecord('p9')).toEqual({
+      id: 'p9',
+      title: 'Post 9',
+      comments: null
+    });
+    expect(posts.relationIdList('p8', 'comments')).toEqual([]);
+    expect(posts.relationIdList('p9', 'comments')).toEqual([]);
+  });
+
+  test('a field the schema does not declare as a list may hold anything', () => {
+    const { adapter } = createSeededAdapter();
+
+    adapter.ingest.normalized({
+      entities: {
+        posts: {
+          p9: { id: 'p9', title: 'Post 9', comments: [], tags: [1, 'a', 'a', null] }
+        }
+      },
+      result: undefined
+    });
+
+    expect(adapter.query.bucket('posts').entityRecord('p9')).toEqual({
+      id: 'p9',
+      title: 'Post 9',
+      comments: [],
+      tags: [1, 'a', 'a', null]
+    });
+  });
+});
+
+type RejectedPartial = {
+  id: string;
+  partial: Record<string, unknown>;
+  message: string;
+};
+
+const rejectedPartials: RejectedPartial[] = [
+  {
+    id: 'a declared list that holds a number',
+    partial: { comments: ['c1', 7] },
+    message:
+      'Entity "posts": the list "comments" must hold string ids, got number at index 1.'
+  },
+  {
+    id: 'a declared list that is a single id',
+    partial: { comments: 'c1' },
+    message:
+      'Entity "posts": the list "comments" must be a list of string ids, got string.'
+  }
+];
+
+type PartialWrite = {
+  name: string;
+  /** The id of the post the write targets. */
+  postId: string;
+  run: (
+    adapter: SeedGraphAdapter,
+    postId: string,
+    partial: Record<string, unknown>
+  ) => unknown;
+};
+
+/** Every CRUD write that takes a record, for a stored and for a new post. */
+const partialWrites: PartialWrite[] = [
+  {
+    name: 'crud.create of a new entity',
+    postId: 'p9',
+    run: (adapter, id, entity) =>
+      adapter.crud.create({ bucketKey: 'posts', id, entity })
+  },
+  {
+    name: 'crud.update of a stored entity',
+    postId: 'p1',
+    run: (adapter, id, partial) =>
+      adapter.crud.update({ bucketKey: 'posts', id, partial })
+  },
+  {
+    name: 'crud.upsert of a stored entity',
+    postId: 'p1',
+    run: (adapter, id, partial) =>
+      adapter.crud.upsert({ bucketKey: 'posts', id, partial })
+  },
+  {
+    name: 'crud.upsert of a new entity',
+    postId: 'p9',
+    run: (adapter, id, partial) =>
+      adapter.crud.upsert({ bucketKey: 'posts', id, partial })
+  }
+];
+
+describe('the record handed to a CRUD write', () => {
+  for (const { name, postId, run } of partialWrites) {
+    test.for(rejectedPartials)(
+      `[${name}] rejects $id`,
+      ({ partial, message }) => {
+        const { adapter, events, snapshot } = createSeededAdapter();
+        const before = snapshot();
+
+        expect(() => run(adapter, postId, partial)).toThrow(
+          new TypeError(message)
+        );
+
+        // Nothing is left behind, not even an empty new entity.
+        expect(snapshot()).toEqual(before);
+        expect(events).toEqual([]);
+      }
+    );
+  }
+
+  test('null on a declared list is stored and means "no list"', () => {
+    const { adapter } = createSeededAdapter();
+
+    expect(
+      adapter.crud.update({
+        bucketKey: 'posts',
+        id: 'p1',
+        partial: { comments: null }
+      })
+    ).toBe(true);
+
+    const posts = adapter.query.bucket('posts');
+    expect(posts.entityRecord('p1')).toEqual({
+      id: 'p1',
+      title: 'Post 1',
+      comments: null
+    });
+    expect(posts.relationIdList('p1', 'comments')).toEqual([]);
+  });
+});

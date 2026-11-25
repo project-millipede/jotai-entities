@@ -1,6 +1,12 @@
-import type { RelationResolver } from './schema-relations';
-import { describeValueKind, stringKeysOf } from '../../utils/type-utils';
-import { isArray } from '../../utils/guards';
+import { getValueAtPath } from './entity-store';
+import {
+  declaredListRelationPaths,
+  type RelationResolver
+} from './schema-relations';
+import type { EntityRecord } from './types';
+import { assertEntityId } from '../../normalizer/utils';
+import { describeValueKind } from '../../utils/type-utils';
+import { isArray, isPlainObject, isRecord } from '../../utils/guards';
 
 /**
  * Input rules: what the adapter accepts at its entry points.
@@ -49,32 +55,146 @@ export const assertKnownBucket = (
 };
 
 /**
- * Checks the buckets of a normalized payload before any of it is stored.
+ * Checks that an entity of a payload carries the id it is stored under.
  *
- * 1. Every bucket the payload names has to be described by the schema.
- * 2. The whole payload is checked first, so a payload that breaks a rule
+ * 1. The key is what the entity is found by, so it has to be an id: a string
+ *    with content.
+ * 2. The entity's own `id` has to be present and equal to that key. Two
+ *    different ids for one entity would make it unclear which one a reader
+ *    gets.
+ *
+ * @param bucketKey - The bucket the entity sits in.
+ * @param key - The key the entity sits under inside that bucket.
+ * @param entity - The entity record.
+ * @returns Nothing.
+ * @throws {TypeError} When the key or the entity's `id` is not an id, or when
+ *   the two differ.
+ *
+ * @example
+ * assertEntityKeyMatchesId('posts', 'p1', { id: 'p1', title: 'Post 1' });
+ * // passes
+ * assertEntityKeyMatchesId('posts', 'p1', { id: 'p2', title: 'Post 1' });
+ * // TypeError: Entity "posts": the id "p2" does not match its key "p1".
+ * assertEntityKeyMatchesId('posts', 'p1', { title: 'Post 1' });
+ * // TypeError: Entity "posts": the id must be a string, got undefined.
+ */
+export const assertEntityKeyMatchesId = (
+  bucketKey: string,
+  key: string,
+  entity: EntityRecord
+): void => {
+  const { id } = entity;
+
+  assertEntityId(bucketKey, key);
+  assertEntityId(bucketKey, id);
+
+  if (id !== key) {
+    throw new TypeError(
+      `Entity "${bucketKey}": the id "${id}" does not match its key "${key}".`
+    );
+  }
+};
+
+/**
+ * Checks the fields of an entity that the schema declares as list relations.
+ *
+ * 1. A declared field that is missing, `undefined` or `null` means "no list"
+ *    and is accepted.
+ * 2. Any other value has to be a list of string ids (`assertRelationIds`). A
+ *    value that is not is never stored as plain data in the place of a list.
+ * 3. Fields the schema does not declare as list relations are not looked at:
+ *    they are plain data and may hold anything.
+ *
+ * @param bucketKey - The bucket of the entity.
+ * @param entity - The entity record as it is about to be stored.
+ * @param declaredPaths - The list-relation paths the schema declares for the
+ *   bucket.
+ * @returns Nothing.
+ * @throws {TypeError} When a declared field holds something other than a
+ *   list of string ids.
+ *
+ * @example
+ * // The schema declares 'comments' as a list relation of posts.
+ * assertDeclaredLists('posts', { id: 'p1', comments: ['c1'] }, ['comments']);
+ * // passes
+ * assertDeclaredLists('posts', { id: 'p1', comments: null }, ['comments']);
+ * // passes: no list
+ * assertDeclaredLists('posts', { id: 'p1', tags: [1, 2] }, ['comments']);
+ * // passes: 'tags' is not declared
+ * assertDeclaredLists('posts', { id: 'p1', comments: 'c1' }, ['comments']);
+ * // TypeError: Entity "posts": the list "comments" must be a list of string
+ * // ids, got string.
+ */
+export const assertDeclaredLists = (
+  bucketKey: string,
+  entity: EntityRecord,
+  declaredPaths: readonly string[]
+): void => {
+  for (const relationPath of declaredPaths) {
+    const value = getValueAtPath(entity, relationPath);
+    if (value === undefined || value === null) {
+      continue;
+    }
+
+    assertRelationIds(bucketKey, relationPath, value);
+  }
+};
+
+/**
+ * Checks a normalized payload before any of it is stored.
+ *
+ * 1. The whole payload is checked first, so a payload that breaks a rule
  *    stores nothing: not the entities before the faulty one, and not the
  *    result.
+ * 2. Every bucket the payload names has to be described by the schema
+ *    (`assertKnownBucket`).
+ * 3. Every entity has to carry the id it is stored under
+ *    (`assertEntityKeyMatchesId`).
+ * 4. Every declared list relation of an entity has to be a list of string
+ *    ids, or be absent (`assertDeclaredLists`).
+ * 5. A bucket or an entity that is not a plain object is not checked. The
+ *    ingest skips those.
  *
  * @param relationResolver - The relations the bound schema declares.
  * @param buckets - The `entities` of the payload, by bucket key.
  * @returns Nothing.
- * @throws {TypeError} When the payload names a bucket the schema does not
- *   describe.
+ * @throws {TypeError} When the payload breaks one of the rules above.
  *
  * @example
  * assertIngestPayload(relationResolver, {
- *   posts: { p1: { id: 'p1', title: 'Post 1' } },
+ *   posts: { p1: { id: 'p1', title: 'Post 1', comments: ['c1'] } },
  *   drafts: { d1: { id: 'd1' } }
  * });
  * // TypeError: Bucket "drafts": the schema does not describe this bucket.
+ *
+ * @example
+ * assertIngestPayload(relationResolver, {
+ *   posts: { p1: { id: 'p1', title: 'Post 1', comments: ['c1', 7] } }
+ * });
+ * // TypeError: Entity "posts": the list "comments" must hold string ids, got
+ * // number at index 1.
  */
 export const assertIngestPayload = (
   relationResolver: RelationResolver,
   buckets: Record<string, unknown>
 ): void => {
-  for (const bucketKey of stringKeysOf(buckets)) {
+  for (const [bucketKey, bucket] of Object.entries(buckets)) {
     assertKnownBucket(relationResolver, bucketKey);
+
+    if (!isRecord(bucket)) {
+      continue;
+    }
+
+    const declaredPaths = declaredListRelationPaths(relationResolver, bucketKey);
+
+    for (const [key, entity] of Object.entries(bucket)) {
+      if (!isPlainObject(entity)) {
+        continue;
+      }
+
+      assertEntityKeyMatchesId(bucketKey, key, entity);
+      assertDeclaredLists(bucketKey, entity, declaredPaths);
+    }
   }
 };
 

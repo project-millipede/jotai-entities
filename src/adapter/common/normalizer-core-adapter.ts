@@ -4,7 +4,7 @@ import {
   syncEntityRelations,
   setValueAtPath
 } from './entity-store';
-import { assertIngestPayload } from './input-rules';
+import { assertDeclaredLists, assertIngestPayload } from './input-rules';
 import { applyNormalizedRelationOps } from './relation-store';
 import {
   declaredListRelationPaths,
@@ -276,17 +276,26 @@ export const ingestNormalizedPayload = (
  * 2. The entity is written only when the merge gave a different record. A
  *    partial that changes nothing leaves the stored reference as it is, so
  *    nobody reading the entity is notified.
- * 3. An entity that is not stored yet is created as `{ id }` first, then
- *    merged. The creation alone does not count as a change: a partial that
- *    adds nothing to `{ id }` gives `false`, and the entity exists afterwards.
- * 4. The merge itself is `mergeEntityRecord`, with the `options` of the patch.
- * 5. The relation lists are brought in line through `syncEntityRelations`.
+ * 3. The merged record is checked before anything is written
+ *    (`assertDeclaredLists`). A record that breaks the rule throws and leaves
+ *    the store as it was, also when the entity would have been new.
+ * 4. An entity that is not stored yet starts as `{ id }`: the partial is
+ *    merged into that record, and once the check has passed the entity is
+ *    created with it. The creation alone does not count as a change: a
+ *    partial that adds nothing to `{ id }` gives `false`, and the entity
+ *    exists afterwards.
+ * 5. The merge itself is `mergeEntityRecord`, with the `options` of the patch.
+ * 6. The relation lists are brought in line through `syncEntityRelations`.
+ * 7. The bucket key and the id of the patch are not checked here. The entry
+ *    points check them before they call this (`AssertEntityRefFn`).
  *
  * @param context - The store port, the schema's relations and the options.
  * @param patch - The bucket key and id of the entity, the partial record to
  *   merge in, and optional merge options.
  * @returns `true` when the stored record was replaced, `false` when the merge
  *   left it as it was.
+ * @throws {TypeError} When a declared list relation of the merged record is
+ *   not a list of string ids.
  *
  * @example
  * // stored: posts/p1 = { id: 'p1', title: 'Post 1', comments: ['c1'] }
@@ -318,20 +327,32 @@ export const applyEntityMergePatch = (
   patch: EntityMergePatch
 ): boolean => {
   const { store, relationResolver } = context;
+  const declaredPaths = declaredListRelationPaths(
+    relationResolver,
+    patch.bucketKey
+  );
 
-  const existingEntity = readOrCreateEntity(store, patch.bucketKey, patch.id);
+  // Merged and checked before the first write: a record that breaks an input
+  // rule leaves nothing behind, not even a new entity that holds only its id.
+  const storedEntity = store.readEntity(patch.bucketKey, patch.id);
+  const existingEntity: EntityRecord = storedEntity ?? { id: patch.id };
   const mergedEntity = mergeEntityRecord(
     existingEntity,
     patch.partial,
     patch.options
   );
+  assertDeclaredLists(patch.bucketKey, mergedEntity, declaredPaths);
+
+  if (storedEntity === undefined) {
+    store.writeEntity(patch.bucketKey, patch.id, existingEntity);
+  }
 
   const syncedEntity = syncEntityRelations(
     store,
     patch.bucketKey,
     patch.id,
     mergedEntity,
-    declaredListRelationPaths(relationResolver, patch.bucketKey)
+    declaredPaths
   );
 
   const changed = !Object.is(existingEntity, syncedEntity);
