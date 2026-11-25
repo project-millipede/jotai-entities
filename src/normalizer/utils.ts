@@ -28,7 +28,7 @@ export const isEntityId = (v: unknown): v is EntityId => {
  *    entity and the kind of value it got.
  * 2. An id is not empty. The empty string throws a `TypeError`.
  * 3. This is the one place that decides what an id is. `normalize` calls it
- *    for every entity.
+ *    for every entity, and the graph adapter for every id it is handed.
  *
  * @param entityKey - The key of the entity schema, which is also the name of
  *   its bucket, such as `users`. It is used in the message only.

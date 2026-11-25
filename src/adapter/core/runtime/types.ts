@@ -79,6 +79,24 @@ type BuildGraphRuntimeOutput<
 type IsListRelationPathFn = (bucketKey: string, relationPath: string) => boolean;
 
 /**
+ * Checks the bucket key and id an entry point was called with, and throws a
+ * `TypeError` when they cannot name an entity.
+ *
+ * 1. The id is checked by `assertEntityId`: a string with content.
+ * 2. It is called first, before the entry point reads or writes anything.
+ *
+ * @param bucketKey - The bucket the call names.
+ * @param id - The value the call hands in as the id.
+ * @returns Nothing.
+ *
+ * @example
+ * assertEntityRef('posts', 'p1');   // passes
+ * assertEntityRef('posts', 7);
+ * // TypeError: Entity "posts": the id must be a string, got number.
+ */
+type AssertEntityRefFn = (bucketKey: string, id: unknown) => void;
+
+/**
  * A graph adapter handle together with its loosely typed ingest entry point.
  * Internal: used by the schema-bound wrappers, never returned to consumers.
  */
@@ -106,5 +124,6 @@ export type {
   BuildGraphRuntimeOutput,
   BuildGraphRuntimeInput,
   GraphAdapterWithIngest,
-  IsListRelationPathFn
+  IsListRelationPathFn,
+  AssertEntityRefFn
 };

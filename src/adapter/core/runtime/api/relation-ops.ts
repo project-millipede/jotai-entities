@@ -12,25 +12,38 @@ import type {
   GraphRelationOpsApi
 } from '../../types';
 import type {
+  AssertEntityRefFn,
   GraphAdapterWritePrimitives,
   IsListRelationPathFn,
   ReadEntityFn
 } from '../types';
 
+import { assertRelationIds } from '../../../common/input-rules';
 import { hasTargetEntity } from '../utils';
 
 const buildRelationOps = <TBuckets extends GraphBucketMap>(input: {
   readEntity: ReadEntityFn<TBuckets>;
   writePrimitives: GraphAdapterWritePrimitives<TBuckets>;
   isListRelationPath: IsListRelationPathFn;
+  assertEntityRef: AssertEntityRefFn;
 }): GraphRelationOpsApi<TBuckets> => {
-  const { readEntity, writePrimitives, isListRelationPath } = input;
+  const { readEntity, writePrimitives, isListRelationPath, assertEntityRef } =
+    input;
 
   const applyRelationOperation = <K extends GraphBucketKey<TBuckets>>(
     relationInput: GraphRelationIdsWriteInput<TBuckets, K>,
     kind: 'append' | 'prepend' | 'remove' | 'replace',
     requireNonEmptyIds = true
   ): boolean => {
+    // Input rules first: a call that breaks one throws before anything is
+    // read, also where the operation would otherwise answer `false`.
+    assertEntityRef(relationInput.bucketKey, relationInput.id);
+    assertRelationIds(
+      relationInput.bucketKey,
+      relationInput.relationPath,
+      relationInput.ids
+    );
+
     if (requireNonEmptyIds && relationInput.ids.length === 0) {
       return false;
     }

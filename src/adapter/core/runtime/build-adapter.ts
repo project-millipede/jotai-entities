@@ -10,6 +10,7 @@ import { getValueAtPath } from '../../common/entity-store';
 import { createJotaiGraphStore } from '../../common/jotai-graph-store';
 import type { GraphWriteContext } from '../../common/normalizer-core-adapter';
 import { declaredListRelationPaths } from '../../common/schema-relations';
+import { assertEntityId } from '../../../normalizer/utils';
 import type { AdapterMutationEvent } from '../../common/types';
 import type { GraphAdapterHandle, GraphBucketMap } from '../types';
 import {
@@ -26,6 +27,7 @@ import {
   buildDebug
 } from './api';
 import type {
+  AssertEntityRefFn,
   ReadEntityFn,
   ReadRelationIdsFn,
   BuildGraphRuntimeOutput,
@@ -186,9 +188,15 @@ export function buildGraphAdapterWithIngest<
     return dedupeStringArray(fallbackPathValue);
   };
 
+  // The check every CRUD and relation operation runs first.
+  const assertEntityRef: AssertEntityRefFn = (bucketKey, id) => {
+    assertEntityId(bucketKey, id);
+  };
+
   const crud = buildCrud({
     readEntity,
-    writePrimitives
+    writePrimitives,
+    assertEntityRef
   });
 
   const query = buildQuery({
@@ -200,7 +208,8 @@ export function buildGraphAdapterWithIngest<
   const relationOps = buildRelationOps({
     readEntity,
     writePrimitives,
-    isListRelationPath
+    isListRelationPath,
+    assertEntityRef
   });
 
   const graph: GraphAdapterHandle<TBuckets, TResult> = {
