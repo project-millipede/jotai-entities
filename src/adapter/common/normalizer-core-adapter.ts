@@ -1,8 +1,9 @@
 import { mergeEntityRecord } from '../../merge-v2';
 import {
   getValueAtPath,
-  syncEntityRelations,
-  setValueAtPath
+  overlayRelations,
+  removeValueAtPath,
+  splitEntityRecord
 } from './entity-store';
 import { assertDeclaredLists, assertIngestPayload } from './input-rules';
 import { applyNormalizedRelationOps } from './relation-store';
@@ -10,7 +11,7 @@ import {
   declaredListRelationPaths,
   type RelationResolver
 } from './schema-relations';
-import type { GraphStore } from './store-port';
+import type { EntityLists, GraphStore } from './store-port';
 import type {
   AdapterOptions,
   DeleteEntityPatch,
@@ -138,38 +139,142 @@ export type GraphWriteContext = {
 };
 
 /**
- * Reads the stored entity, creating it first when there is none.
+ * What the store holds for one entity: its own fields, and its lists.
+ */
+type StoredEntity = {
+  fields: EntityRecord;
+  lists: EntityLists;
+};
+
+/** The lists of an entity that has none. Shared and never written to. */
+const NO_LISTS: EntityLists = new Map<string, string[]>();
+
+/**
+ * Reads what is stored for one entity.
  *
- * 1. An entity that exists is returned as it is stored.
- * 2. A new entity starts as `{ id }`. That record is written before anything
- *    else, so the entity exists, and is in its bucket's order, from this point
- *    on, whatever the caller writes afterwards.
- *
- * @param store - The store port to read from and, for a new entity, write to.
+ * @param store - The store port to read from.
  * @param bucketKey - The bucket the entity belongs to.
  * @param id - The id of the entity.
- * @returns The stored record, or the `{ id }` record that was just written.
+ * @returns The stored fields and lists, or `undefined` when the entity is
+ *   not stored.
  *
  * @example
- * // posts/p1 is stored as { id: 'p1', title: 'Post 1' }; posts/p9 is not stored.
- * readOrCreateEntity(store, 'posts', 'p1');
- * // => { id: 'p1', title: 'Post 1' }, nothing is written
- * readOrCreateEntity(store, 'posts', 'p9');
- * // => { id: 'p9' }, and posts/p9 now exists with that record
+ * readStoredEntity(store, 'posts', 'p1');
+ * // => { fields: { id: 'p1', title: 'Post 1' },
+ * //      lists: Map { 'comments' => ['c1'] } }
+ * readStoredEntity(store, 'posts', 'missing');
+ * // => undefined
  */
-const readOrCreateEntity = (
+const readStoredEntity = (
   store: GraphStore,
   bucketKey: string,
   id: string
-): EntityRecord => {
-  const storedEntity = store.readEntity(bucketKey, id);
-  if (storedEntity !== undefined) {
-    return storedEntity;
+): StoredEntity | undefined => {
+  const fields = store.readEntity(bucketKey, id);
+  if (fields === undefined) {
+    return undefined;
   }
 
-  const newEntity: EntityRecord = { id };
-  store.writeEntity(bucketKey, id, newEntity);
-  return newEntity;
+  return {
+    fields,
+    lists: store.readEntityLists(bucketKey, id) ?? NO_LISTS
+  };
+};
+
+/**
+ * What a write starts from: the stored entity, or `{ id }` without lists for
+ * an entity that is not stored yet.
+ *
+ * @param stored - What the store holds for the entity, if anything.
+ * @param id - The id of the entity.
+ * @returns The stored slices, or the slices of a new entity.
+ */
+const startingSlices = (
+  stored: StoredEntity | undefined,
+  id: string
+): StoredEntity => {
+  return stored ?? { fields: { id }, lists: NO_LISTS };
+};
+
+/**
+ * Stores a whole entity record as its slices, and leaves alone every slice
+ * that did not change.
+ *
+ * 1. The record is taken apart into its fields and its lists
+ *    (`splitEntityRecord`). This is the one place where a write that carries
+ *    both is split.
+ * 2. Fields equal to the stored ones, compared in depth, are handed to the
+ *    store with the stored reference. So is every list whose ids are equal.
+ *    The store replaces nothing it gets the same reference for, so nobody
+ *    reading an unchanged slice is notified.
+ * 3. Nothing is written at all when no slice changed, unless the entity is
+ *    new: a new entity is always created.
+ *
+ * @param store - The store port to write to.
+ * @param bucketKey - The bucket the entity belongs to.
+ * @param id - The id of the entity.
+ * @param stored - What the store holds for the entity, if anything.
+ * @param record - The whole record the entity should have.
+ * @param declaredPaths - The list-relation paths the schema declares for the
+ *   bucket.
+ * @returns `true` when a slice changed; `false` when every slice was equal
+ *   to what the entity started from (see `startingSlices`), also when the
+ *   entity was created.
+ *
+ * @example
+ * // stored: fields { id: 'p1', title: 'Post 1' }, lists { comments: ['c1'] }
+ * writeEntityRecord(
+ *   store, 'posts', 'p1', stored,
+ *   { id: 'p1', title: 'New', comments: ['c1'] },
+ *   ['comments']
+ * );
+ * // => true. The fields are replaced; 'comments' is passed with the stored
+ * //    array, so readers of the list are not notified.
+ *
+ * writeEntityRecord(
+ *   store, 'posts', 'p1', stored,
+ *   { id: 'p1', title: 'Post 1', comments: ['c1'] },
+ *   ['comments']
+ * );
+ * // => false, and nothing is written.
+ */
+const writeEntityRecord = (
+  store: GraphStore,
+  bucketKey: string,
+  id: string,
+  stored: StoredEntity | undefined,
+  record: EntityRecord,
+  declaredPaths: readonly string[]
+): boolean => {
+  const start = startingSlices(stored, id);
+  const next = splitEntityRecord(record, declaredPaths);
+
+  const fields = areEntityValuesEqual(start.fields, next.fields)
+    ? start.fields
+    : next.fields;
+
+  const lists = new Map<string, string[]>();
+  let listsChanged = start.lists.size !== next.lists.size;
+
+  for (const [relationPath, ids] of next.lists) {
+    const startIds = start.lists.get(relationPath);
+
+    if (startIds !== undefined && areStringArraysEqual(startIds, ids)) {
+      // Unchanged: hand the stored array back, not the equal new one.
+      lists.set(relationPath, startIds);
+      continue;
+    }
+
+    lists.set(relationPath, ids);
+    listsChanged = true;
+  }
+
+  const changed = !Object.is(fields, start.fields) || listsChanged;
+  if (changed || stored === undefined) {
+    store.writeEntity(bucketKey, id, fields, lists);
+  }
+
+  return changed;
 };
 
 /**
@@ -182,10 +287,13 @@ const readOrCreateEntity = (
  *    it holds replaces the stored value, a list of ids included, and a field
  *    it leaves out is kept. This is the merge `crud` applies, and the one
  *    `normalize` applies to copies inside one input.
- * 3. An entity whose merge changes nothing is not written, so nobody reading
- *    it is notified. Unchanged means equal by content, compared in depth.
- * 4. The relation lists of every entity are brought in line through
- *    `syncEntityRelations`, with the paths the schema declares for its bucket.
+ * 3. The merged entity is stored as its slices: its fields, and one list of
+ *    ids per list relation the schema declares (`writeEntityRecord`). A
+ *    slice equal to the stored one, compared by content, keeps its
+ *    reference, so nobody reading it is notified. An entity whose merge
+ *    changes nothing is not written at all.
+ * 4. The slices of one entity are stored in one write: a reader of the whole
+ *    entity is notified once, also when fields and lists both change.
  * 5. An entity that is not stored yet is created, and joins the end of its
  *    bucket's order.
  * 6. A bucket, or an entity, that is not a plain object is skipped.
@@ -212,7 +320,8 @@ const readOrCreateEntity = (
  *   result: ['p1', 'p2']
  * });
  * // posts/p1: equal to the stored entity, not written, nobody is notified
- * // posts/p2: created; the order of 'posts' is now ['p1', 'p2']
+ * // posts/p2: created with fields { id: 'p2', title: 'Post 2' } and the
+ * //           empty list 'comments'; the order of 'posts' is ['p1', 'p2']
  * // result:   ['p1', 'p2']
  *
  * @example
@@ -222,7 +331,8 @@ const readOrCreateEntity = (
  *   result: undefined
  * });
  * // posts/p1 = { id: 'p1', title: 'Post 1', comments: ['c3'] }
- * // The title is kept; the list is replaced, not joined.
+ * // The title is kept; the list is replaced, not joined. Only the list
+ * // 'comments' was written: the fields kept their reference.
  * // result:   undefined
  */
 export const ingestNormalizedPayload = (
@@ -254,19 +364,19 @@ export const ingestNormalizedPayload = (
         continue;
       }
 
-      const existingEntity = readOrCreateEntity(store, bucketKey, id);
+      const stored = readStoredEntity(store, bucketKey, id);
+      const start = startingSlices(stored, id);
+      const existingEntity = overlayRelations(start.fields, [...start.lists]);
       const mergedEntity = mergeEntityRecord(existingEntity, candidate);
-      const nextEntity = syncEntityRelations(
+
+      writeEntityRecord(
         store,
         bucketKey,
         id,
+        stored,
         mergedEntity,
         declaredPaths
       );
-
-      if (!areEntityValuesEqual(existingEntity, nextEntity)) {
-        store.writeEntity(bucketKey, id, nextEntity);
-      }
     }
   }
 
@@ -279,12 +389,14 @@ export const ingestNormalizedPayload = (
 /**
  * Merges a partial record into one entity and stores the outcome.
  *
- * 1. The returned boolean is the one answer to "did this write change the
- *    stored record?". The runtime builds its mutation event from it and does
+ * 1. The returned boolean is the one answer to "did this write change what
+ *    is stored?". The runtime builds its mutation event from it and does
  *    not read the entity before and after the write.
- * 2. The entity is written only when the merge gave a different record. A
- *    partial that changes nothing leaves the stored reference as it is, so
- *    nobody reading the entity is notified.
+ * 2. The merged entity is stored as its slices: its fields, and one list of
+ *    ids per list relation (`writeEntityRecord`). A slice equal to the
+ *    stored one, compared by content, keeps its reference. So a partial
+ *    whose values are already stored, a list with the same ids included,
+ *    writes nothing and notifies nobody.
  * 3. The merged record is checked before anything is written
  *    (`assertDeclaredLists`). A record that breaks the rule throws and leaves
  *    the store as it was, also when the entity would have been new.
@@ -293,16 +405,17 @@ export const ingestNormalizedPayload = (
  *    created with it. The creation alone does not count as a change: a
  *    partial that adds nothing to `{ id }` gives `false`, and the entity
  *    exists afterwards.
- * 5. The merge itself is `mergeEntityRecord`, with the `options` of the patch.
- * 6. The relation lists are brought in line through `syncEntityRelations`.
- * 7. The bucket key and the id of the patch are not checked here. The entry
+ * 5. The merge itself is `mergeEntityRecord`, with the `options` of the
+ *    patch. It works on the whole record: the stored fields joined with the
+ *    stored lists.
+ * 6. The bucket key and the id of the patch are not checked here. The entry
  *    points check them before they call this (`AssertEntityRefFn`).
  *
  * @param context - The store port, the schema's relations and the options.
  * @param patch - The bucket key and id of the entity, the partial record to
  *   merge in, and optional merge options.
- * @returns `true` when the stored record was replaced, `false` when the merge
- *   left it as it was.
+ * @returns `true` when a slice of the entity changed, `false` when every
+ *   value of the partial was already stored.
  * @throws {TypeError} When a declared list relation of the merged record is
  *   not a list of string ids.
  *
@@ -313,7 +426,15 @@ export const ingestNormalizedPayload = (
  *   id: 'p1',
  *   partial: { title: 'Post 1' }
  * });
- * // => false, posts/p1 is the same object as before
+ * // => false, nothing is written
+ *
+ * applyEntityMergePatch(context, {
+ *   bucketKey: 'posts',
+ *   id: 'p1',
+ *   partial: { title: 'Post 1', comments: ['c1'] }
+ * });
+ * // => false as well: the list is a new array, but its ids are the stored
+ * //    ones
  *
  * applyEntityMergePatch(context, {
  *   bucketKey: 'posts',
@@ -321,6 +442,7 @@ export const ingestNormalizedPayload = (
  *   partial: { title: 'New' }
  * });
  * // => true, posts/p1 = { id: 'p1', title: 'New', comments: ['c1'] }
+ * //    The fields are replaced; the list 'comments' keeps its array.
  *
  * @example
  * // posts/p9 is not stored.
@@ -343,8 +465,9 @@ export const applyEntityMergePatch = (
 
   // Merged and checked before the first write: a record that breaks an input
   // rule leaves nothing behind, not even a new entity that holds only its id.
-  const storedEntity = store.readEntity(patch.bucketKey, patch.id);
-  const existingEntity: EntityRecord = storedEntity ?? { id: patch.id };
+  const stored = readStoredEntity(store, patch.bucketKey, patch.id);
+  const start = startingSlices(stored, patch.id);
+  const existingEntity = overlayRelations(start.fields, [...start.lists]);
   const mergedEntity = mergeEntityRecord(
     existingEntity,
     patch.partial,
@@ -352,49 +475,38 @@ export const applyEntityMergePatch = (
   );
   assertDeclaredLists(patch.bucketKey, mergedEntity, declaredPaths);
 
-  if (storedEntity === undefined) {
-    store.writeEntity(patch.bucketKey, patch.id, existingEntity);
-  }
-
-  const syncedEntity = syncEntityRelations(
+  return writeEntityRecord(
     store,
     patch.bucketKey,
     patch.id,
+    stored,
     mergedEntity,
     declaredPaths
   );
-
-  const changed = !Object.is(existingEntity, syncedEntity);
-  if (changed) {
-    store.writeEntity(patch.bucketKey, patch.id, syncedEntity);
-  }
-
-  return changed;
 };
 
 /**
  * Changes one relation list of an entity and stores the outcome.
  *
- * 1. The returned boolean is `true` when the kept list or the entity record
- *    was replaced. The runtime builds its mutation event from it and does not
- *    read the ids before and after the write.
- * 2. The ids live in two places, and both are written: the list kept next to
- *    the entity, and the entity's field at `relationPath`. The field is set
- *    to the very array that is kept, so after the call both are one array.
- * 3. A consequence of point 2: a patch that changes no id still replaces the
- *    entity record once, when the field held an equal but different array,
- *    as it does after an ingest or an entity merge. The kept list is not
- *    replaced in that case, and nobody reading the list is notified.
- * 4. A list that is not kept yet is first stored with the ids the entity
- *    holds at that path, and only then changed.
+ * 1. The ids of a list are stored once, in the list kept next to the
+ *    entity. Only that list is written: the entity's fields keep their
+ *    reference, so a reader of the fields is not notified.
+ * 2. A patch that changes no id writes nothing and notifies nobody.
+ * 3. The returned boolean is `true` when something was stored. The runtime
+ *    builds its mutation event from it and does not read the ids before and
+ *    after the write.
+ * 4. A list that is not kept yet starts from the ids the fields hold at that
+ *    path, if they hold a list there, and is kept on its own from then on.
+ *    Starting to keep a list counts as a change, also when it stays empty.
  * 5. Duplicate ids in the patch are removed before it is applied.
- * 6. An entity that is not stored yet is created as `{ id }` first.
+ * 6. An entity that is not stored yet is created with `{ id }` as its
+ *    fields.
  *
  * @param context - The store port, the schema's relations and the options.
  * @param patch - The bucket key and id of the entity, the path of the list,
  *   and what to do with it: a `kind` with `ids`, or `add` and `remove`.
- * @returns `true` when the kept list or the entity record was replaced,
- *   `false` when both were left as they were.
+ * @returns `true` when the list was changed, started to be kept, or the
+ *   entity was created; `false` when nothing was stored.
  *
  * @example
  * // What each kind of patch makes of the kept list ['c1', 'c2']:
@@ -415,10 +527,8 @@ export const applyEntityMergePatch = (
  * };
  *
  * applyRelationOps(context, appendKnownId);
- * // => true: the ids are the same, but posts/p1 is replaced so that its
- * //    `comments` is the kept array. The list's readers are not notified.
- * applyRelationOps(context, appendKnownId);
- * // => false: nothing is written.
+ * // => false: the list holds 'c1' already, nothing is written and nobody
+ * //    is notified.
  *
  * @example
  * // posts/p5 is not stored.
@@ -437,55 +547,48 @@ export const applyRelationOps = (
 ): boolean => {
   const { store } = context;
 
-  const existingEntity = readOrCreateEntity(store, patch.bucketKey, patch.id);
-  const currentPathValue = getValueAtPath(existingEntity, patch.relationPath);
-  const fallbackIds = dedupeStringArray(
-    isStringArray(currentPathValue) ? currentPathValue : []
-  );
+  const stored = readStoredEntity(store, patch.bucketKey, patch.id);
+  const start = startingSlices(stored, patch.id);
+  const storedRelationIds = start.lists.get(patch.relationPath);
 
-  const storedLists = store.readEntityLists(patch.bucketKey, patch.id);
-  const storedRelationIds = storedLists?.get(patch.relationPath);
-  const trackedLists = new Map(storedLists ?? []);
+  // A list that is not kept yet starts from the ids the fields hold at that
+  // path, if they hold a list there at all.
+  const fieldValue = getValueAtPath(start.fields, patch.relationPath);
+  const existingRelationIds =
+    storedRelationIds ??
+    dedupeStringArray(isStringArray(fieldValue) ? fieldValue : []);
 
-  // A list that is not kept yet is first stored with the ids the entity
-  // holds at that path, and only then changed.
-  if (storedRelationIds === undefined) {
-    trackedLists.set(patch.relationPath, fallbackIds);
-    store.writeEntityLists(patch.bucketKey, patch.id, trackedLists);
-  }
-
-  const existingRelationIds = storedRelationIds ?? fallbackIds;
   const mergedRelationIds = resolveRelationIdsAfterPatch(
     existingRelationIds,
     patch
   );
-
   const relationIdsChanged = !areStringArraysEqual(
     existingRelationIds,
     mergedRelationIds
   );
-  const finalRelationIds = relationIdsChanged
-    ? mergedRelationIds
-    : existingRelationIds;
 
-  if (relationIdsChanged) {
-    const changedLists = new Map(trackedLists);
-    changedLists.set(patch.relationPath, mergedRelationIds);
-    store.writeEntityLists(patch.bucketKey, patch.id, changedLists);
+  // Nothing to store: the entity exists, the list is kept, and its ids are
+  // the ones the patch asks for.
+  if (
+    stored !== undefined &&
+    storedRelationIds !== undefined &&
+    !relationIdsChanged
+  ) {
+    return false;
   }
 
-  const updatedEntity = setValueAtPath(
-    existingEntity,
+  const lists = new Map(start.lists);
+  lists.set(
     patch.relationPath,
-    finalRelationIds
+    relationIdsChanged ? mergedRelationIds : existingRelationIds
   );
 
-  const entityChanged = !Object.is(updatedEntity, existingEntity);
-  if (entityChanged) {
-    store.writeEntity(patch.bucketKey, patch.id, updatedEntity);
-  }
+  // The list is kept on its own from here on, so the fields give the path up.
+  const fields = removeValueAtPath(start.fields, patch.relationPath);
 
-  return relationIdsChanged || entityChanged;
+  store.writeEntity(patch.bucketKey, patch.id, fields, lists);
+
+  return true;
 };
 
 /**

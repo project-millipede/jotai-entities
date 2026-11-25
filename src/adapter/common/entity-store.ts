@@ -1,10 +1,5 @@
-import type { GraphStore } from './store-port';
 import type { EntityRecord } from './types';
-import {
-  areStringArraysEqual,
-  dedupeStringArray,
-  isStringArray
-} from '../../utils/string-array';
+import { dedupeStringArray, isStringArray } from '../../utils/string-array';
 import { isPlainObject } from '../../utils/guards';
 
 /**
@@ -79,6 +74,55 @@ export const setValueAtPath = (
   };
 };
 
+/**
+ * Immutably removes the value at a dotted path from an entity record.
+ *
+ * 1. Only the last segment is removed: the objects on the way to it stay,
+ *    also when one of them is left empty.
+ * 2. The record itself is returned when there is nothing at the path.
+ *
+ * @param input - The record to remove from (not mutated).
+ * @param path - The dotted path of the value.
+ * @returns A record without that value, or `input` when it had none.
+ *
+ * @example
+ * removeValueAtPath({ id: 'p1', comments: ['c1'] }, 'comments');
+ * // => { id: 'p1' }
+ * removeValueAtPath({ id: 'p1', meta: { note: 'n', editors: ['u1'] } }, 'meta.editors');
+ * // => { id: 'p1', meta: { note: 'n' } }
+ * removeValueAtPath({ id: 'p1' }, 'comments');
+ * // => the same record
+ */
+export const removeValueAtPath = (
+  input: EntityRecord,
+  path: string
+): EntityRecord => {
+  const [head, ...tail] = parsePathSegments(path);
+  if (head === undefined || !Object.hasOwn(input, head)) {
+    return input;
+  }
+
+  const { [head]: headValue, ...rest } = input;
+
+  if (tail.length === 0) {
+    return rest;
+  }
+
+  if (!isPlainObject(headValue)) {
+    return input;
+  }
+
+  const updatedChild = removeValueAtPath(headValue, tail.join('.'));
+  if (Object.is(updatedChild, headValue)) {
+    return input;
+  }
+
+  return {
+    ...input,
+    [head]: updatedChild
+  };
+};
+
 export const overlayRelations = (
   baseEntity: EntityRecord,
   relationEntries: ReadonlyArray<readonly [string, string[]]>
@@ -110,102 +154,69 @@ export const resolveListRelationPaths = (
 };
 
 /**
- * Brings the lists kept for an entity in line with the list relations the
- * entity record holds.
+ * An entity record taken apart into the slices that are stored separately.
  *
- * 1. A list whose ids did not change keeps the stored array, so nobody
- *    reading that list is notified.
- * 2. The lists are written only when one of them changed, a path was added
- *    or dropped, or none were ever written for this entity.
- * 3. A kept list is dropped when the record no longer holds a list at its
- *    path.
- * 4. Duplicate ids are removed, in the kept list and in the returned record.
- *
- * @param store - The store port to read the kept lists from and write to.
- * @param bucketKey - The bucket the entity belongs to.
- * @param id - The id of the entity.
- * @param inputEntity - The entity record as it is about to be stored.
- * @param declaredPaths - The list-relation paths the schema declares for the
- *   bucket.
- * @returns The record with its relation lists free of duplicates; the given
- *   record itself when no list had any.
+ * 1. `fields`: the entity's own fields, everything that is not a list
+ *    relation.
+ * 2. `lists`: the ids of each list relation, by its path.
  *
  * @example
- * // kept lists of posts/p1: Map { 'comments' => ['c1'] }
- * const post = { id: 'p1', title: 'New title', comments: ['c1'] };
- *
- * syncEntityRelations(store, 'posts', 'p1', post, ['comments']) === post;
- * // => true, and nothing is written: the ids are the ones already kept.
- *
- * @example
- * // kept lists of posts/p1: Map { 'comments' => ['c1'] }
- * const post = { id: 'p1', comments: ['c1', 'c2', 'c2'] };
- *
- * syncEntityRelations(store, 'posts', 'p1', post, ['comments']);
- * // => { id: 'p1', comments: ['c1', 'c2'] }
- * // written: Map { 'comments' => ['c1', 'c2'] }
- *
- * @example
- * // kept lists of posts/p1: Map { 'comments' => ['c1', 'c2'] }
- * syncEntityRelations(store, 'posts', 'p1', { id: 'p1' }, ['comments']);
- * // => { id: 'p1' }
- * // written: an empty Map, the 'comments' list is dropped
+ * // { id: 'p1', title: 'Post 1', comments: ['c1'] } with 'comments' declared:
+ * const slices: EntitySlices = {
+ *   fields: { id: 'p1', title: 'Post 1' },
+ *   lists: new Map([['comments', ['c1']]])
+ * };
  */
-export const syncEntityRelations = (
-  store: GraphStore,
-  bucketKey: string,
-  id: string,
-  inputEntity: EntityRecord,
+export type EntitySlices = {
+  fields: EntityRecord;
+  lists: Map<string, string[]>;
+};
+
+/**
+ * Takes an entity record apart into its own fields and its lists.
+ *
+ * 1. A path counts as a list when the schema declares it and it holds a list
+ *    of string ids (`resolveListRelationPaths`). Its ids go to `lists`,
+ *    without duplicates, and the path is taken out of `fields`.
+ * 2. Everything else stays in `fields`: plain data, a declared path that
+ *    holds `null`, and arrays the schema does not declare.
+ * 3. A list inside a plain object leaves the rest of that object in
+ *    `fields`.
+ * 4. `overlayRelations(fields, [...lists])` gives the record back.
+ *
+ * @param record - The whole entity record.
+ * @param declaredPaths - The list-relation paths the schema declares for the
+ *   entity's bucket.
+ * @returns The fields and the lists of the record.
+ *
+ * @example
+ * splitEntityRecord(
+ *   {
+ *     id: 'p1',
+ *     tags: ['a', 'a'],
+ *     meta: { note: 'n', editors: ['u1', 'u1'] },
+ *     comments: ['c1']
+ *   },
+ *   ['comments', 'meta.editors']
+ * );
+ * // => {
+ * //   fields: { id: 'p1', tags: ['a', 'a'], meta: { note: 'n' } },
+ * //   lists: Map { 'comments' => ['c1'], 'meta.editors' => ['u1'] }
+ * // }
+ */
+export const splitEntityRecord = (
+  record: EntityRecord,
   declaredPaths: readonly string[]
-): EntityRecord => {
-  const relationPaths = resolveListRelationPaths(inputEntity, declaredPaths);
-  const storedLists = store.readEntityLists(bucketKey, id);
-  const nextLists = new Map<string, string[]>();
+): EntitySlices => {
+  const lists = new Map<string, string[]>();
+  let fields = record;
 
-  let listsChanged = false;
-  let normalizedEntity = inputEntity;
+  for (const relationPath of resolveListRelationPaths(record, declaredPaths)) {
+    const ids = getValueAtPath(record, relationPath);
 
-  for (const relationPath of relationPaths) {
-    const currentValue = getValueAtPath(normalizedEntity, relationPath);
-    const normalizedIds = dedupeStringArray(
-      isStringArray(currentValue) ? currentValue : []
-    );
-
-    if (
-      !isStringArray(currentValue) ||
-      !areStringArraysEqual(currentValue, normalizedIds)
-    ) {
-      normalizedEntity = setValueAtPath(
-        normalizedEntity,
-        relationPath,
-        normalizedIds
-      );
-    }
-
-    const storedIds = storedLists?.get(relationPath);
-    if (
-      storedIds !== undefined &&
-      areStringArraysEqual(storedIds, normalizedIds)
-    ) {
-      // Unchanged: hand the stored array back, not the equal new one, so the
-      // store leaves that list alone.
-      nextLists.set(relationPath, storedIds);
-      continue;
-    }
-
-    nextLists.set(relationPath, normalizedIds);
-    listsChanged = true;
+    lists.set(relationPath, dedupeStringArray(isStringArray(ids) ? ids : []));
+    fields = removeValueAtPath(fields, relationPath);
   }
 
-  const pathDropped =
-    storedLists !== undefined &&
-    [...storedLists.keys()].some(path => !nextLists.has(path));
-
-  // Written only when a list changed, a path was added or dropped, or no
-  // lists were ever written for this entity.
-  if (listsChanged || pathDropped || storedLists === undefined) {
-    store.writeEntityLists(bucketKey, id, nextLists);
-  }
-
-  return normalizedEntity;
+  return { fields, lists };
 };

@@ -5,6 +5,7 @@ import {
   ensureEntityRelationSlotAtom,
   type AdapterRegistry
 } from '../common/atom-graph-registry';
+import { overlayRelations } from '../common/entity-store';
 import type { EntityRecord } from '../common/types';
 import type { GraphAtomSelectors } from './types';
 import { createAtomCache, getOrCreateCachedAtom } from './cache';
@@ -50,15 +51,19 @@ export const createGraphSelectors = (
   const orderSelectorCache = createAtomCache<string[]>();
   const sizeSelectorCache = createAtomCache<number>();
   const entitySelectorCache = createAtomCache<EntityRecord | undefined>();
+  const entityFieldsSelectorCache = createAtomCache<EntityRecord | undefined>();
   const relationPathListSelectorCache = createAtomCache<string[]>();
   const relationIdListSelectorCache = createAtomCache<string[] | undefined>();
 
   /**
-   * The atom of one entity record.
+   * The atom of one whole entity record: its fields joined with its lists.
    *
    * 1. `undefined` while the entity does not exist; the record once it does.
-   * 2. It notifies when the record is replaced, and when the entity is
-   *    created or removed.
+   * 2. The record is derived, not stored: the fields and each list are kept
+   *    once, in their own atoms, and joined here.
+   * 3. It notifies when a field or the ids of a list change, and when the
+   *    entity is created or removed. A write that changes several slices of
+   *    the entity notifies once.
    *
    * @param entityType - The bucket the entity belongs to.
    * @param id - The id of the entity.
@@ -79,12 +84,60 @@ export const createGraphSelectors = (
       [entityType, id],
       () =>
         atom(get => {
-          const entitySlot = get(ensureEntitySlotAtom(registry, entityType, id));
-          if (!entitySlot) {
+          const fieldsAtom = get(ensureEntitySlotAtom(registry, entityType, id));
+          if (!fieldsAtom) {
             return undefined;
           }
 
-          return get(entitySlot);
+          const fields = get(fieldsAtom);
+          const listAtoms = get(
+            ensureEntityRelationSlotAtom(registry, entityType, id)
+          );
+          if (!listAtoms || listAtoms.size === 0) {
+            return fields;
+          }
+
+          // Joined on every change of a slice. The lists are put in with the
+          // very arrays their atoms hold: nothing is copied.
+          return overlayRelations(
+            fields,
+            [...listAtoms].map(([path, listAtom]) => [path, get(listAtom)])
+          );
+        })
+    );
+  };
+
+  /**
+   * The atom of the fields of one entity: its record without its lists.
+   *
+   * 1. `undefined` while the entity does not exist; the fields once it does.
+   * 2. It notifies when a field changes, and when the entity is created or
+   *    removed. A change of the ids in a list notifies nobody here.
+   * 3. A component that shows fields only should read this atom, not
+   *    `entityAtom`, to stay out of list changes.
+   *
+   * @param entityType - The bucket the entity belongs to.
+   * @param id - The id of the entity.
+   * @returns The atom of the entity's fields, the same one for the same
+   *   bucket and id.
+   *
+   * @example
+   * // stored: posts/p1 = { id: 'p1', title: 'Post 1', comments: ['c1'] }
+   * store.get(entityFieldsAtom('posts', 'p1'));
+   * // => { id: 'p1', title: 'Post 1' }
+   */
+  const entityFieldsAtom = (
+    entityType: string,
+    id: string
+  ): Atom<EntityRecord | undefined> => {
+    return getOrCreateCachedAtom(
+      entityFieldsSelectorCache,
+      [entityType, id],
+      () =>
+        atom(get => {
+          const fieldsAtom = get(ensureEntitySlotAtom(registry, entityType, id));
+
+          return fieldsAtom ? get(fieldsAtom) : undefined;
         })
     );
   };
@@ -226,8 +279,10 @@ export const createGraphSelectors = (
       [entityType, id, relationPath],
       () =>
         atom(get => {
-          const entity = get(entityAtom(entityType, id));
-          if (!entity) {
+          // Depends on whether the entity exists, not on its record: a
+          // change of a field does not run this again.
+          const entitySlot = get(ensureEntitySlotAtom(registry, entityType, id));
+          if (!entitySlot) {
             return undefined;
           }
 
@@ -254,6 +309,7 @@ export const createGraphSelectors = (
     orderAtom,
     sizeAtom,
     entityAtom,
+    entityFieldsAtom,
     relationPathListAtom,
     relationIdListAtom
   };

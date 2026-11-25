@@ -1,6 +1,36 @@
-import { atom, type PrimitiveAtom } from 'jotai/vanilla';
-import type { AdapterStore, EntityRecord } from './types';
+import {
+  atom,
+  type Getter,
+  type PrimitiveAtom,
+  type Setter
+} from 'jotai/vanilla';
+import type { EntityRecord } from './types';
 
+/**
+ * What the registry functions need to read and write atoms.
+ *
+ * 1. A Jotai store has both, so a store can be passed as it is.
+ * 2. So can the `get` and `set` a write atom receives. Everything written
+ *    through those belongs to one write: readers are notified once, when it
+ *    is complete.
+ *
+ * @example
+ * ensureEntityAtom(store, registry, 'posts', 'p1', record);
+ *
+ * const writeAtom = atom(null, (get, set) => {
+ *   ensureEntityAtom({ get, set }, registry, 'posts', 'p1', record);
+ * });
+ */
+export type AtomAccess = {
+  get: Getter;
+  set: Setter;
+};
+
+/**
+ * The atom of one entity's own fields: its record without its lists. Each
+ * list has its own atom (`RelationIdsAtom`); the whole record is derived
+ * from both and stored nowhere.
+ */
 export type EntityAtom = PrimitiveAtom<EntityRecord>;
 export type RelationIdsAtom = PrimitiveAtom<string[]>;
 export type EntityRelationMap = Map<string, RelationIdsAtom>;
@@ -273,7 +303,7 @@ export const ensureEntityRelationSlotAtom = (
  * store.get(registry.entityTypeKeysAtom);          // => ['posts']
  */
 const ensureEntityTypeKey = (
-  store: AdapterStore,
+  store: AtomAccess,
   registry: AdapterRegistry,
   entityType: string
 ): boolean => {
@@ -305,7 +335,7 @@ const ensureEntityTypeKey = (
  * store.get(registry.entityTypeKeysAtom);    // => ['posts']
  */
 export const ensureEntityTypeOrder = (
-  store: AdapterStore,
+  store: AtomAccess,
   registry: AdapterRegistry,
   entityType: string
 ): PrimitiveAtom<string[]> => {
@@ -335,7 +365,7 @@ export const ensureEntityTypeOrder = (
  * // => undefined, and the registry is unchanged
  */
 export const getEntityAtom = (
-  store: AdapterStore,
+  store: AtomAccess,
   registry: AdapterRegistry,
   entityType: string,
   id: string
@@ -379,7 +409,7 @@ export const getEntityAtom = (
  * store.get(first);    // => { id: 'p1', title: 'A' }
  */
 export const ensureEntityAtom = (
-  store: AdapterStore,
+  store: AtomAccess,
   registry: AdapterRegistry,
   entityType: string,
   id: string,
@@ -431,7 +461,7 @@ export const ensureEntityAtom = (
  * findEntitySlotAtom(registry, 'posts', 'p1');    // => the slot, it stays
  */
 export const removeEntity = (
-  store: AdapterStore,
+  store: AtomAccess,
   registry: AdapterRegistry,
   entityType: string,
   id: string

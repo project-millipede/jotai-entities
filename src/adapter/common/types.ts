@@ -61,6 +61,69 @@ export type BucketRelationPath<
 
 export type EntityRecord = Record<string, unknown>;
 
+/**
+ * The paths that continue below one key.
+ *
+ * @example
+ * type Below = PathsBelowKey<'comments' | 'meta.editors' | 'meta.owner', 'meta'>;
+ * // => 'editors' | 'owner'
+ */
+type PathsBelowKey<
+  TPaths extends string,
+  TKey
+> = TPaths extends `${TKey & string}.${infer TRest}` ? TRest : never;
+
+/**
+ * An object type without the values at the given dotted paths.
+ *
+ * 1. A path of one segment removes that key. A longer path removes the key
+ *    at its end and leaves the objects on the way to it.
+ * 2. Everything the paths do not reach keeps its exact type.
+ * 3. When the paths are not known (`string`), nothing can be removed and the
+ *    type is returned as it is.
+ *
+ * @example
+ * type Post = { id: string; meta: { note: string; editors: string[] }; comments: string[] };
+ *
+ * type Fields = OmitPaths<Post, 'comments' | 'meta.editors'>;
+ * // => { id: string; meta: { note: string } }
+ */
+export type OmitPaths<TObject, TPaths extends string> = string extends TPaths
+  ? TObject
+  : [TPaths] extends [never]
+    ? TObject
+    : TObject extends readonly unknown[]
+      ? TObject
+      : TObject extends object
+        ? {
+            [TKey in keyof TObject as TKey extends TPaths
+              ? never
+              : TKey]: [PathsBelowKey<TPaths, TKey>] extends [never]
+              ? TObject[TKey]
+              : OmitPaths<TObject[TKey], PathsBelowKey<TPaths, TKey>>;
+          }
+        : TObject;
+
+/**
+ * The fields of an entity of one bucket: its record without its list
+ * relations.
+ *
+ * 1. Bucket map that states its list relation paths (what an adapter gets
+ *    from its schema): the entity type without those paths.
+ * 2. Bucket map that does not: the entity type as it is, because which paths
+ *    are lists is then known at runtime only.
+ *
+ * @example
+ * // posts: { id: string; title: string; comments: string[] }, 'comments' is
+ * // declared as a list relation.
+ * type PostFields = EntityFieldsOf<Buckets, 'posts'>;
+ * // => { id: string; title: string }
+ */
+export type EntityFieldsOf<
+  TBuckets extends EntityBucketMap,
+  K extends BucketKey<TBuckets>
+> = OmitPaths<TBuckets[K], BucketRelationPath<TBuckets, K>>;
+
 export type EntityBucketMap = Record<string, EntityRecord>;
 
 export type BucketKey<TBuckets extends EntityBucketMap> = Extract<

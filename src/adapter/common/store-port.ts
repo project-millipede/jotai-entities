@@ -14,16 +14,23 @@ import type { EntityRecord } from './types';
  *    not change is passed with the SAME reference it was read with, and a
  *    binding replaces a stored value only when it gets a different reference.
  *
+ * 5. An entity is kept as separate slices, each stored once: its own fields,
+ *    and one list of ids per list relation. The whole entity record is never
+ *    stored; a reader that wants it joins the slices.
+ *
  * @example
  * // Append a comment id to posts/p1, using the port only.
+ * const fields = store.readEntity('posts', 'p1');
+ * // => { id: 'p1', title: 'Post 1' }
  * const lists = store.readEntityLists('posts', 'p1');
  * // => Map { 'comments' => ['c1'], 'meta.editors' => ['u1'] }
  *
  * const next = new Map(lists);
  * next.set('comments', ['c1', 'c2']);
- * store.writeEntityLists('posts', 'p1', next);
- * // 'comments' is replaced. 'meta.editors' was passed with the array it was
- * // read with, so it is left alone and nobody reading it is notified.
+ * store.writeEntity('posts', 'p1', fields, next);
+ * // 'comments' is replaced. The fields and 'meta.editors' were passed with
+ * // the references they were read with, so they are left alone and nobody
+ * // reading them is notified.
  */
 
 /**
@@ -53,38 +60,59 @@ export type EntityLists = ReadonlyMap<string, string[]>;
  */
 export type GraphStore = {
   /**
-   * Reads one entity.
+   * Reads the fields of one entity: its record without its lists.
    *
    * @param bucketKey - The bucket the entity belongs to, such as `posts`.
    * @param id - The id of the entity inside that bucket.
-   * @returns The stored record, or `undefined` when there is no such entity.
+   * @returns The stored fields, or `undefined` when there is no such entity.
    *
    * @example
    * store.readEntity('posts', 'p1');
-   * // => { id: 'p1', title: 'Post 1', comments: ['c1'] }
+   * // => { id: 'p1', title: 'Post 1' }
    * store.readEntity('posts', 'missing');
    * // => undefined
    */
   readEntity: (bucketKey: string, id: string) => EntityRecord | undefined;
 
   /**
-   * Stores one entity.
+   * Stores one entity: its fields and its lists, in one write.
    *
-   * 1. An entity that exists gets `record` as its new value.
-   * 2. An entity that does not exist yet is created: it joins the end of its
+   * 1. One write: a reader of the whole entity is notified once, and never
+   *    sees the new fields next to the old lists or the other way round.
+   * 2. `fields` is replaced only when it is a different reference from the
+   *    stored one; so is each list.
+   * 3. `lists` is the complete set: a new name is added, a stored name that
+   *    is missing is dropped. The set of names counts as changed only when a
+   *    name is added or dropped, or when no lists were written for this
+   *    entity before.
+   * 4. An entity that does not exist yet is created: it joins the end of its
    *    bucket's id order, and the bucket becomes known.
    *
    * @param bucketKey - The bucket the entity belongs to.
    * @param id - The id of the entity inside that bucket.
-   * @param record - The record to store.
+   * @param fields - The entity's own fields.
+   * @param lists - The complete set of lists the entity should have.
    * @returns Nothing.
    *
    * @example
+   * // stored: fields F, lists Map { 'comments' => A, 'votes' => B }
+   * store.writeEntity('posts', 'p1', F, new Map([['comments', A], ['tags', C]]));
+   * // fields:     same reference F, untouched
+   * // 'comments': same reference A, untouched
+   * // 'tags':     new name, added
+   * // 'votes':    missing, dropped
+   *
+   * @example
    * // posts holds p1 only.
-   * store.writeEntity('posts', 'p2', { id: 'p2', title: 'Post 2' });
+   * store.writeEntity('posts', 'p2', { id: 'p2', title: 'Post 2' }, new Map());
    * // posts now holds p1 and p2, in that order.
    */
-  writeEntity: (bucketKey: string, id: string, record: EntityRecord) => void;
+  writeEntity: (
+    bucketKey: string,
+    id: string,
+    fields: EntityRecord,
+    lists: EntityLists
+  ) => void;
 
   /**
    * Removes one entity together with its lists.
@@ -117,30 +145,6 @@ export type GraphStore = {
    * // => undefined
    */
   readEntityLists: (bucketKey: string, id: string) => EntityLists | undefined;
-
-  /**
-   * Makes the lists of one entity exactly `lists`.
-   *
-   * 1. A list is replaced only when its array is a different reference from
-   *    the stored one.
-   * 2. A name that is new is added; a stored name missing from `lists` is
-   *    dropped.
-   * 3. The set of names counts as changed only when a name is added or
-   *    dropped, or when no lists were written for this entity before.
-   *
-   * @param bucketKey - The bucket the entity belongs to.
-   * @param id - The id of the entity inside that bucket.
-   * @param lists - The complete set of lists the entity should have.
-   * @returns Nothing.
-   *
-   * @example
-   * // stored: Map { 'comments' => A, 'votes' => B }   (A and B are arrays)
-   * store.writeEntityLists('posts', 'p1', new Map([['comments', A], ['tags', C]]));
-   * // 'comments': same reference A, untouched
-   * // 'tags':     new name, added
-   * // 'votes':    missing, dropped
-   */
-  writeEntityLists: (bucketKey: string, id: string, lists: EntityLists) => void;
 
   /**
    * Reads the `result` of the payload that was ingested last.

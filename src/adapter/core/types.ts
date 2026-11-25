@@ -7,6 +7,7 @@ import type {
   BucketRelationPath,
   DeleteEntityPatch,
   EntityBucketMap,
+  EntityFieldsOf,
   EntityMergePatch,
   NormalizedPayload
 } from '../common/types';
@@ -70,13 +71,28 @@ export type GraphAtomSelectors<
   ) => Atom<number>;
 
   /**
-   * Atom of one entity record by entity type + id.
+   * Atom of one whole entity record by entity type + id: its fields joined
+   * with its lists. It notifies when either changes.
    * Example: `entityAtom('posts', 'p1')` => Atom<{ id: 'p1', ... } | undefined>.
    */
   entityAtom: <K extends GraphBucketKey<TBuckets>>(
     entityType: K,
     id: string
   ) => Atom<TBuckets[K] | undefined>;
+
+  /**
+   * Atom of the fields of one entity: its record without its list relations.
+   *
+   * 1. `undefined` while the entity does not exist.
+   * 2. A change of the ids in one of the entity's lists does not notify it.
+   *    Read this atom, not `entityAtom`, where only fields are shown.
+   *
+   * Example: `entityFieldsAtom('posts', 'p1')` => Atom<{ id: 'p1', title: '...' } | undefined>.
+   */
+  entityFieldsAtom: <K extends GraphBucketKey<TBuckets>>(
+    entityType: K,
+    id: string
+  ) => Atom<EntityFieldsOf<TBuckets, K> | undefined>;
 
   /**
    * Atom of relation-path names currently tracked for one entity.
