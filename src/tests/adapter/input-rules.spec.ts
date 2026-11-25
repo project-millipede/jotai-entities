@@ -273,3 +273,74 @@ describe('the ids handed to a relation operation', () => {
     );
   });
 });
+
+describe('a bucket the schema does not describe', () => {
+  const unknownBucket = new TypeError(
+    'Bucket "drafts": the schema does not describe this bucket.'
+  );
+
+  test.for(entityCalls)('[$name] rejects it', ({ run }) => {
+    const { adapter, events, snapshot } = createSeededAdapter();
+    const before = snapshot();
+
+    expect(() => run(adapter, 'drafts', 'd1')).toThrow(unknownBucket);
+
+    expect(snapshot()).toEqual(before);
+    expect(adapter.query.bucket('drafts').idList()).toEqual([]);
+    expect(events).toEqual([]);
+  });
+
+  test('[ingest.normalized] rejects it and stores nothing of the payload', () => {
+    const { adapter, events, snapshot } = createSeededAdapter();
+    const before = snapshot();
+
+    expect(() =>
+      adapter.ingest.normalized({
+        entities: {
+          // A described bucket first: it must not be stored either.
+          posts: { p9: { id: 'p9', title: 'Post 9', comments: [] } },
+          drafts: { d1: { id: 'd1', title: 'Draft 1' } }
+        },
+        result: 'p9'
+      })
+    ).toThrow(unknownBucket);
+
+    expect(snapshot()).toEqual(before);
+    expect(adapter.query.bucket('drafts').idList()).toEqual([]);
+    expect(events).toEqual([]);
+  });
+
+  test('the bucket is checked before the id', () => {
+    const { adapter } = createSeededAdapter();
+
+    expect(() =>
+      adapter.crud.read({ bucketKey: 'drafts', id: untyped(7) })
+    ).toThrow(unknownBucket);
+  });
+
+  test('a bucket that is only reached through another schema is described', () => {
+    const { adapter } = createSeededAdapter();
+
+    // `comments` is not a root of the seed schema; `posts` refers to it.
+    expect(
+      adapter.crud.create({
+        bucketKey: 'comments',
+        id: 'c9',
+        entity: { body: 'ninth' }
+      })
+    ).toBe(true);
+    expect(adapter.crud.read({ bucketKey: 'comments', id: 'c9' })).toEqual({
+      id: 'c9',
+      body: 'ninth'
+    });
+  });
+
+  test('a described bucket may be empty', () => {
+    const adapter = createSeedGraphAdapter(createStore());
+
+    expect(adapter.crud.read({ bucketKey: 'users', id: 'u1' })).toBeUndefined();
+    expect(() =>
+      adapter.ingest.normalized({ entities: { users: {} }, result: undefined })
+    ).not.toThrow();
+  });
+});

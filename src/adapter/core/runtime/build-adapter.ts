@@ -7,6 +7,7 @@
 
 import { createAdapterRegistry } from '../../common/atom-graph-registry';
 import { getValueAtPath } from '../../common/entity-store';
+import { assertKnownBucket } from '../../common/input-rules';
 import { createJotaiGraphStore } from '../../common/jotai-graph-store';
 import type { GraphWriteContext } from '../../common/normalizer-core-adapter';
 import { declaredListRelationPaths } from '../../common/schema-relations';
@@ -190,6 +191,7 @@ export function buildGraphAdapterWithIngest<
 
   // The check every CRUD and relation operation runs first.
   const assertEntityRef: AssertEntityRefFn = (bucketKey, id) => {
+    assertKnownBucket(input.relationResolver, bucketKey);
     assertEntityId(bucketKey, id);
   };
 

@@ -4,6 +4,7 @@ import {
   syncEntityRelations,
   setValueAtPath
 } from './entity-store';
+import { assertIngestPayload } from './input-rules';
 import { applyNormalizedRelationOps } from './relation-store';
 import {
   declaredListRelationPaths,
@@ -174,22 +175,26 @@ const readOrCreateEntity = (
 /**
  * Stores a normalized payload: every entity of every bucket, then the result.
  *
- * 1. An entity equal to the stored one is not written, so nobody reading it
+ * 1. The payload is checked against the input rules first
+ *    (`assertIngestPayload`). A payload that breaks one throws and stores
+ *    nothing.
+ * 2. An entity equal to the stored one is not written, so nobody reading it
  *    is notified. Equal means equal by content, compared in depth.
- * 2. An entity that differs replaces the stored one as a whole: a field the
+ * 3. An entity that differs replaces the stored one as a whole: a field the
  *    payload leaves out is gone afterwards.
- * 3. The relation lists of every entity are brought in line through
+ * 4. The relation lists of every entity are brought in line through
  *    `syncEntityRelations`, with the paths the schema declares for its bucket.
- * 4. An entity that is not stored yet is created, and joins the end of its
+ * 5. An entity that is not stored yet is created, and joins the end of its
  *    bucket's order.
- * 5. A bucket, or an entity, that is not a plain object is skipped.
- * 6. The payload's `result` is stored last, also when it is `undefined`.
+ * 6. A bucket, or an entity, that is not a plain object is skipped.
+ * 7. The payload's `result` is stored last, also when it is `undefined`.
  *    When `entities` is not an object, nothing is stored, the result included.
  *
  * @param context - The store port, the schema's relations and the options.
  * @param payload - The normalized payload: `entities` by bucket key and id,
  *   and the `result`.
  * @returns Nothing.
+ * @throws {TypeError} When the payload breaks an input rule.
  *
  * @example
  * // stored: posts/p1 = { id: 'p1', title: 'Post 1', comments: ['c1'] }
@@ -224,6 +229,10 @@ export const ingestNormalizedPayload = (
   if (!isRecord(buckets)) {
     return;
   }
+
+  // Checked as a whole before the first write: a payload that breaks an input
+  // rule stores nothing.
+  assertIngestPayload(relationResolver, buckets);
 
   for (const bucketKey of stringKeysOf(buckets)) {
     const bucket = buckets[bucketKey];
