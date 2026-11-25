@@ -170,6 +170,50 @@ const readOrCreateEntity = (
   return newEntity;
 };
 
+/**
+ * Stores a normalized payload: every entity of every bucket, then the result.
+ *
+ * 1. An entity equal to the stored one is not written, so nobody reading it
+ *    is notified. Equal means equal by content, compared in depth.
+ * 2. An entity that differs replaces the stored one as a whole: a field the
+ *    payload leaves out is gone afterwards.
+ * 3. The relation lists of every entity are brought in line through
+ *    `syncEntityRelations`, with the paths the schema declares for its bucket.
+ * 4. An entity that is not stored yet is created, and joins the end of its
+ *    bucket's order.
+ * 5. A bucket, or an entity, that is not a plain object is skipped.
+ * 6. The payload's `result` is stored last, also when it is `undefined`.
+ *    When `entities` is not an object, nothing is stored, the result included.
+ *
+ * @param context - The store port, the schema's relations and the options.
+ * @param payload - The normalized payload: `entities` by bucket key and id,
+ *   and the `result`.
+ * @returns Nothing.
+ *
+ * @example
+ * // stored: posts/p1 = { id: 'p1', title: 'Post 1', comments: ['c1'] }
+ * ingestNormalizedPayload(context, {
+ *   entities: {
+ *     posts: {
+ *       p1: { id: 'p1', title: 'Post 1', comments: ['c1'] },
+ *       p2: { id: 'p2', title: 'Post 2', comments: [] }
+ *     }
+ *   },
+ *   result: ['p1', 'p2']
+ * });
+ * // posts/p1: equal to the stored entity, not written, nobody is notified
+ * // posts/p2: created; the order of 'posts' is now ['p1', 'p2']
+ * // result:   ['p1', 'p2']
+ *
+ * @example
+ * // stored: posts/p1 = { id: 'p1', title: 'Post 1', comments: ['c1'] }
+ * ingestNormalizedPayload(context, {
+ *   entities: { posts: { p1: { id: 'p1', comments: ['c1'] } } },
+ *   result: undefined
+ * });
+ * // posts/p1 = { id: 'p1', comments: ['c1'] }, the title is gone
+ * // result:   undefined
+ */
 export const ingestNormalizedPayload = (
   context: GraphWriteContext,
   payload: IngestPayload
@@ -213,18 +257,56 @@ export const ingestNormalizedPayload = (
   store.writeResult(payload.result);
 };
 
+/**
+ * Merges a partial record into one entity and stores the outcome.
+ *
+ * 1. The returned boolean is the one answer to "did this write change the
+ *    stored record?". The runtime builds its mutation event from it and does
+ *    not read the entity before and after the write.
+ * 2. The entity is written only when the merge gave a different record. A
+ *    partial that changes nothing leaves the stored reference as it is, so
+ *    nobody reading the entity is notified.
+ * 3. An entity that is not stored yet is created as `{ id }` first, then
+ *    merged. The creation alone does not count as a change: a partial that
+ *    adds nothing to `{ id }` gives `false`, and the entity exists afterwards.
+ * 4. The merge itself is `mergeEntityRecord`, with the `options` of the patch.
+ * 5. The relation lists are brought in line through `syncEntityRelations`.
+ *
+ * @param context - The store port, the schema's relations and the options.
+ * @param patch - The bucket key and id of the entity, the partial record to
+ *   merge in, and optional merge options.
+ * @returns `true` when the stored record was replaced, `false` when the merge
+ *   left it as it was.
+ *
+ * @example
+ * // stored: posts/p1 = { id: 'p1', title: 'Post 1', comments: ['c1'] }
+ * applyEntityMergePatch(context, {
+ *   bucketKey: 'posts',
+ *   id: 'p1',
+ *   partial: { title: 'Post 1' }
+ * });
+ * // => false, posts/p1 is the same object as before
+ *
+ * applyEntityMergePatch(context, {
+ *   bucketKey: 'posts',
+ *   id: 'p1',
+ *   partial: { title: 'New' }
+ * });
+ * // => true, posts/p1 = { id: 'p1', title: 'New', comments: ['c1'] }
+ *
+ * @example
+ * // posts/p9 is not stored.
+ * applyEntityMergePatch(context, {
+ *   bucketKey: 'posts',
+ *   id: 'p9',
+ *   partial: { id: 'p9' }
+ * });
+ * // => false, and posts/p9 = { id: 'p9' } exists now
+ */
 export const applyEntityMergePatch = (
   context: GraphWriteContext,
   patch: EntityMergePatch
 ): boolean => {
-  /**
-   * Strategy:
-   * The write layer is the single source of truth for "did this mutation
-   * actually change observable state?".
-   *
-   * Returning this boolean lets runtime emit events without read-before/read-after
-   * probes around the write path.
-   */
   const { store, relationResolver } = context;
 
   const existingEntity = readOrCreateEntity(store, patch.bucketKey, patch.id);
@@ -250,18 +332,69 @@ export const applyEntityMergePatch = (
   return changed;
 };
 
+/**
+ * Changes one relation list of an entity and stores the outcome.
+ *
+ * 1. The returned boolean is `true` when the kept list or the entity record
+ *    was replaced. The runtime builds its mutation event from it and does not
+ *    read the ids before and after the write.
+ * 2. The ids live in two places, and both are written: the list kept next to
+ *    the entity, and the entity's field at `relationPath`. The field is set
+ *    to the very array that is kept, so after the call both are one array.
+ * 3. A consequence of point 2: a patch that changes no id still replaces the
+ *    entity record once, when the field held an equal but different array,
+ *    as it does after an ingest or an entity merge. The kept list is not
+ *    replaced in that case, and nobody reading the list is notified.
+ * 4. A list that is not kept yet is first stored with the ids the entity
+ *    holds at that path, and only then changed.
+ * 5. Duplicate ids in the patch are removed before it is applied.
+ * 6. An entity that is not stored yet is created as `{ id }` first.
+ *
+ * @param context - The store port, the schema's relations and the options.
+ * @param patch - The bucket key and id of the entity, the path of the list,
+ *   and what to do with it: a `kind` with `ids`, or `add` and `remove`.
+ * @returns `true` when the kept list or the entity record was replaced,
+ *   `false` when both were left as they were.
+ *
+ * @example
+ * // What each kind of patch makes of the kept list ['c1', 'c2']:
+ * // { kind: 'append',  ids: ['c2', 'c3'] }   => ['c1', 'c2', 'c3']
+ * // { kind: 'prepend', ids: ['c2', 'c0'] }   => ['c2', 'c0', 'c1']
+ * // { kind: 'remove',  ids: ['c1'] }         => ['c2']
+ * // { kind: 'replace', ids: ['c9'] }         => ['c9']
+ * // { add: ['c3'], remove: ['c1'] }          => ['c2', 'c3']
+ *
+ * @example
+ * // stored after an ingest: posts/p1 = { id: 'p1', comments: ['c1'] }
+ * const appendKnownId: RelationOpsPatch = {
+ *   kind: 'append',
+ *   bucketKey: 'posts',
+ *   id: 'p1',
+ *   relationPath: 'comments',
+ *   ids: ['c1']
+ * };
+ *
+ * applyRelationOps(context, appendKnownId);
+ * // => true: the ids are the same, but posts/p1 is replaced so that its
+ * //    `comments` is the kept array. The list's readers are not notified.
+ * applyRelationOps(context, appendKnownId);
+ * // => false: nothing is written.
+ *
+ * @example
+ * // posts/p5 is not stored.
+ * applyRelationOps(context, {
+ *   kind: 'append',
+ *   bucketKey: 'posts',
+ *   id: 'p5',
+ *   relationPath: 'comments',
+ *   ids: ['c1']
+ * });
+ * // => true, posts/p5 = { id: 'p5', comments: ['c1'] }
+ */
 export const applyRelationOps = (
   context: GraphWriteContext,
   patch: RelationOpsPatch
 ): boolean => {
-  /**
-   * Strategy:
-   * Compute both relation-level and entity-path-level changes here, then return
-   * one aggregated "changed" signal.
-   *
-   * Runtime can consume this signal directly instead of re-reading relation ids
-   * before and after the operation for event diffing.
-   */
   const { store } = context;
 
   const existingEntity = readOrCreateEntity(store, patch.bucketKey, patch.id);
@@ -315,6 +448,28 @@ export const applyRelationOps = (
   return relationIdsChanged || entityChanged;
 };
 
+/**
+ * Removes one entity and, when asked to, tells the caller's cascade hook.
+ *
+ * 1. The removal is the store port's `removeEntity`: the record and its lists
+ *    go, and the id leaves its bucket's order.
+ * 2. `options.onDeleteCascade` is called only when all three hold: an entity
+ *    was really removed, the patch sets `cascade`, and the hook is given.
+ * 3. Nothing else is deleted here. What a cascade removes is decided by the
+ *    hook.
+ *
+ * @param context - The store port, the schema's relations and the options.
+ * @param patch - The bucket key and id of the entity, and whether the cascade
+ *   hook is to be told.
+ * @returns `true` when an entity was removed, `false` when there was none.
+ *
+ * @example
+ * // stored: posts/p1; options.onDeleteCascade is given.
+ * deleteEntityPatch(context, { bucketKey: 'posts', id: 'p1', cascade: true });
+ * // => true, and the hook is called with { bucketKey: 'posts', id: 'p1' }
+ * deleteEntityPatch(context, { bucketKey: 'posts', id: 'p1', cascade: true });
+ * // => false, already gone; the hook is not called again
+ */
 export const deleteEntityPatch = (
   context: GraphWriteContext,
   patch: DeleteEntityPatch

@@ -66,10 +66,44 @@ export type AdapterRegistry = {
   >;
 };
 
+/**
+ * Builds the key under which the registry keeps the slots of one entity.
+ *
+ * 1. The key is the bucket and the id joined by a colon.
+ * 2. The parts are not escaped, so two different pairs can give one key when
+ *    a bucket or an id contains a colon.
+ *
+ * @param entityType - The bucket the entity belongs to.
+ * @param id - The id of the entity.
+ * @returns The registry key.
+ *
+ * @example
+ * entityRegistryKey('posts', 'p1');
+ * // => 'posts:p1'
+ * entityRegistryKey('a:b', 'c') === entityRegistryKey('a', 'b:c');
+ * // => true, both are 'a:b:c'
+ */
 export const entityRegistryKey = (entityType: string, id: string): string => {
   return `${entityType}:${id}`;
 };
 
+/**
+ * Creates an empty registry for one adapter.
+ *
+ * 1. The two atoms every adapter has are created here: the list of buckets,
+ *    empty, and the last result, `undefined`.
+ * 2. The three maps start empty and are filled as buckets and entities are
+ *    first asked for or written.
+ *
+ * @returns A registry that holds no bucket and no entity.
+ *
+ * @example
+ * const registry = createAdapterRegistry();
+ *
+ * store.get(registry.entityTypeKeysAtom);   // => []
+ * store.get(registry.rootResultAtom);       // => undefined
+ * registry.entitySlots.size;                // => 0
+ */
 export const createAdapterRegistry = (): AdapterRegistry => {
   return {
     entityTypeKeysAtom: atom<string[]>([]),
@@ -84,6 +118,22 @@ export const createAdapterRegistry = (): AdapterRegistry => {
   };
 };
 
+/**
+ * Returns the atom that holds the id order of a bucket, creating it when
+ * there is none.
+ *
+ * 1. The same bucket always gives the same atom.
+ * 2. A new order atom holds an empty list. Creating it does not make the
+ *    bucket known; `ensureEntityTypeOrder` does that.
+ *
+ * @param registry - The registry of the adapter.
+ * @param entityType - The bucket.
+ * @returns The order atom of the bucket.
+ *
+ * @example
+ * ensureOrderAtom(registry, 'posts') === ensureOrderAtom(registry, 'posts');
+ * // => true
+ */
 export const ensureOrderAtom = (
   registry: AdapterRegistry,
   entityType: string
@@ -97,6 +147,26 @@ export const ensureOrderAtom = (
   return orderAtom;
 };
 
+/**
+ * Returns the slot of an entity, creating it when there is none.
+ *
+ * 1. The same bucket and id always give the same slot atom, whether the
+ *    entity exists or not. That is what lets a reader subscribe before the
+ *    entity arrives, and stay subscribed after it is removed.
+ * 2. The slot holds the entity's atom while the entity exists, and
+ *    `undefined` otherwise. A new slot holds `undefined`.
+ *
+ * @param registry - The registry of the adapter.
+ * @param entityType - The bucket the entity belongs to.
+ * @param id - The id of the entity.
+ * @returns The slot atom of the entity.
+ *
+ * @example
+ * const slotAtom = ensureEntitySlotAtom(registry, 'posts', 'p1');
+ *
+ * store.get(slotAtom);
+ * // => undefined before posts/p1 is written, its entity atom afterwards
+ */
 export const ensureEntitySlotAtom = (
   registry: AdapterRegistry,
   entityType: string,
@@ -113,6 +183,26 @@ export const ensureEntitySlotAtom = (
   return entitySlotAtom;
 };
 
+/**
+ * Returns the slot that holds the list atoms of an entity, creating it when
+ * there is none.
+ *
+ * 1. The same bucket and id always give the same slot atom.
+ * 2. The slot holds a map from list name to that list's atom, or `undefined`
+ *    when no lists were written for the entity. A new slot holds `undefined`.
+ *
+ * @param registry - The registry of the adapter.
+ * @param entityType - The bucket the entity belongs to.
+ * @param id - The id of the entity.
+ * @returns The slot atom for the entity's list atoms.
+ *
+ * @example
+ * const listSlotAtom = ensureEntityRelationSlotAtom(registry, 'posts', 'p1');
+ *
+ * store.get(listSlotAtom);
+ * // => undefined before lists are written for posts/p1, afterwards for
+ * //    example Map { 'comments' => <atom of ['c1']> }
+ */
 export const ensureEntityRelationSlotAtom = (
   registry: AdapterRegistry,
   entityType: string,
@@ -129,6 +219,19 @@ export const ensureEntityRelationSlotAtom = (
   return relationSlotAtom;
 };
 
+/**
+ * Adds a bucket to the list of known buckets, unless it is in it already.
+ *
+ * @param store - The Jotai store that holds the list.
+ * @param registry - The registry of the adapter.
+ * @param entityType - The bucket.
+ * @returns `true` when the bucket was added, `false` when it was known.
+ *
+ * @example
+ * ensureEntityTypeKey(store, registry, 'posts');   // => true
+ * ensureEntityTypeKey(store, registry, 'posts');   // => false
+ * store.get(registry.entityTypeKeysAtom);          // => ['posts']
+ */
 const ensureEntityTypeKey = (
   store: AdapterStore,
   registry: AdapterRegistry,
@@ -143,6 +246,24 @@ const ensureEntityTypeKey = (
   return true;
 };
 
+/**
+ * Makes a bucket known and returns the atom that holds its id order.
+ *
+ * 1. The order atom is created when there is none.
+ * 2. The bucket joins the list of known buckets, also while it holds no
+ *    entity yet.
+ *
+ * @param store - The Jotai store that holds the values.
+ * @param registry - The registry of the adapter.
+ * @param entityType - The bucket.
+ * @returns The order atom of the bucket.
+ *
+ * @example
+ * const orderAtom = ensureEntityTypeOrder(store, registry, 'posts');
+ *
+ * store.get(orderAtom);                      // => []
+ * store.get(registry.entityTypeKeysAtom);    // => ['posts']
+ */
 export const ensureEntityTypeOrder = (
   store: AdapterStore,
   registry: AdapterRegistry,
@@ -159,6 +280,20 @@ export const ensureEntityTypeOrder = (
   return orderAtom;
 };
 
+/**
+ * Looks up the atom of an entity without creating anything.
+ *
+ * @param store - The Jotai store that holds the slot.
+ * @param registry - The registry of the adapter.
+ * @param entityType - The bucket the entity belongs to.
+ * @param id - The id of the entity.
+ * @returns The entity's atom, or `undefined` when the entity was never
+ *   written or has been removed.
+ *
+ * @example
+ * getEntityAtom(store, registry, 'posts', 'missing');
+ * // => undefined, and the registry is unchanged
+ */
 export const getEntityAtom = (
   store: AdapterStore,
   registry: AdapterRegistry,
@@ -175,6 +310,36 @@ export const getEntityAtom = (
   return store.get(entitySlotAtom);
 };
 
+/**
+ * Returns the atom of an entity, creating the entity when it does not exist.
+ *
+ * 1. An entity that exists keeps its atom and its value: `initialRecord` is
+ *    ignored.
+ * 2. A new entity gets an atom holding `initialRecord`, and that atom is put
+ *    into the entity's slot, so readers of the slot are notified.
+ * 3. The id joins the end of its bucket's order unless it is in it, and the
+ *    bucket becomes known.
+ *
+ * @param store - The Jotai store that holds the values.
+ * @param registry - The registry of the adapter.
+ * @param entityType - The bucket the entity belongs to.
+ * @param id - The id of the entity.
+ * @param initialRecord - The record a new entity starts with.
+ * @returns The entity's atom.
+ *
+ * @example
+ * const first = ensureEntityAtom(store, registry, 'posts', 'p1', {
+ *   id: 'p1',
+ *   title: 'A'
+ * });
+ * const second = ensureEntityAtom(store, registry, 'posts', 'p1', {
+ *   id: 'p1',
+ *   title: 'B'
+ * });
+ *
+ * first === second;    // => true
+ * store.get(first);    // => { id: 'p1', title: 'A' }
+ */
 export const ensureEntityAtom = (
   store: AdapterStore,
   registry: AdapterRegistry,
@@ -202,6 +367,31 @@ export const ensureEntityAtom = (
   return entityAtom;
 };
 
+/**
+ * Removes an entity from the store.
+ *
+ * 1. The entity's slot is set to `undefined`, so readers of the slot are
+ *    notified and see that the entity is gone.
+ * 2. The id leaves its bucket's order, and the slot of the entity's list
+ *    atoms is set to `undefined`.
+ * 3. A bucket that loses its last entity leaves the list of known buckets.
+ * 4. The registry keeps the two slots and the order atom. An entity that
+ *    returns gets a new atom in the same slot.
+ *
+ * @param store - The Jotai store that holds the values.
+ * @param registry - The registry of the adapter.
+ * @param entityType - The bucket the entity belongs to.
+ * @param id - The id of the entity.
+ * @returns `true` when an entity was removed, `false` when there was none.
+ *
+ * @example
+ * // stored: posts/p1, the only entity of 'posts'.
+ * removeEntity(store, registry, 'posts', 'p1');   // => true
+ * removeEntity(store, registry, 'posts', 'p1');   // => false, already gone
+ *
+ * store.get(registry.entityTypeKeysAtom);         // => []
+ * registry.entitySlots.has('posts:p1');           // => true, the slot stays
+ */
 export const removeEntity = (
   store: AdapterStore,
   registry: AdapterRegistry,

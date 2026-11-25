@@ -46,6 +46,28 @@ import type {
  * (string-keyed) bucket map, is what the body is checked against. This is the
  * single place where the adapter's bucket and result types are asserted
  * instead of derived. Nothing below it needs a cast.
+ *
+ * What it builds, in the order of the body:
+ *
+ * 1. The Jotai side: a registry, and the store port on top of it.
+ * 2. The write context: that port, the schema's relations and the options.
+ *    It is all the write rules get.
+ * 3. The read side: the selectors and the debug API, built on the registry.
+ * 4. The write primitives and the ingest entry point, built on the write
+ *    context.
+ *
+ * @param input - The Jotai store, the adapter options and the relations the
+ *   bound schema declares.
+ * @returns The runtime (store, selectors, the atoms for the bucket list and
+ *   the last result), the debug API, the write primitives, the ingest entry
+ *   point and the check for declared list-relation paths.
+ *
+ * @example
+ * const { writePrimitives, ingestPayload } = buildGraphRuntime<Buckets, Result>({
+ *   store: createStore(),
+ *   options: undefined,
+ *   relationResolver: createRelationResolver([postSchema])
+ * });
  */
 function buildGraphRuntime<TBuckets extends GraphBucketMap, TResult>(
   input: BuildGraphRuntimeInput

@@ -15,17 +15,41 @@ import type { AdapterMutationEvent, EntityBucketMap } from '../../common/types';
 import { ADAPTER_MUTATION_KIND as mutationKind } from '../../common/types';
 import type { GraphAdapterWritePrimitives } from './types';
 
+/**
+ * Builds the three write primitives the CRUD and relation APIs are made of.
+ *
+ * 1. Each primitive runs one write rule and reports it: the rule's boolean
+ *    goes into the mutation event and is returned to the caller.
+ * 2. Whether something changed is decided by the write rule alone. Nothing
+ *    here reads the store before or after a write to find out.
+ * 3. An event is emitted for every call, also when nothing changed. The
+ *    event then carries `changed: false` or `deleted: false`.
+ *
+ * @param input - What the primitives are built from.
+ * @param input.writeContext - The store port, the schema's relations and the
+ *   options, handed to every write rule.
+ * @param input.emitMutation - Called once per write with its mutation event.
+ * @returns `applyEntityMergePatch`, `applyRelationOps` and `deleteEntity`.
+ *
+ * @example
+ * const { applyEntityMergePatch } = buildWritePrimitives({
+ *   writeContext,
+ *   emitMutation: event => events.push(event)
+ * });
+ *
+ * // stored: posts/p1 = { id: 'p1', title: 'Post 1' }
+ * applyEntityMergePatch({
+ *   bucketKey: 'posts',
+ *   id: 'p1',
+ *   partial: { title: 'Post 1' }
+ * });
+ * // => false
+ * // events: [{ kind: 'entity.merge', bucketKey: 'posts', id: 'p1', changed: false }]
+ */
 const buildWritePrimitives = <TBuckets extends EntityBucketMap>(input: {
   writeContext: GraphWriteContext;
   emitMutation: (event: AdapterMutationEvent) => void;
 }): GraphAdapterWritePrimitives<TBuckets> => {
-  /**
-   * Strategy:
-   * Delegate change detection to common write operations and reuse their boolean
-   * result for mutation events.
-   *
-   * This avoids duplicated read-before/read-after probes in runtime wrappers.
-   */
   const { writeContext, emitMutation } = input;
 
   return {

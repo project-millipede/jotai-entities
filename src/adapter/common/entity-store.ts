@@ -109,6 +109,48 @@ export const resolveListRelationPaths = (
   );
 };
 
+/**
+ * Brings the lists kept for an entity in line with the list relations the
+ * entity record holds.
+ *
+ * 1. A list whose ids did not change keeps the stored array, so nobody
+ *    reading that list is notified.
+ * 2. The lists are written only when one of them changed, a path was added
+ *    or dropped, or none were ever written for this entity.
+ * 3. A kept list is dropped when the record no longer holds a list at its
+ *    path.
+ * 4. Duplicate ids are removed, in the kept list and in the returned record.
+ *
+ * @param store - The store port to read the kept lists from and write to.
+ * @param bucketKey - The bucket the entity belongs to.
+ * @param id - The id of the entity.
+ * @param inputEntity - The entity record as it is about to be stored.
+ * @param declaredPaths - The list-relation paths the schema declares for the
+ *   bucket.
+ * @returns The record with its relation lists free of duplicates; the given
+ *   record itself when no list had any.
+ *
+ * @example
+ * // kept lists of posts/p1: Map { 'comments' => ['c1'] }
+ * const post = { id: 'p1', title: 'New title', comments: ['c1'] };
+ *
+ * syncEntityRelations(store, 'posts', 'p1', post, ['comments']) === post;
+ * // => true, and nothing is written: the ids are the ones already kept.
+ *
+ * @example
+ * // kept lists of posts/p1: Map { 'comments' => ['c1'] }
+ * const post = { id: 'p1', comments: ['c1', 'c2', 'c2'] };
+ *
+ * syncEntityRelations(store, 'posts', 'p1', post, ['comments']);
+ * // => { id: 'p1', comments: ['c1', 'c2'] }
+ * // written: Map { 'comments' => ['c1', 'c2'] }
+ *
+ * @example
+ * // kept lists of posts/p1: Map { 'comments' => ['c1', 'c2'] }
+ * syncEntityRelations(store, 'posts', 'p1', { id: 'p1' }, ['comments']);
+ * // => { id: 'p1' }
+ * // written: an empty Map, the 'comments' list is dropped
+ */
 export const syncEntityRelations = (
   store: GraphStore,
   bucketKey: string,

@@ -27,6 +27,35 @@ import { getCurrentTimeMs } from '../utils';
  */
 type IngestPayloadFn = (payload: IngestPayload) => void;
 
+/**
+ * Builds the ingest entry point of an adapter.
+ *
+ * 1. One function does the work: it stores the payload through the ingest
+ *    rule, then emits one `ingest` event.
+ * 2. That function is returned twice: as `api.normalized`, typed for the
+ *    public handle, and as `ingestPayload`, typed for any payload shape (see
+ *    `IngestPayloadFn`).
+ * 3. The event names the buckets of the payload and how long the write took.
+ *    It is emitted for every ingest, also when nothing changed.
+ *
+ * @param input - What the entry point is built from.
+ * @param input.writeContext - The store port, the schema's relations and the
+ *   options, handed to the ingest rule.
+ * @param input.emitMutation - Called once per ingest with its event.
+ * @returns The public ingest API and the loosely typed entry point.
+ *
+ * @example
+ * const { api } = buildIngest({
+ *   writeContext,
+ *   emitMutation: event => events.push(event)
+ * });
+ *
+ * api.normalized({
+ *   entities: { posts: { p1: { id: 'p1', title: 'Post 1' } } },
+ *   result: ['p1']
+ * });
+ * // events: [{ kind: 'ingest', bucketKeys: ['posts'], startedAtMs, endedAtMs, durationMs }]
+ */
 const buildIngest = (input: {
   writeContext: GraphWriteContext;
   emitMutation: (event: AdapterMutationEvent) => void;
