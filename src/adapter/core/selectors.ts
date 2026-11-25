@@ -140,7 +140,13 @@ export const createGraphSelectors = (
     );
   };
 
+  // Derived, so that a reader can follow them but cannot write to them.
+  const resultAtom = atom(get => get(registry.rootResultAtom));
+  const bucketKeysAtom = atom(get => get(registry.entityTypeKeysAtom));
+
   return {
+    resultAtom,
+    bucketKeysAtom,
     orderAtom,
     sizeAtom,
     entityAtom,

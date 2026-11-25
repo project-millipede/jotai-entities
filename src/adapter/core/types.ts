@@ -18,8 +18,41 @@ export type GraphBucketKey<TBuckets extends GraphBucketMap> =
   BucketKey<TBuckets>;
 
 export type GraphAtomSelectors<
-  TBuckets extends GraphBucketMap = GraphBucketMap
+  TBuckets extends GraphBucketMap = GraphBucketMap,
+  TResult = unknown
 > = {
+  /**
+   * Atom of the `result` of the payload that was ingested last.
+   *
+   * 1. `undefined` until the first ingest.
+   * 2. Every ingest stores its `result` here, so the atom shows the latest
+   *    one, not the result of one particular call.
+   * 3. It is one atom per adapter: reading the property again gives the same
+   *    atom.
+   *
+   * @example
+   * adapter.ingest.normalized({ entities, result: ['p1', 'p2'] });
+   * store.get(adapter.selectors.resultAtom);
+   * // => ['p1', 'p2']
+   */
+  resultAtom: Atom<TResult | undefined>;
+
+  /**
+   * Atom of the keys of the buckets that hold at least one entity.
+   *
+   * 1. The keys are in the order in which the buckets first got an entity.
+   * 2. A bucket that loses its last entity leaves the list, and joins its end
+   *    again when it gets a new one.
+   * 3. The list changes only when a bucket appears or goes: another entity
+   *    in a bucket that is listed notifies nobody.
+   *
+   * @example
+   * // posts and users hold entities; comments is described but empty.
+   * store.get(adapter.selectors.bucketKeysAtom);
+   * // => ['posts', 'users']
+   */
+  bucketKeysAtom: Atom<Array<GraphBucketKey<TBuckets>>>;
+
   /**
    * Atom of stable entity-id order for one entity type.
    * Example: `orderAtom('posts')` => Atom<['p1', 'p2']>.
@@ -189,7 +222,7 @@ export type GraphAdapterRuntime<
   ingestNormalizedPayload: (
     payload: NormalizedPayload<TBuckets, TResult>
   ) => void;
-  selectors: GraphAtomSelectors<TBuckets>;
+  selectors: GraphAtomSelectors<TBuckets, TResult>;
 };
 
 export type GraphAdapterIngestApi<
@@ -256,7 +289,7 @@ export type GraphAdapterHandle<
    * });
    * ```
    */
-  selectors: GraphAtomSelectors<TBuckets>;
+  selectors: GraphAtomSelectors<TBuckets, TResult>;
 
   /**
    * Entity lifecycle API (imperative mode).

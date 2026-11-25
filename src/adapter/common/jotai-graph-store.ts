@@ -177,6 +177,7 @@ export const createJotaiGraphStore = (
       removeEntity(store, registry, bucketKey, id),
     readEntityLists,
     writeEntityLists,
+    readResult: () => store.get(registry.rootResultAtom),
     writeResult: result => {
       store.set(registry.rootResultAtom, result);
     }

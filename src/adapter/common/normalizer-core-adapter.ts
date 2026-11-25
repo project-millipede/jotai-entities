@@ -189,8 +189,10 @@ const readOrCreateEntity = (
  * 5. An entity that is not stored yet is created, and joins the end of its
  *    bucket's order.
  * 6. A bucket, or an entity, that is not a plain object is skipped.
- * 7. The payload's `result` is stored last, also when it is `undefined`.
- *    When `entities` is not an object, nothing is stored, the result included.
+ * 7. The payload's `result` is stored last, also when it is `undefined`. A
+ *    result equal to the stored one, compared in depth, is not written, so
+ *    nobody reading the result is notified. When `entities` is not an
+ *    object, nothing is stored, the result included.
  *
  * @param context - The store port, the schema's relations and the options.
  * @param payload - The normalized payload: `entities` by bucket key and id,
@@ -268,7 +270,10 @@ export const ingestNormalizedPayload = (
     }
   }
 
-  store.writeResult(payload.result);
+  // The result is a slice like any other: an equal one keeps its reference.
+  if (!areEntityValuesEqual(store.readResult(), payload.result)) {
+    store.writeResult(payload.result);
+  }
 };
 
 /**

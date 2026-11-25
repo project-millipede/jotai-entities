@@ -1,3 +1,4 @@
+import type { Atom } from 'jotai/vanilla';
 import { denormalize, normalize } from '../../normalizer';
 import type { ValueOf } from 'type-fest';
 import type {
@@ -105,6 +106,24 @@ export type GraphResultFromRegistry<TRegistry extends GraphSchemaRegistry> = {
   [K in RegistryBucketKey<TRegistry>]: EntityIdType<TRegistry[K]>;
 }[RegistryBucketKey<TRegistry>];
 
+/**
+ * What an ingest of a bound adapter hands back: the normalized payload it
+ * stored, together with the atom of the adapter's result.
+ *
+ * 1. The payload's own `result` is a snapshot: it is what this call stored.
+ * 2. `resultAtom` is the atom of the result that was ingested last. It is the
+ *    same atom as `graph.selectors.resultAtom`, so it keeps following later
+ *    ingests, and a component can read the ids through it.
+ *
+ * @example
+ * const { result, resultAtom } = bound.ingest([post]);
+ * // result                => ['p1'], and stays ['p1']
+ * // store.get(resultAtom) => ['p1'] now, the next ingest's result afterwards
+ */
+export type IngestedPayload<TPayload, TResult> = TPayload & {
+  resultAtom: Atom<TResult | undefined>;
+};
+
 export { RELATION_KIND } from '../common/schema-relations';
 export type {
   RelationDescriptor,
@@ -149,8 +168,13 @@ export type SchemaBoundGraphAdapter<S extends SchemaNode> = {
   ) => ExtractInputType<S>;
   ingestNormalized: (
     payload: NormalizedData<ExtractInputType<S>, S>
-  ) => NormalizedData<ExtractInputType<S>, S>;
-  ingest: <I extends object>(input: I) => NormalizedData<I, S>;
+  ) => IngestedPayload<
+    NormalizedData<ExtractInputType<S>, S>,
+    GraphResultFromSchema<S>
+  >;
+  ingest: <I extends object>(
+    input: I
+  ) => IngestedPayload<NormalizedData<I, S>, GraphResultFromSchema<S>>;
   relationsOf: RelationsOfFn;
 };
 
@@ -203,21 +227,30 @@ export type RegistryBoundGraphAdapter<
       GraphBucketMapFromRegistry<TRegistry>,
       GraphResultFromRegistry<TRegistry>
     >
-  ) => GraphNormalizedPayload<
-    GraphBucketMapFromRegistry<TRegistry>,
+  ) => IngestedPayload<
+    GraphNormalizedPayload<
+      GraphBucketMapFromRegistry<TRegistry>,
+      GraphResultFromRegistry<TRegistry>
+    >,
     GraphResultFromRegistry<TRegistry>
   >;
   ingest: {
     root: (
       input: ExtractInputType<TRegistry[TRootKey]>
-    ) => NormalizedData<
-      ExtractInputType<TRegistry[TRootKey]>,
-      TRegistry[TRootKey]
+    ) => IngestedPayload<
+      NormalizedData<
+        ExtractInputType<TRegistry[TRootKey]>,
+        TRegistry[TRootKey]
+      >,
+      GraphResultFromRegistry<TRegistry>
     >;
     entity: <K extends RegistryBucketKey<TRegistry>>(
       bucketKey: K,
       input: ExtractInputType<TRegistry[K]>
-    ) => NormalizedData<ExtractInputType<TRegistry[K]>, TRegistry[K]>;
+    ) => IngestedPayload<
+      NormalizedData<ExtractInputType<TRegistry[K]>, TRegistry[K]>,
+      GraphResultFromRegistry<TRegistry>
+    >;
   };
   relationsOf: RelationsOfFn<RegistryBucketKey<TRegistry>>;
 };
@@ -334,34 +367,39 @@ export function createRegistryBoundGraphAdapter<
     );
   };
 
+  const { resultAtom } = graph.selectors;
+
   const ingestNormalized = (
     payload: GraphNormalizedPayload<TBuckets, TResult>
-  ): GraphNormalizedPayload<TBuckets, TResult> => {
+  ): IngestedPayload<GraphNormalizedPayload<TBuckets, TResult>, TResult> => {
     graph.ingest.normalized(payload);
-    return payload;
+    return { ...payload, resultAtom };
   };
 
   const ingestRoot = (
     value: ExtractInputType<TRegistry[TRootKey]>
-  ): NormalizedData<
-    ExtractInputType<TRegistry[TRootKey]>,
-    TRegistry[TRootKey]
+  ): IngestedPayload<
+    NormalizedData<ExtractInputType<TRegistry[TRootKey]>, TRegistry[TRootKey]>,
+    TResult
   > => {
     const payload = normalizeRoot(value);
     // The payload is typed from the schema, the public ingest from the bucket
     // map. The two cannot be related at compile time, so it goes through the
     // ingest entry point that checks every bucket and entity at runtime.
     ingestPayload(payload);
-    return payload;
+    return { ...payload, resultAtom };
   };
 
   const ingestEntity = <K extends RegistryBucketKey<TRegistry>>(
     bucketKey: K,
     value: ExtractInputType<TRegistry[K]>
-  ): NormalizedData<ExtractInputType<TRegistry[K]>, TRegistry[K]> => {
+  ): IngestedPayload<
+    NormalizedData<ExtractInputType<TRegistry[K]>, TRegistry[K]>,
+    TResult
+  > => {
     const payload = normalizeEntity(bucketKey, value);
     ingestPayload(payload);
-    return payload;
+    return { ...payload, resultAtom };
   };
 
   return {
@@ -421,17 +459,21 @@ export function createSchemaBoundGraphAdapter<S extends SchemaNode>(
     return denormalize(value, input.schema, entities);
   };
 
+  const { resultAtom } = graph.selectors;
+
   const ingestNormalized = (
     payload: NormalizedData<ExtractInputType<S>, S>
-  ): NormalizedData<ExtractInputType<S>, S> => {
+  ): IngestedPayload<NormalizedData<ExtractInputType<S>, S>, TResult> => {
     ingestPayload(payload);
-    return payload;
+    return { ...payload, resultAtom };
   };
 
-  const ingest = <I extends object>(value: I): NormalizedData<I, S> => {
+  const ingest = <I extends object>(
+    value: I
+  ): IngestedPayload<NormalizedData<I, S>, TResult> => {
     const payload = normalizeWithSchema(value);
     ingestPayload(payload);
-    return payload;
+    return { ...payload, resultAtom };
   };
 
   return {

@@ -143,7 +143,23 @@ export type GraphStore = {
   writeEntityLists: (bucketKey: string, id: string, lists: EntityLists) => void;
 
   /**
+   * Reads the `result` of the payload that was ingested last.
+   *
+   * @returns The stored result itself, not a copy; `undefined` when nothing
+   *   was ingested yet.
+   *
+   * @example
+   * store.readResult();
+   * // => ['p1', 'p2']
+   */
+  readResult: () => unknown;
+
+  /**
    * Stores the `result` of the payload that was ingested last.
+   *
+   * 1. The result is a slice like an entity or a list: a caller that finds
+   *    the new result equal to the stored one does not write it, so the
+   *    stored reference stays and nobody reading it is notified.
    *
    * @param result - The result as the payload carried it.
    * @returns Nothing.
