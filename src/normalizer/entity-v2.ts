@@ -10,17 +10,8 @@ import type {
   SchemaNode,
   SchemaObjectNode
 } from './types';
-import {
-  assertEntityId,
-  isArraySchema,
-  isEntitySchema,
-  nonNullable
-} from './utils';
-import {
-  mergeEntityRecord,
-  type MergeFieldPolicies,
-  type MergeOptions
-} from '../merge-v2';
+import { assertEntityId, nonNullable } from './utils';
+import { mergeEntityRecord } from '../merge-v2';
 import { stringKeysOf } from '../utils/type-utils';
 import { isRecord } from '../utils/guards';
 
@@ -35,10 +26,9 @@ import { isRecord } from '../utils/guards';
  *
  * Entry walkthrough for merge integration:
  * 1) Normalize the incoming entity and relationship fields into `processedEntity`.
- * 2) If the entity id already exists, infer merge options from schema definitions.
- * 3) Apply optional application override resolver on top of inferred options.
- * 4) Call `mergeEntityRecord(existing, processedEntity, options)`.
- * 5) Store merged result back in visitor bucket.
+ * 2) If the entity id already exists, merge the later copy into the stored
+ *    one (`mergeLaterCopy`): later wins, missing fields are kept.
+ * 3) Store merged result back in visitor bucket.
  */
 
 /**
@@ -47,122 +37,32 @@ import { isRecord } from '../utils/guards';
  */
 export type DefinitionEntries = Array<[field: string, schema: SchemaNode]>;
 
-export type EntityMergeOptionsResolver = (
-  entityKey: string
-) => MergeOptions | undefined;
-
-let entityMergeOptionsResolver: EntityMergeOptionsResolver | undefined;
-const relationIdOpsPolicy = true as const;
-
 /**
- * Configure merge options lookup from application code.
+ * Merges a later copy of an entity into the one already stored under its id.
  *
- * Merge options are inferred from schema definitions by default. This resolver is
- * an optional application-side override/extension layer.
- */
-export const configureEntityMergeOptionsResolver = (
-  resolver?: EntityMergeOptionsResolver
-): void => {
-  entityMergeOptionsResolver = resolver;
-};
-
-/**
- * Walk a schema node and collect dotted paths that represent relation-id arrays.
+ * 1. Later wins: a field the later copy holds replaces the stored value. A
+ *    list of ids is replaced as a whole, not joined with the stored list.
+ * 2. A field the later copy leaves out, or holds as `undefined`, is kept.
+ * 3. Plain nested objects are merged field by field, by the same rule.
+ * 4. The rule is fixed: no option and no process-wide setting changes it.
  *
- * Rule:
- * - If a field schema is [EntitySchema], that field becomes an id-array merge path.
- * - Plain nested schema objects are traversed recursively.
- */
-const collectRelationIdArrayPaths = (
-  schemaNode: SchemaNode,
-  path: readonly string[],
-  output: Set<string>
-): void => {
-  if (isEntitySchema(schemaNode)) {
-    return;
-  }
-
-  if (isArraySchema(schemaNode)) {
-    const elementSchema = schemaNode[0];
-    if (isEntitySchema(elementSchema) && path.length > 0) {
-      output.add(path.join('.'));
-    }
-    return;
-  }
-
-  for (const key of stringKeysOf(schemaNode)) {
-    const childSchema = schemaNode[key];
-    if (!nonNullable(childSchema)) {
-      continue;
-    }
-
-    collectRelationIdArrayPaths(childSchema, [...path, key], output);
-  }
-};
-
-const inferMergeOptionsFromSchema = (
-  schema: EntitySchemaNode
-): MergeOptions | undefined => {
-  const relationIdPaths = new Set<string>();
-  collectRelationIdArrayPaths(schema.definition, [], relationIdPaths);
-
-  if (relationIdPaths.size === 0) {
-    return undefined;
-  }
-
-  const fieldPolicies: MergeFieldPolicies = Object.fromEntries(
-    [...relationIdPaths].map(path => [path, relationIdOpsPolicy])
-  );
-
-  return { fieldPolicies };
-};
-
-const mergeOptions = (
-  inferred: MergeOptions | undefined,
-  override: MergeOptions | undefined
-): MergeOptions | undefined => {
-  if (!inferred) {
-    return override;
-  }
-
-  if (!override) {
-    return inferred;
-  }
-
-  return {
-    ...inferred,
-    ...override,
-    fieldPolicies: {
-      ...(inferred.fieldPolicies ?? {}),
-      ...(override.fieldPolicies ?? {})
-    }
-  };
-};
-
-/**
- * Resolve effective merge options for this entity schema.
+ * @param existing - The entity stored so far.
+ * @param incoming - The later copy.
+ * @returns The merged entity; `existing` itself when the later copy changes
+ *   nothing.
  *
- * Precedence:
- * 1) inferred from schema definition
- * 2) application override from configureEntityMergeOptionsResolver
+ * @example
+ * mergeLaterCopy(
+ *   { id: 'c1', body: 'first', votes: ['v1'] },
+ *   { id: 'c1', votes: ['v2'] }
+ * );
+ * // => { id: 'c1', body: 'first', votes: ['v2'] }
  */
-const resolveMergeOptionsForEntity = (schema: EntitySchemaNode) => {
-  const inferred = inferMergeOptionsFromSchema(schema);
-  const override = entityMergeOptionsResolver?.(schema.key);
-  return mergeOptions(inferred, override);
-};
-
-/**
- * Merge helper used by normalize() collision path.
- */
-function mergeStrategy(
-  schema: EntitySchemaNode,
+function mergeLaterCopy(
   existing: EntityFields,
   incoming: EntityFields
 ): EntityFields {
-  const options = resolveMergeOptionsForEntity(schema);
-
-  return mergeEntityRecord(existing, incoming, options);
+  return mergeEntityRecord(existing, incoming);
 }
 
 /**
@@ -374,7 +274,7 @@ export class EntitySchema<
     // Stored entities are always objects; the guard narrows the bucket's
     // `object` to the field record the merge engine works on.
     const entity = isRecord(existing)
-      ? mergeStrategy(this, existing, processedEntity)
+      ? mergeLaterCopy(existing, processedEntity)
       : processedEntity;
 
     visitor.addEntity(this, id, entity);

@@ -82,4 +82,4 @@ export const schema = <
 export * from './types';
 export { normalize } from './normalize';
 export { denormalize } from './denormalize';
-export { EntitySchema, configureEntityMergeOptionsResolver } from './entity-v2';
+export { EntitySchema } from './entity-v2';
