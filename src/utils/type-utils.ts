@@ -133,3 +133,21 @@ export type KeysOfUnion<Union> =
     ? // Read the keys of this one variant.
       keyof Union
     : never;
+
+/**
+ * Names the kind of a value for an error message.
+ *
+ * 1. `null` is named `null`. `typeof null` would say `object`.
+ * 2. Every other value is named by `typeof`, so an array is an `object`.
+ *
+ * @param value - The value to name.
+ * @returns `null`, or what `typeof value` gives.
+ *
+ * @example
+ * describeValueKind(7);         // => 'number'
+ * describeValueKind(null);      // => 'null'
+ * describeValueKind(['u1']);    // => 'object'
+ */
+export const describeValueKind = (value: unknown): string => {
+  return value === null ? 'null' : typeof value;
+};

@@ -11,8 +11,8 @@ import type {
   SchemaObjectNode
 } from './types';
 import {
+  assertEntityId,
   isArraySchema,
-  isEntityId,
   isEntitySchema,
   nonNullable
 } from './utils';
@@ -271,6 +271,8 @@ export class EntitySchema<
    * - An `id` that is not a string: throws a `TypeError`. `schema<T>()`
    *   already rejects such a data type, so this catches data the compiler
    *   does not check, such as parsed JSON.
+   * - An `id` that is the empty string: throws a `TypeError` as well. The
+   *   check is `assertEntityId`.
    */
   getId(input: Input): EntityId | undefined {
     const id = isRecord(input) ? input['id'] : undefined;
@@ -278,12 +280,7 @@ export class EntitySchema<
       return undefined;
     }
 
-    if (!isEntityId(id)) {
-      const kind = id === null ? 'null' : typeof id;
-      throw new TypeError(
-        `Entity "${this.key}": the id must be a string, got ${kind}.`
-      );
-    }
+    assertEntityId(this.key, id);
 
     return id;
   }

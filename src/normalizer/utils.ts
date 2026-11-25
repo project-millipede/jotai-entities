@@ -5,6 +5,7 @@ import type {
   SchemaArrayNode,
   SchemaNode
 } from './types';
+import { describeValueKind } from '../utils/type-utils';
 
 /**
  * Determines whether a given value qualifies as an EntityId.
@@ -19,6 +20,46 @@ import type {
 export const isEntityId = (v: unknown): v is EntityId => {
   return typeof v === 'string';
 };
+
+/**
+ * Checks that a value can be the id of an entity, and throws when it cannot.
+ *
+ * 1. An id is a string. Any other value throws a `TypeError` that names the
+ *    entity and the kind of value it got.
+ * 2. An id is not empty. The empty string throws a `TypeError`.
+ * 3. This is the one place that decides what an id is. `normalize` calls it
+ *    for every entity.
+ *
+ * @param entityKey - The key of the entity schema, which is also the name of
+ *   its bucket, such as `users`. It is used in the message only.
+ * @param id - The value to check.
+ * @returns Nothing. After the call TypeScript treats `id` as an `EntityId`.
+ * @throws {TypeError} When `id` is not a string, or is the empty string.
+ *
+ * @example
+ * assertEntityId('users', 'u1');
+ * // passes
+ * assertEntityId('users', 7);
+ * // TypeError: Entity "users": the id must be a string, got number.
+ * assertEntityId('users', '');
+ * // TypeError: Entity "users": the id must not be an empty string.
+ */
+export function assertEntityId(
+  entityKey: string,
+  id: unknown
+): asserts id is EntityId {
+  if (!isEntityId(id)) {
+    throw new TypeError(
+      `Entity "${entityKey}": the id must be a string, got ${describeValueKind(id)}.`
+    );
+  }
+
+  if (id === '') {
+    throw new TypeError(
+      `Entity "${entityKey}": the id must not be an empty string.`
+    );
+  }
+}
 
 /**
  * Checks if a given value is a non-null object.
