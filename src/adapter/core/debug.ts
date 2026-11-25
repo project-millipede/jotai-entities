@@ -1,5 +1,6 @@
 import {
-  entityRegistryKey,
+  findEntityRelationSlotAtom,
+  findEntitySlotAtom,
   type AdapterRegistry
 } from '../common/atom-graph-registry';
 import type { AdapterStore, EntityRecord } from '../common/types';
@@ -133,13 +134,17 @@ export const createGraphDebugTools = ({
       for (const id of entityOrder) {
         const selectorAtom = selectors.entityAtom(currentEntityType, id);
 
-        const entitySlotAtom = registry.entitySlots.get(
-          entityRegistryKey(currentEntityType, id)
+        const entitySlotAtom = findEntitySlotAtom(
+          registry,
+          currentEntityType,
+          id
         );
         const recordAtom = entitySlotAtom ? store.get(entitySlotAtom) : undefined;
 
-        const relationSlotAtom = registry.entityRelationSlots.get(
-          entityRegistryKey(currentEntityType, id)
+        const relationSlotAtom = findEntityRelationSlotAtom(
+          registry,
+          currentEntityType,
+          id
         );
         const relationMap = relationSlotAtom
           ? store.get(relationSlotAtom)

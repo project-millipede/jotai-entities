@@ -7,7 +7,18 @@ import {
 } from '../common/atom-graph-registry';
 import type { EntityRecord } from '../common/types';
 import type { GraphAtomSelectors } from './types';
-import { createCacheKey, getOrCreateCachedAtom } from './cache';
+import { createAtomCache, getOrCreateCachedAtom } from './cache';
+
+/**
+ * The path list of an entity that tracks no list, or does not exist.
+ *
+ * One shared array, so that "no paths" is always the same reference: going
+ * from one empty state to another (an entity that is created and gets its
+ * lists a moment later) notifies nobody. Frozen, because every reader of an
+ * empty path list holds this very array.
+ */
+const NO_RELATION_PATHS: string[] = [];
+Object.freeze(NO_RELATION_PATHS);
 
 /**
  * Builds the selector atoms on top of the registry.
@@ -20,14 +31,11 @@ import { createCacheKey, getOrCreateCachedAtom } from './cache';
 export const createGraphSelectors = (
   registry: AdapterRegistry
 ): GraphAtomSelectors => {
-  const orderSelectorCache = new Map<string, Atom<string[]>>();
-  const sizeSelectorCache = new Map<string, Atom<number>>();
-  const entitySelectorCache = new Map<string, Atom<EntityRecord | undefined>>();
-  const relationPathListSelectorCache = new Map<string, Atom<string[]>>();
-  const relationIdListSelectorCache = new Map<
-    string,
-    Atom<string[] | undefined>
-  >();
+  const orderSelectorCache = createAtomCache<string[]>();
+  const sizeSelectorCache = createAtomCache<number>();
+  const entitySelectorCache = createAtomCache<EntityRecord | undefined>();
+  const relationPathListSelectorCache = createAtomCache<string[]>();
+  const relationIdListSelectorCache = createAtomCache<string[] | undefined>();
 
   const entityAtom = (
     entityType: string,
@@ -35,7 +43,7 @@ export const createGraphSelectors = (
   ): Atom<EntityRecord | undefined> => {
     return getOrCreateCachedAtom(
       entitySelectorCache,
-      createCacheKey(entityType, id),
+      [entityType, id],
       () =>
         atom(get => {
           const entitySlot = get(ensureEntitySlotAtom(registry, entityType, id));
@@ -51,7 +59,7 @@ export const createGraphSelectors = (
   const orderAtom = (entityType: string): Atom<string[]> => {
     return getOrCreateCachedAtom(
       orderSelectorCache,
-      createCacheKey(entityType),
+      [entityType],
       () =>
         atom(get => {
           const orderAtom = ensureOrderAtom(registry, entityType);
@@ -63,15 +71,13 @@ export const createGraphSelectors = (
   const sizeAtom = (entityType: string): Atom<number> => {
     return getOrCreateCachedAtom(
       sizeSelectorCache,
-      createCacheKey(entityType),
+      [entityType],
       () =>
         atom(get => {
-          const orderAtom = registry.orderAtoms.get(entityType);
-          if (!orderAtom) {
-            return 0;
-          }
-
-          return get(orderAtom).length;
+          // Always read through the order atom, also while the bucket does
+          // not exist yet. Only then does this atom depend on it and follow
+          // the bucket when it appears.
+          return get(ensureOrderAtom(registry, entityType)).length;
         })
     );
   };
@@ -82,19 +88,23 @@ export const createGraphSelectors = (
   ): Atom<string[]> => {
     return getOrCreateCachedAtom(
       relationPathListSelectorCache,
-      createCacheKey(entityType, id),
+      [entityType, id],
       () =>
         atom(get => {
-          const entity = get(entityAtom(entityType, id));
-          if (!entity) {
-            return [];
+          // Depends on whether the entity exists, not on its record: the
+          // slot changes only when the entity is created or removed, so a
+          // change of a field does not run this again.
+          const entitySlot = get(ensureEntitySlotAtom(registry, entityType, id));
+          if (!entitySlot) {
+            return NO_RELATION_PATHS;
           }
 
+          // The map is replaced only when a list is added or dropped.
           const relationMap = get(
             ensureEntityRelationSlotAtom(registry, entityType, id)
           );
-          if (!relationMap) {
-            return [];
+          if (!relationMap || relationMap.size === 0) {
+            return NO_RELATION_PATHS;
           }
 
           return [...relationMap.keys()];
@@ -109,7 +119,7 @@ export const createGraphSelectors = (
   ): Atom<string[] | undefined> => {
     return getOrCreateCachedAtom(
       relationIdListSelectorCache,
-      createCacheKey(entityType, id, relationPath),
+      [entityType, id, relationPath],
       () =>
         atom(get => {
           const entity = get(entityAtom(entityType, id));
