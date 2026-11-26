@@ -1,6 +1,9 @@
 import {
   ExtendsStrict,
+  And,
   If,
+  IsNever,
+  Not,
   IterableElement,
   UnknownArray,
   ValueOf
@@ -12,7 +15,7 @@ import {
   Entities,
   IsWideSchema
 } from './types.common';
-import type { MergeBuckets } from './types.buckets';
+import type { BucketKeyOf, BucketValueOf } from './types.buckets';
 import type { EntitySchemaShape, InputOf } from './types.shape';
 
 // ============================================================================
@@ -233,9 +236,13 @@ export type IsObject<S> = If<
  *      relation the definition names by the id of the related entity.
  *
  * 3) Bucket phase:
- *    `Dictionary<...>`, then `Record<..., ...>`
+ *    `Dictionary<...>`, then `BucketCandidate<..., ...>`, then
+ *    `Record<..., ...>`
  *    - A dictionary stores those entities by id.
- *    - The record puts that dictionary under the bucket name.
+ *    - `BucketCandidate` keeps the schema's definition next to them, so
+ *      that the same schema reached with fewer relations can be told
+ *      apart later.
+ *    - The record puts that under the bucket name.
  *
  * Example:
  * ```ts
@@ -248,18 +255,333 @@ export type IsObject<S> = If<
  *
  * type Result = OwnBucketOf<typeof postEntity>;
  * // Result:
- * //   Record<'posts', Dictionary<{
- * //     id: string;
- * //     title: string;
- * //     author: string;       // was User, now the user's id
- * //     comments: string[];   // was Comment[], now the comments' ids
- * //   }>>
+ * //   Record<'posts', {
+ * //     definition: { author: …; comments: … };
+ * //     entities: Dictionary<{
+ * //       id: string;
+ * //       title: string;
+ * //       author: string;       // was User, now the user's id
+ * //       comments: string[];   // was Comment[], now the comments' ids
+ * //     }>;
+ * //   }>
  * ```
  */
 type OwnBucketOf<S extends EntitySchemaShape> = Record<
   S['key'],
-  Dictionary<NormalizedEntity<InputOf<S>, S['definition']>>
+  BucketCandidate<
+    S['definition'],
+    Dictionary<NormalizedEntity<InputOf<S>, S['definition']>>
+  >
 >;
+
+// ============================================================================
+// BUCKET CANDIDATES (one bucket, typed from more than one definition)
+// ============================================================================
+//
+// The examples in this section share one schema:
+//
+//   type Comment = { id: string; body: string; comments?: Comment[] };
+//
+//   const base = schema<Comment>().entity('comments');
+//   const comment = base.define({ comments: [base] });
+//
+//   type Without = BucketCandidate<
+//     {},
+//     Dictionary<{ id: string; body: string; comments?: Comment[] }>
+//   >;
+//   type With = BucketCandidate<
+//     { comments: (typeof base)[] },
+//     Dictionary<{ id: string; body: string; comments?: string[] }>
+//   >;
+//
+// `Without` is how `base` types the bucket `comments`, `With` is how
+// `comment` types it. Both describe the same schema object.
+
+/**
+ * BucketCandidate<Definition, BucketEntities>
+ * -------------------------------------------
+ * One way a bucket can be typed: its entities, together with the
+ * definition of the schema they were worked out from.
+ *
+ * 1. Why a bucket can have several: `define` returns the same schema under
+ *    a new type, and every place that was given the schema earlier keeps
+ *    the type it had then. One walk can therefore reach one schema under
+ *    two types, with the added relations and without them.
+ * 2. Why the definition is kept: the two type the bucket differently, and
+ *    the entities alone do not show which one has more relations. The
+ *    definition does (`IsContainedIn`).
+ * 3. What it is not: a value. No object of this shape exists at run time;
+ *    it only carries two types through the walk to
+ *    `MergeBucketCandidates`.
+ *
+ * Type parameters:
+ * - `Definition`: the definition of the entity schema, `S['definition']`.
+ * - `BucketEntities`: the entities of that schema by id, relations
+ *   replaced by ids as far as `Definition` names them.
+ *
+ * @example
+ * // From `base`: no relation is known, `comments` stays nested.
+ * type Without = BucketCandidate<
+ *   {},
+ *   Dictionary<{ id: string; body: string; comments?: Comment[] }>
+ * >;
+ *
+ * @example
+ * // From `comment`: the relation is known, `comments` holds ids.
+ * type With = BucketCandidate<
+ *   { comments: (typeof base)[] },
+ *   Dictionary<{ id: string; body: string; comments?: string[] }>
+ * >;
+ */
+type BucketCandidate<Definition, BucketEntities> = {
+  definition: Definition;
+  entities: BucketEntities;
+};
+
+/**
+ * AnyBucketCandidate
+ * ------------------
+ * A bucket candidate of any definition and any entities.
+ *
+ * 1. What it is for: a type that is handed "something" can ask whether it
+ *    is a candidate (`X extends AnyBucketCandidate`) and then read
+ *    `X['definition']` and `X['entities']` by name.
+ * 2. Why `unknown` twice: every definition and every dictionary is
+ *    assignable to `unknown`, so every candidate matches, and nothing is
+ *    assumed about either.
+ *
+ * @example
+ * // Without extends AnyBucketCandidate  -> true
+ * // With extends AnyBucketCandidate     -> true
+ * // Dictionary<Comment> extends AnyBucketCandidate  -> false
+ */
+type AnyBucketCandidate = BucketCandidate<unknown, unknown>;
+
+/**
+ * HasAllOf<Other, Definition>
+ * ---------------------------
+ * `true` when `Other` has every relation that `Definition` has.
+ *
+ * 1. What is compared: two definitions, field by field. `Other` passes
+ *    when it is assignable to `Definition`, which for objects means: it
+ *    has each field of `Definition`, with a matching schema.
+ * 2. More fields do not hurt: `Other` may name relations that `Definition`
+ *    does not have.
+ * 3. The order of the arguments matters: `HasAllOf<A, B>` and
+ *    `HasAllOf<B, A>` are two different questions. `IsContainedIn` asks
+ *    both.
+ * 4. Why `ExtendsStrict` (type-fest) and not `Other extends Definition`:
+ *    it gives a plain `true` or `false` and does not split a union into
+ *    its members.
+ *
+ * @example
+ * // HasAllOf<{ comments: (typeof base)[] }, {}>  -> true
+ * //   the first has everything the empty definition has
+ * // HasAllOf<{}, { comments: (typeof base)[] }>  -> false
+ * //   the empty definition has no `comments`
+ * // HasAllOf<{}, {}>                             -> true
+ */
+type HasAllOf<Other, Definition> = ExtendsStrict<Other, Definition>;
+
+/**
+ * IsContainedIn<Definition, Other>
+ * --------------------------------
+ * `true` when `Other` has everything `Definition` has, and more.
+ *
+ * 1. First condition, `HasAllOf<Other, Definition>`: `Other` has every
+ *    relation of `Definition`.
+ * 2. Second condition, `Not<HasAllOf<Definition, Other>>`: `Definition`
+ *    does not have every relation of `Other`. Without it two equal
+ *    definitions would contain each other, and both would be left out.
+ * 3. Why this finds a schema from before a `define`: `define` types its
+ *    result as the definition the schema had, together with the added
+ *    one. The definition after it has all of the one before it, and the
+ *    added relations on top.
+ * 4. What else it finds: two different schema objects for one bucket,
+ *    where one definition has all relations of the other. The types
+ *    cannot tell that apart from a `define`.
+ *
+ * @example
+ * // IsContainedIn<{}, { comments: (typeof base)[] }>  -> true
+ * //   the second has `comments` on top
+ * // IsContainedIn<{ comments: (typeof base)[] }, {}>  -> false
+ * //   the empty definition does not have `comments`
+ * // IsContainedIn<{}, {}>                             -> false
+ * //   equal: neither has more
+ * // IsContainedIn<{ author: … }, { comments: … }>     -> false
+ * //   neither has the other's relation
+ */
+type IsContainedIn<Definition, Other> = And<
+  HasAllOf<Other, Definition>,
+  Not<HasAllOf<Definition, Other>>
+>;
+
+/**
+ * CandidatesContaining<Definition, Candidates>
+ * --------------------------------------------
+ * Those of the candidates whose definition contains `Definition`.
+ *
+ * 1. The candidates are looked at one by one:
+ *    `Candidates extends AnyBucketCandidate ? … : never` is evaluated once
+ *    per member of the union.
+ * 2. A candidate is kept when `IsContainedIn<Definition, its definition>`
+ *    is `true`, and dropped (`never`) otherwise.
+ * 3. The result is again a union of candidates, or `never` when none
+ *    contains `Definition`.
+ * 4. A candidate never contains its own definition (`IsContainedIn` is
+ *    `false` for equal definitions), so passing the whole union, the
+ *    candidate itself included, is safe.
+ *
+ * Type parameters:
+ * - `Definition`: the definition that is asked about.
+ * - `Candidates`: the candidates of one bucket, as a union.
+ *
+ * @example
+ * // CandidatesContaining<{}, Without | With>  -> With
+ * //   `With` has `comments` on top of the empty definition
+ * // CandidatesContaining<{ comments: (typeof base)[] }, Without | With>
+ * //   -> never: no candidate has more than that
+ */
+type CandidatesContaining<Definition, Candidates> =
+  Candidates extends AnyBucketCandidate
+    ? If<IsContainedIn<Definition, Candidates['definition']>, Candidates, never>
+    : never;
+
+/**
+ * HasMember<Union>
+ * ----------------
+ * `true` when the union has at least one member, `false` when it is
+ * `never`.
+ *
+ * 1. `never` is the union with no members. `IsNever` (type-fest) detects
+ *    it without the pitfall of a plain `Union extends never`, which
+ *    evaluates to `never` itself for an empty union.
+ * 2. `Not` turns "is empty" into "has a member", so that the callers read
+ *    as a positive question.
+ *
+ * @example
+ * // HasMember<With>             -> true
+ * // HasMember<Without | With>   -> true
+ * // HasMember<never>            -> false
+ */
+type HasMember<Union> = Not<IsNever<Union>>;
+
+/**
+ * IsContainedInAnother<Definition, Candidates>
+ * --------------------------------------------
+ * `true` when at least one of the candidates has a definition that
+ * contains `Definition`.
+ *
+ * 1. `CandidatesContaining` collects the candidates that contain
+ *    `Definition`.
+ * 2. `HasMember` asks whether that collection is empty.
+ * 3. `true` means: the bucket has a candidate with more relations, so the
+ *    one with `Definition` must not type the bucket.
+ *
+ * Type parameters:
+ * - `Definition`: the definition of the candidate that is being judged.
+ * - `Candidates`: all candidates of the same bucket, that one included.
+ *
+ * @example
+ * // IsContainedInAnother<{}, Without | With>  -> true
+ * //   `With` contains the empty definition
+ * // IsContainedInAnother<{ comments: (typeof base)[] }, Without | With>
+ * //   -> false: nothing contains it
+ * // IsContainedInAnother<{}, Without>  -> false
+ * //   a single candidate is never contained in another
+ */
+type IsContainedInAnother<Definition, Candidates> = HasMember<
+  CandidatesContaining<Definition, Candidates>
+>;
+
+/**
+ * RemainingCandidates<Candidates>
+ * -------------------------------
+ * The candidates whose definition is not contained in another
+ * candidate's.
+ *
+ * 1. The candidates are looked at one by one; each is dropped when
+ *    `IsContainedInAnother` is `true` for its definition, and kept
+ *    otherwise.
+ * 2. Usual outcome: one candidate is left, the one with all relations.
+ * 3. Candidates where neither contains the other are all left. That is two
+ *    schema objects for one bucket with different relations; the types
+ *    have no reason to prefer one.
+ * 4. A bucket with a single candidate keeps it: the common case, a schema
+ *    that was never extended, is not affected.
+ *
+ * Type parameters:
+ * - `Candidates`: the candidates of one bucket, as a union. This is the
+ *   parameter that is taken apart member by member.
+ * - `All`: the same union again, left whole, so that each candidate can be
+ *   compared with all of them. It has a default and is not passed by the
+ *   caller.
+ *
+ * @example
+ * // RemainingCandidates<Without | With>  -> With
+ * // RemainingCandidates<Without>         -> Without
+ * // RemainingCandidates<
+ * //   | BucketCandidate<{ author: … }, A>
+ * //   | BucketCandidate<{ comments: … }, B>
+ * // >  -> both: neither contains the other
+ */
+type RemainingCandidates<Candidates, All = Candidates> =
+  Candidates extends AnyBucketCandidate
+    ? If<IsContainedInAnother<Candidates['definition'], All>, never, Candidates>
+    : never;
+
+/**
+ * ResolveCandidates<Candidates>
+ * -----------------------------
+ * The entities of one bucket: those of the remaining candidates.
+ *
+ * 1. `RemainingCandidates` leaves out every candidate that another one
+ *    contains.
+ * 2. `['entities']` reads the entities of what is left. From here on the
+ *    definition is no longer needed; the result is a plain dictionary.
+ * 3. Several remaining candidates give a union of their dictionaries, as
+ *    `MergeBuckets` would join them.
+ *
+ * @example
+ * // ResolveCandidates<Without | With>
+ * //   -> Dictionary<{ id: string; body: string; comments?: string[] }>
+ * //   `comments` is typed as ids, not as `string[] | Comment[]`
+ * // ResolveCandidates<Without>
+ * //   -> Dictionary<{ id: string; body: string; comments?: Comment[] }>
+ */
+type ResolveCandidates<Candidates> =
+  RemainingCandidates<Candidates>['entities'];
+
+/**
+ * MergeBucketCandidates<Union>
+ * ----------------------------
+ * `MergeBuckets` for bucket candidates: one object with a property per
+ * bucket, each resolved to its entities.
+ *
+ * 1. `BucketKeyOf<Union>` lists the bucket names that occur in the union.
+ * 2. `BucketValueOf<Union, Name>` collects the candidates of one bucket.
+ * 3. `ResolveCandidates` turns them into the entities of that bucket.
+ * 4. This is the one place where a candidate is left out. It is done here
+ *    and not in the walk, because the walk is recursive: a filter inside
+ *    it exceeds the compiler's depth limit in generic code.
+ *
+ * @example
+ * // MergeBucketCandidates<
+ * //   | Record<'comments', Without>
+ * //   | Record<'comments', With>
+ * //   | Record<'users', BucketCandidate<{}, Dictionary<User>>>
+ * // >
+ * // -> {
+ * //      comments: Dictionary<{ id: string; body: string;
+ * //                             comments?: string[] }>;
+ * //      users: Dictionary<User>;
+ * //    }
+ */
+type MergeBucketCandidates<Union> = {
+  [Name in BucketKeyOf<Union>]: ResolveCandidates<
+    BucketValueOf<Union, Name>
+  >;
+};
 
 /**
  * RelatedBucketsOf<S>
@@ -317,13 +639,13 @@ type RelatedBucketsOf<S extends EntitySchemaShape> = NormalizedEntitiesUnion<
  * ```ts
  * type Result = HandleEntity<typeof postEntity>;
  * // Result:
- * //   | Record<'posts', Dictionary<...>>      // OwnBucketOf
- * //   | Record<'users', Dictionary<...>>      // RelatedBucketsOf
- * //   | Record<'comments', Dictionary<...>>   // RelatedBucketsOf
+ * //   | Record<'posts', BucketCandidate<...>>      // OwnBucketOf
+ * //   | Record<'users', BucketCandidate<...>>      // RelatedBucketsOf
+ * //   | Record<'comments', BucketCandidate<...>>   // RelatedBucketsOf
  * ```
  *
  * Note:
- * - `MergeBuckets` later turns this union into one object:
+ * - `MergeBucketCandidates` later turns this union into one object:
  *   `{ posts: ...; users: ...; comments: ... }`.
  */
 type HandleEntity<S> = S extends EntitySchemaShape
@@ -610,8 +932,8 @@ type ResolveSchema<S> = MatchSchema<SkipSelfReference<S>>;
  *
  * type Result = ProcessSchema<FieldSchemas>;
  * // Result:
- * //   | Record<'users', Dictionary<...>>   // from EntitySchema<User>
- * //   | Record<'tags', Dictionary<...>>    // from EntitySchema<Tag>[]
+ * //   | Record<'users', BucketCandidate<...>>   // from EntitySchema<User>
+ * //   | Record<'tags', BucketCandidate<...>>    // from EntitySchema<Tag>[]
  * ```
  *
  * Distributive conditional (TypeScript pattern):
@@ -641,15 +963,15 @@ type ProcessSchema<S> =
  * It is also what the handlers call to go one level deeper, so this is the
  * type the walk keeps coming back to.
  *
- * The result is NOT a single combined type but a union of many dictionary
- * types. For instance, for `NormalizedEntitiesUnion<[typeof postEntity]>` we
- * get:
+ * The result is NOT a single combined type but a union of many single-bucket
+ * records, each holding one `BucketCandidate`. For instance, for
+ * `NormalizedEntitiesUnion<[typeof postEntity]>` we get:
  *
- *   { posts: Dictionary<...> }
+ *   { posts: BucketCandidate<...> }
  *   |
- *   { users: Dictionary<...> }
+ *   { users: BucketCandidate<...> }
  *   |
- *   { comments: Dictionary<...> }
+ *   { comments: BucketCandidate<...> }
  *
  * `NormalizedEntities` later merges those into one object that contains every
  * entity bucket side by side.
@@ -694,9 +1016,11 @@ export type NormalizedEntitiesUnion<S> =
  *
  * - `NormalizedEntitiesUnion<S>`: Walks the schema and yields one
  *   single-bucket record per entity schema it reaches:
- *   `{ users: Dict } | { posts: Dict }`.
- * - `MergeBuckets`: Turns that union into one clean, readable object
- *   `{ users: Dict, posts: Dict }` (see `./types.buckets`).
+ *   `{ users: Candidate } | { posts: Candidate }` (see `BucketCandidate`).
+ * - `MergeBucketCandidates`: Turns that union into one clean, readable object
+ *   `{ users: Dict, posts: Dict }`. Where a bucket was reached with two
+ *   definitions, as happens after a `define`, the one that contains the
+ *   other is used.
  *
  * Some schema:
  * - For a schema that is only known as `SchemaNode` the buckets are not known
@@ -711,4 +1035,4 @@ export type NormalizedEntitiesUnion<S> =
 export type NormalizedEntities<S> =
   IsWideSchema<S> extends true
     ? Entities
-    : MergeBuckets<NormalizedEntitiesUnion<S>>;
+    : MergeBucketCandidates<NormalizedEntitiesUnion<S>>;
