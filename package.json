@@ -1,5 +1,5 @@
 {
-  "name": "normalizer-core-jotai-adapter",
+  "name": "jotai-entities",
   "version": "0.1.0",
   "type": "module",
   "description": "External MVP for normalizer core + Jotai atoms-in-atom adapter",

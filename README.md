@@ -54,9 +54,9 @@ Read [why this exists](#why-this-exists).
 
 | Import from | What you get |
 | --- | --- |
-| `normalizer-core-jotai-adapter` | `schema`, `normalize`, `denormalize` and the schema types |
-| `normalizer-core-jotai-adapter/adapter` | `createSchemaBoundGraphAdapter`, `createRegistryBoundGraphAdapter` and the adapter types |
-| `normalizer-core-jotai-adapter/merge-v2` | `mergeEntityRecord`, the merge function on its own |
+| `jotai-entities` | `schema`, `normalize`, `denormalize` and the schema types |
+| `jotai-entities/adapter` | `createSchemaBoundGraphAdapter`, `createRegistryBoundGraphAdapter` and the adapter types |
+| `jotai-entities/merge-v2` | `mergeEntityRecord`, the merge function on its own |
 
 The library works on a Jotai 3 store. Your components read its atoms with
 Jotai's own hooks (`useAtomValue`).
@@ -67,8 +67,8 @@ Jotai's own hooks (`useAtomValue`).
 import { memo } from 'react';
 import { Provider, useAtomValue } from 'jotai';
 import { createStore } from 'jotai/vanilla';
-import { schema } from 'normalizer-core-jotai-adapter';
-import { createSchemaBoundGraphAdapter } from 'normalizer-core-jotai-adapter/adapter';
+import { schema } from 'jotai-entities';
+import { createSchemaBoundGraphAdapter } from 'jotai-entities/adapter';
 
 // 1. Describe your data.
 type User = { id: string; name: string };
@@ -660,7 +660,7 @@ the same, but the compiler only knows "some schema" and accepts every bucket
 key and relation path:
 
 ```ts
-import type { SchemaNode } from 'normalizer-core-jotai-adapter';
+import type { SchemaNode } from 'jotai-entities';
 
 // The parameter is typed `SchemaNode`, so the specific type is lost here.
 const load = (wide: SchemaNode) => normalize(posts, wide);
