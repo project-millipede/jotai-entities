@@ -1,4 +1,4 @@
-# Normalizer Core + Jotai Adapter
+# Jotai Entities
 
 Keep server data in Jotai, normalized, and let React re-render only what
 changed.
