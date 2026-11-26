@@ -4,9 +4,9 @@ import type {
   Entities,
   EntitySchemaNode,
   NormalizedData,
-  SchemaArrayNode,
+  ArraySchemaNode,
   SchemaNode,
-  SchemaObjectNode
+  ObjectSchemaNode
 } from './types';
 
 import { isArraySchema, isEntitySchema, nonNullable } from './utils';
@@ -48,7 +48,7 @@ export class Normalizer {
    * `input` may be an array or a keyed collection; either way its values are
    * normalized with the list schema's element schema.
    */
-  visitArray(input: EntityFields, schema: SchemaArrayNode): unknown[] {
+  visitArray(input: EntityFields, schema: ArraySchemaNode): unknown[] {
     const values = Object.values(input);
     const elementSchema = schema[0];
 
@@ -63,7 +63,7 @@ export class Normalizer {
   /**
    * Iterates through an object's keys and normalizes its properties.
    */
-  visitObject(input: EntityFields, schema: SchemaObjectNode): EntityFields {
+  visitObject(input: EntityFields, schema: ObjectSchemaNode): EntityFields {
     const result: EntityFields = { ...input };
 
     for (const key of stringKeysOf(schema)) {

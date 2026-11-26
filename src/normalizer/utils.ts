@@ -2,7 +2,7 @@ import { EntitySchema } from './entity-v2';
 import type {
   EntityId,
   EntitySchemaNode,
-  SchemaArrayNode,
+  ArraySchemaNode,
   SchemaNode
 } from './types';
 import { describeValueKind } from '../utils/type-utils';
@@ -98,7 +98,7 @@ export const isEntitySchema = (v: unknown): v is EntitySchemaNode => {
  * @param schema - The schema node to test.
  * @returns `true` if the node is an array schema, otherwise `false`.
  */
-export const isArraySchema = (schema: SchemaNode): schema is SchemaArrayNode => {
+export const isArraySchema = (schema: SchemaNode): schema is ArraySchemaNode => {
   return Array.isArray(schema);
 };
 

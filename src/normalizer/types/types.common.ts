@@ -109,16 +109,16 @@ export type EntityFields = Record<string, unknown>;
  * `isEntitySchema` / `isArraySchema`; whatever remains is an object schema.
  *
  *   EntitySchemaNode   schema<Post>().entity('posts', { ... })
- *   SchemaArrayNode    [postEntity]
- *   SchemaObjectNode   { voter: userEntity }
+ *   ArraySchemaNode    [postEntity]
+ *   ObjectSchemaNode   { voter: userEntity }
  */
-export type SchemaNode = EntitySchemaNode | SchemaArrayNode | SchemaObjectNode;
+export type SchemaNode = EntitySchemaNode | ArraySchemaNode | ObjectSchemaNode;
 
 /** A list schema. Only the first element is consulted. */
-export type SchemaArrayNode = readonly SchemaNode[];
+export type ArraySchemaNode = readonly SchemaNode[];
 
 /** A plain object schema: field name to the schema of that field. */
-export interface SchemaObjectNode {
+export interface ObjectSchemaNode {
   readonly [field: string]: SchemaNode | undefined;
 }
 
@@ -128,14 +128,14 @@ export interface SchemaObjectNode {
  * The relations of one entity: field name to the schema of what that field
  * holds, for example `{ author: userEntity, comments: [commentEntity] }`.
  *
- * It is the same type as `SchemaObjectNode`, under a second name. The name
+ * It is the same type as `ObjectSchemaNode`, under a second name. The name
  * says what the object is used for:
  *
  * 1. `EntityDefinition`: the relations of an entity.
- * 2. `SchemaObjectNode`: a plain object inside a schema, for example
+ * 2. `ObjectSchemaNode`: a plain object inside a schema, for example
  *    `{ voter: userEntity }` for a nested field.
  */
-export type EntityDefinition = SchemaObjectNode;
+export type EntityDefinition = ObjectSchemaNode;
 
 /**
  * The contract every entity schema fulfils. `EntitySchema` implements it.

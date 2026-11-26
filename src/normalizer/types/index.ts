@@ -19,6 +19,7 @@
 // ============================================================================
 
 export type {
+  ArraySchemaNode,
   CircularMark,
   DefineArgument,
   Dictionary,
@@ -30,11 +31,10 @@ export type {
   EntitySchemaDefinition,
   EntitySchemaNode,
   NoUnknownFields,
+  ObjectSchemaNode,
   OnlyKnownFields,
   Schema,
-  SchemaArrayNode,
-  SchemaNode,
-  SchemaObjectNode
+  SchemaNode
 } from './types.common';
 
 export type {

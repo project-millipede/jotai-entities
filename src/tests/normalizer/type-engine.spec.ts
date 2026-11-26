@@ -14,7 +14,7 @@ import {
   type NormalizedEntities,
   type NormalizedResult,
   type SchemaNode,
-  type SchemaObjectNode
+  type ObjectSchemaNode
 } from '../../normalizer';
 import type {
   IsArray,
@@ -348,9 +348,9 @@ describe('type engine: a schema known only as "some schema"', () => {
   });
 
   test('an object schema with an open field list reaches no entity', () => {
-    expectTypeOf<NormalizedEntities<SchemaObjectNode>>().toEqualTypeOf<{}>();
+    expectTypeOf<NormalizedEntities<ObjectSchemaNode>>().toEqualTypeOf<{}>();
     expectTypeOf<
-      ListRelationPathsByBucket<SchemaObjectNode>
+      ListRelationPathsByBucket<ObjectSchemaNode>
     >().toEqualTypeOf<{}>();
   });
 
@@ -387,7 +387,7 @@ describe('type engine: list relation paths', () => {
     >();
 
     expectTypeOf<ListRelationPath<{}>>().toEqualTypeOf<never>();
-    expectTypeOf<ListRelationPath<SchemaObjectNode>>().toEqualTypeOf<string>();
+    expectTypeOf<ListRelationPath<ObjectSchemaNode>>().toEqualTypeOf<string>();
   });
 
   test('a definition declared as an interface, and a union-typed field', () => {
@@ -487,7 +487,7 @@ describe('type engine: internal building blocks', () => {
     expectTypeOf<IsWideSchema<{}>>().toEqualTypeOf<false>();
     expectTypeOf<IsWideSchema<PostSchema>>().toEqualTypeOf<false>();
     expectTypeOf<IsWideSchema<PostSchema[]>>().toEqualTypeOf<false>();
-    expectTypeOf<IsWideSchema<SchemaObjectNode>>().toEqualTypeOf<false>();
+    expectTypeOf<IsWideSchema<ObjectSchemaNode>>().toEqualTypeOf<false>();
   });
 
   test('an entity schema carries its data type', () => {

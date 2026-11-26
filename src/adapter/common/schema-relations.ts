@@ -1,7 +1,7 @@
 import type {
   EntitySchemaNode,
   SchemaNode,
-  SchemaObjectNode
+  ObjectSchemaNode
 } from '../../normalizer';
 import {
   isArraySchema,
@@ -61,7 +61,7 @@ export type RelationResolver = (
 ) => readonly RelationDescriptor[] | undefined;
 
 const collectRelationDescriptors = (
-  definition: SchemaObjectNode,
+  definition: ObjectSchemaNode,
   basePath: string,
   output: RelationDescriptor[]
 ): void => {
@@ -128,7 +128,7 @@ const findEntitySchema = (
   const visited = new Set<EntitySchemaNode>();
   const queue: SchemaNode[] = [...roots];
 
-  const enqueueFields = (definition: SchemaObjectNode): void => {
+  const enqueueFields = (definition: ObjectSchemaNode): void => {
     for (const field of stringKeysOf(definition)) {
       const fieldSchema = definition[field];
       if (nonNullable(fieldSchema)) {

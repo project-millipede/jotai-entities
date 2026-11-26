@@ -6,9 +6,9 @@ import type {
   ExtractInputType,
   NormalizedEntities,
   NormalizedResult,
-  SchemaArrayNode,
+  ArraySchemaNode,
   SchemaNode,
-  SchemaObjectNode
+  ObjectSchemaNode
 } from './types';
 
 import { isArraySchema, isEntityId, isEntitySchema, nonNullable } from './utils';
@@ -51,7 +51,7 @@ export class Denormalizer {
   /**
    * Iterates through an array and recursively denormalizes its items.
    */
-  visitArray(input: unknown, schema: SchemaArrayNode): unknown {
+  visitArray(input: unknown, schema: ArraySchemaNode): unknown {
     const elementSchema = schema[0];
 
     // Not a list, or `[]` declares no element schema: nothing to expand.
@@ -65,7 +65,7 @@ export class Denormalizer {
   /**
    * Iterates through an object's keys and recursively denormalizes its properties.
    */
-  visitObject(input: EntityFields, schema: SchemaObjectNode): EntityFields {
+  visitObject(input: EntityFields, schema: ObjectSchemaNode): EntityFields {
     const result: EntityFields = { ...input };
 
     for (const key of stringKeysOf(schema)) {

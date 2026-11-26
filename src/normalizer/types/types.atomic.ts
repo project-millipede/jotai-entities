@@ -411,13 +411,13 @@ type HandleArray<S> = S extends UnknownArray
  *
  * Why an open field list is skipped:
  * - `string extends keyof S` is true for an object schema that is only known
- *   as "some fields" (`SchemaObjectNode` itself, or a `Record<string, ...>`).
+ *   as "some fields" (`ObjectSchemaNode` itself, or a `Record<string, ...>`).
  *   It has no finite list of fields to walk, so it contributes no buckets.
  *
  * Example outcomes:
  * - `HandleObject<{}>` -> `never` (no fields, so no buckets)
  * - `HandleObject<typeof postEntity>` -> `never` (not a plain object schema)
- * - `HandleObject<SchemaObjectNode>` -> `never` (an open field list)
+ * - `HandleObject<ObjectSchemaNode>` -> `never` (an open field list)
  */
 type HandleObject<S> = S extends EntityOrListSchema
   ? never

@@ -200,7 +200,7 @@ type PathOfField<FieldSchema, Path extends string> =
  * - `ListRelationPath<{}>` -> `never` (no relations)
  * - `ListRelationPath<{ items: { product: typeof productEntity }[] }>` ->
  *   `never` (a list of plain objects)
- * - `ListRelationPath<SchemaObjectNode>` -> `string` (an open field list)
+ * - `ListRelationPath<ObjectSchemaNode>` -> `string` (an open field list)
  */
 export type ListRelationPath<
   Definition,
