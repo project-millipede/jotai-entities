@@ -1,78 +1,29 @@
-import type { Denormalizer } from './denormalize';
-import type { Normalizer } from './normalize';
 import type {
   CircularMark,
   DefineArgument,
   EntityDefinition,
   EntityDefinitionFor,
-  EntityFields,
   EntityId,
-  EntitySchemaNode,
-  SchemaNode
+  EntitySchemaNode
 } from './types';
-import { assertEntityId, nonNullable } from './utils';
-import { rememberVisit } from './visit-cache';
-import { mergeEntityRecord } from '../merge-v2';
-import { stringKeysOf } from '../utils/type-utils';
+import { assertEntityId } from './utils';
 import { isRecord } from '../utils/guards';
 
 /**
- * Entity-v2
- * =========
+ * The schema of one entity.
  *
- * This file is a replica of `entity.ts` with one targeted behavior change:
- * entity merge logic is delegated to the new policy-driven `merge-v2` engine.
- *
- * Original file remains unchanged.
- *
- * Entry walkthrough for merge integration:
- * 1) Normalize the incoming entity and relationship fields into `processedEntity`.
- * 2) If the entity id already exists, merge the later copy into the stored
- *    one (`mergeLaterCopy`): later wins, missing fields are kept.
- * 3) Store merged result back in visitor bucket.
- */
-
-/**
- * The entries of an entity schema definition: field name and the schema node
- * declared for that field.
- */
-export type DefinitionEntries = Array<[field: string, schema: SchemaNode]>;
-
-/**
- * Merges a later copy of an entity into the one already stored under its id.
- *
- * 1. Later wins: a field the later copy holds replaces the stored value. A
- *    list of ids is replaced as a whole, not joined with the stored list.
- * 2. A field the later copy leaves out, or holds as `undefined`, is kept.
- * 3. Plain nested objects are merged field by field, by the same rule.
- * 4. The rule is fixed: no option and no process-wide setting changes it.
- *    The graph adapter applies the same merge when an entity arrives again
- *    through `ingest` or `crud`, so all three ways in agree.
- *
- * @param existing - The entity stored so far.
- * @param incoming - The later copy.
- * @returns The merged entity; `existing` itself when the later copy changes
- *   nothing.
+ * 1. It holds data and answers questions about one entity: its bucket
+ *    (`key`), its relations (`definition`), the id of an input object
+ *    (`getId`), and what stands in for an entity that is not stored
+ *    (`fallback`).
+ * 2. It does not walk. Going through an input or through stored data,
+ *    relation by relation, is done by `Normalizer` and `Denormalizer`,
+ *    which ask the schema as they go.
+ * 3. The id is always read from the `id` property.
  *
  * @example
- * mergeLaterCopy(
- *   { id: 'c1', body: 'first', votes: ['v1'] },
- *   { id: 'c1', votes: ['v2'] }
- * );
- * // => { id: 'c1', body: 'first', votes: ['v2'] }
- */
-function mergeLaterCopy(
-  existing: EntityFields,
-  incoming: EntityFields
-): EntityFields {
-  return mergeEntityRecord(existing, incoming);
-}
-
-/**
- * A simplified EntitySchema.
- *
- * - Always reads the ID from the "id" property.
- * - The `define` method accepts only a plain object.
+ * const user = schema<User>().entity('users');
+ * const comment = schema<Comment>().entity('comments', { author: user });
  */
 export class EntitySchema<
   Input extends object,
@@ -240,166 +191,12 @@ export class EntitySchema<
   }
 
   /**
-   * A fallback function. (Not used in this simplified version.)
+   * What `denormalize` uses for an entity that is not stored.
+   *
+   * @param _id The id that was looked up.
+   * @returns Always `undefined`: a missing entity stays missing.
    */
   fallback(_id: EntityId) {
     return undefined;
-  }
-
-  /**
-   * Returns the entries in the entity schema definition.
-   */
-  definitionEntries(): DefinitionEntries {
-    const definition: EntityDefinition = this.definition;
-    const entries: DefinitionEntries = [];
-
-    for (const field of stringKeysOf(definition)) {
-      const fieldSchema = definition[field];
-      if (nonNullable(fieldSchema)) {
-        entries.push([field, fieldSchema]);
-      }
-    }
-
-    return entries;
-  }
-
-  /**
-   * Recursively extracts relation IDs and stores normalized entities.
-   *
-   * Context:
-   * - Called during normalization traversal when an object matches this schema.
-   * - Uses visitor cache to prevent re-processing the same input (cycle detection).
-   *
-   * Behavior:
-   * - Extracts the entity ID from input.id.
-   * - Iterates each relation field defined in this schema.
-   * - Recursively normalizes nested entities via visitor.visit().
-   * - Stores result in visitor.entities (merged if ID already exists).
-   *
-   * Side effects:
-   * - Adds to visitor.cache (input → id mapping).
-   * - Adds/updates visitor.entities[this.key][id].
-   *
-   * Example:
-   *   // Input: nested object with relation objects
-   *   input = {
-   *     id: 'p1',
-   *     title: 'Hello',
-   *     comments: [{ id: 'c1', body: 'First' }, { id: 'c2', body: 'Second' }]
-   *   }
-   *
-   *   // Result: ID returned, normalized entities stored in visitor
-   *   visitor.entities = {
-   *     posts: { p1: { id: 'p1', title: 'Hello', comments: ['c1', 'c2'] } },
-   *     comments: {
-   *       c1: { id: 'c1', body: 'First' },
-   *       c2: { id: 'c2', body: 'Second' }
-   *     }
-   *   }
-   *   returns 'p1'
-   */
-  normalize(input: Input, visitor: Normalizer) {
-    const id = this.getId(input);
-
-    // RECURSION ENDS: an object without an `id` is not an entity. Nothing
-    // is stored.
-    if (id === undefined) return;
-
-    // REMEMBER: before the loop below. `RECURSION ENDS ON A CYCLE` in
-    // `Normalizer.visitEntity` depends on it.
-    rememberVisit(visitor.cache, this, input, id);
-
-    // Clone input as entity base; id is validated version of input.id
-    const processedEntity: EntityFields = {
-      ...input,
-      id
-    };
-
-    // RECURSION ENDS here for an entity without relations: the loop has
-    // no entries.
-    this.definitionEntries().forEach(([key, schema]) => {
-      // RECURSION ENDS for a relation the entity does not have, or one
-      // that already holds an id: nothing to walk into.
-      if (
-        Object.hasOwn(processedEntity, key) &&
-        isRecord(processedEntity[key])
-      ) {
-        // RECURSION: back into the walk for a relation that holds an
-        // object or a list. What comes back is an id, or a list of ids.
-        processedEntity[key] = visitor.visit(processedEntity[key], schema);
-      }
-    });
-
-    const existing = visitor.entities[this.key]?.[id];
-
-    // Merge with the entity already stored under this id, or store as new.
-    // Stored entities are always objects; the guard narrows the bucket's
-    // `object` to the field record the merge engine works on.
-    const entity = isRecord(existing)
-      ? mergeLaterCopy(existing, processedEntity)
-      : processedEntity;
-
-    visitor.addEntity(this, id, entity);
-
-    // ASCEND: Normalization complete.
-    // Return ID - full data is in visitor.entities.
-    return id;
-  }
-
-  /**
-   * Recursively expands relation ID fields into full entity objects.
-   *
-   * Context:
-   * - Called during the second pass of denormalization, after the entity has been
-   *   fetched from normalized state and cached for cycle detection.
-   *
-   * Behavior:
-   * - Iterates each relation field defined in this entity's schema.
-   * - Skips fields not actually present on the entity (via Object.hasOwn check).
-   * - Delegates to visitor.visit() to expand IDs into full denormalized entities.
-   *
-   * Side effects:
-   * - Mutates the entity in place (not a pure function).
-   * - Relies on visitor's cache for cycle safety (cache is populated before this
-   *   method is called, preventing infinite recursion on circular references).
-   *
-   * Example:
-   *   // Normalized state in store
-   *   entities: {
-   *     posts: { p1: { id: 'p1', title: 'Hello', comments: ['c1', 'c2'] } },
-   *     comments: {
-   *       c1: { id: 'c1', body: 'First comment' },
-   *       c2: { id: 'c2', body: 'Second comment' }
-   *     }
-   *   }
-   *
-   *   // Before denormalize: comments field holds just the IDs
-   *   entity = { id: 'p1', title: 'Hello', comments: ['c1', 'c2'] }
-   *
-   *   // After denormalize: comments field holds full comment objects
-   *   entity = {
-   *     id: 'p1',
-   *     title: 'Hello',
-   *     comments: [
-   *       { id: 'c1', body: 'First comment' },
-   *       { id: 'c2', body: 'Second comment' }
-   *     ]
-   *   }
-   */
-  denormalize(entity: EntityFields, visitor: Denormalizer): EntityFields {
-    // RECURSION ENDS here for an entity without relations: the loop has
-    // no entries.
-    this.definitionEntries().forEach(([key, schema]) => {
-      // RECURSION ENDS for a relation field the entity does not have.
-      if (Object.hasOwn(entity, key)) {
-        // RECURSION: back into the walk for a relation field that holds
-        // ids. What comes back is an entity, or a list of entities.
-        entity[key] = visitor.visit(entity[key], schema);
-      }
-    });
-
-    // ASCEND: Denormalization complete.
-    // Return fully expanded entity.
-    return entity;
   }
 }

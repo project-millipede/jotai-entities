@@ -11,8 +11,9 @@ import type {
   ObjectSchemaNode
 } from './types';
 
+import { walkEntity } from './entity-walk';
+import type { EntityWalk, OpenedEntity } from './entity-walk';
 import { isArraySchema, isEntityId, isEntitySchema, nonNullable } from './utils';
-import { readVisit, rememberVisit } from './visit-cache';
 import type { DenormalizeVisits } from './visit-cache';
 import { isArray, isRecord } from '../utils/guards';
 import { stringKeysOf } from '../utils/type-utils';
@@ -30,28 +31,31 @@ import { stringKeysOf } from '../utils/type-utils';
  * data and therefore `unknown`.
  *
  * THE RECURSION:
- * The walk is recursive. It runs through this class and through the entity
- * schema (`entity-v2.ts`):
+ * The walk is recursive. Lists and plain objects are walked here; the
+ * step for an entity is shared with the other walk (`walkEntity` in
+ * `entity-walk.ts`):
  *
  *   visit ──► visitArray  ──► visit
  *   visit ──► visitObject ──► visit
- *   visit ──► visitEntity ──► schema.denormalize ──► visit
+ *   visit ──► walkEntity  ──► visit
+ *
+ * Every step deeper is a call of `visit`, marked `RECURSION`.
  *
  * WHERE IT ENDS. Every exit is marked in the code:
  *
  * 1. `RECURSION ENDS ON A CYCLE` The one exit that does not wait for the
- *    data to run out: `visitEntity` finds the visit in its memory and
- *    returns. Only this stops data that points at itself.
+ *    data to run out. It is in `walkEntity`: the visit is found in the
+ *    memory. Only this stops data that points at itself.
  * 2. `RECURSION ENDS` The data runs out on this branch: a value that is
  *    not an object or id, an entity without relations, a relation that is
  *    not there.
  * 3. Nothing ends the walk by depth. A chain of a few thousand entities,
  *    each pointing at the next, exhausts the call stack.
  *
- * The other marks: `RECURSION` goes one level deeper, `HAND-OFF` passes an
- * entity to its schema, `REMEMBER` writes a visit to the memory.
+ * What this class adds to the shared step is in `openEntity` and
+ * `closeEntity`.
  */
-export class Denormalizer {
+export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
   /**
    * The copies this call has started to build, found by schema and then by
    * id.
@@ -119,47 +123,57 @@ export class Denormalizer {
   }
 
   /**
-   * Handles the lookup, caching, and cycle-breaking for a specific Entity.
+   * Opens a stored entity: fetches it and makes the copy whose relation
+   * fields the walk turns back into entities.
+   *
+   * 1. An entity that is not stored is replaced by the schema's `fallback`.
+   *    Without a fallback the branch ends, and `undefined` stands in for
+   *    the entity.
+   * 2. The copy is new, so that the stored entity is not written to.
+   * 3. What is remembered for the id is the copy itself. A relation that
+   *    leads back to this entity gets that same object.
+   *
+   * @param id The id of the entity.
+   * @param schema The entity schema it was reached through.
+   * @returns The copy, or `undefined` when nothing is stored.
+   *
+   * @example
+   * // stored: comments.c1 = { id: 'c1', body: 'First', author: 'u1' }
+   * openEntity('c1', commentSchema);
+   * // { copy: sameObject, remembered: sameObject }
+   * //   with sameObject = { id: 'c1', body: 'First', author: 'u1' }
+   * openEntity('missing', commentSchema);
+   * // undefined
    */
-  visitEntity(id: EntityId, schema: EntitySchemaNode): unknown {
-    const { cache } = this;
-
-    // ------------------------------------------------------------------
-    // RECURSION ENDS ON A CYCLE: this call has already started to rebuild
-    // this entity through this schema. It is not rebuilt again; the copy
-    // is returned, finished or not.
-    //
-    // This is the only thing that stops data that points at itself
-    // (`u1.friends = ['u1']`). Without it the walk would go into `u1`,
-    // into its friends, into `u1` again, and never return.
-    // ------------------------------------------------------------------
-    const cached = readVisit(cache, schema, id);
-    if (cached) {
-      return cached;
-    }
-
+  openEntity(
+    id: EntityId,
+    schema: EntitySchemaNode
+  ): OpenedEntity<EntityFields> | undefined {
     const stored = this.getEntity(id, schema);
     const entity = stored === undefined ? schema.fallback(id) : stored;
 
     // RECURSION ENDS: the entity is not stored and the schema has no
     // fallback.
     if (!isRecord(entity)) {
-      return entity;
+      return undefined;
     }
 
-    // A new object, so that the stored entity is not written to.
     const entityCopy: EntityFields = { ...entity };
 
-    // REMEMBER: before the hand-off. `RECURSION ENDS ON A CYCLE` above
-    // depends on it.
-    rememberVisit(cache, schema, id, entityCopy);
-
-    // HAND-OFF: the schema fills in the copy's relations and calls back
-    // into `visit` for each of them (`EntitySchema.denormalize`).
-    schema.denormalize(entityCopy, this);
-
-    return entityCopy;
+    return { copy: entityCopy, remembered: entityCopy };
   }
+
+  /**
+   * Closes an entity. Nothing is left to do: the copy, with its relations
+   * turned back into entities, is the result.
+   *
+   * It exists because every walk closes its entities (`EntityWalk`);
+   * `normalize` stores the entity at this point.
+   *
+   * @example
+   * closeEntity(); // no effect
+   */
+  closeEntity(): void {}
 
   /**
    * The main routing method. Narrows the schema node to one of its three kinds.
@@ -172,7 +186,10 @@ export class Denormalizer {
       if (!isEntityId(input)) {
         return input;
       }
-      return this.visitEntity(input, schema);
+      // An entity: the shared entity step, with `openEntity` and
+      // `closeEntity` of this class. It goes into the relations through
+      // `visit` again.
+      return walkEntity(this, input, schema);
     }
 
     // RECURSION ENDS: a value that is not an object has nothing inside to

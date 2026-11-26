@@ -5,7 +5,45 @@ import type {
   ArraySchemaNode,
   SchemaNode
 } from './types';
-import { describeValueKind } from '../utils/type-utils';
+import { describeValueKind, stringKeysOf } from '../utils/type-utils';
+
+/**
+ * The entries of an entity schema definition: field name and the schema node
+ * declared for that field.
+ */
+export type DefinitionEntries = Array<[field: string, schema: SchemaNode]>;
+
+/**
+ * Lists the relations of an entity schema: one entry per field its
+ * definition names.
+ *
+ * 1. The definition is read at the moment of the call, so relations added
+ *    with `define` are included from the next walk on.
+ * 2. A field whose schema is `undefined` is left out.
+ * 3. An entity without relations gives an empty list.
+ *
+ * @param schema The entity schema.
+ * @returns Field name and schema node, in the order of the definition.
+ *
+ * @example
+ * definitionEntries(commentSchema);
+ * // [['author', userSchema], ['comments', [commentSchema]]]
+ */
+export const definitionEntries = (
+  schema: EntitySchemaNode
+): DefinitionEntries => {
+  const { definition } = schema;
+  const entries: DefinitionEntries = [];
+
+  for (const field of stringKeysOf(definition)) {
+    const fieldSchema = definition[field];
+    if (nonNullable(fieldSchema)) {
+      entries.push([field, fieldSchema]);
+    }
+  }
+
+  return entries;
+};
 
 /**
  * Determines whether a given value qualifies as an EntityId.

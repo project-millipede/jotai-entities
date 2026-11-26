@@ -9,11 +9,43 @@ import type {
   ObjectSchemaNode
 } from './types';
 
+import { walkEntity } from './entity-walk';
+import type { EntityWalk, OpenedEntity } from './entity-walk';
 import { isArraySchema, isEntitySchema, nonNullable } from './utils';
-import { readVisit } from './visit-cache';
 import type { NormalizeVisits } from './visit-cache';
+import { mergeEntityRecord } from '../merge-v2';
 import { isRecord } from '../utils/guards';
 import { stringKeysOf } from '../utils/type-utils';
+
+/**
+ * Merges a later copy of an entity into the one already stored under its id.
+ *
+ * 1. Later wins: a field the later copy holds replaces the stored value. A
+ *    list of ids is replaced as a whole, not joined with the stored list.
+ * 2. A field the later copy leaves out, or holds as `undefined`, is kept.
+ * 3. Plain nested objects are merged field by field, by the same rule.
+ * 4. The rule is fixed: no option and no process-wide setting changes it.
+ *    The graph adapter applies the same merge when an entity arrives again
+ *    through `ingest` or `crud`, so all three ways in agree.
+ *
+ * @param existing - The entity stored so far.
+ * @param incoming - The later copy.
+ * @returns The merged entity; `existing` itself when the later copy changes
+ *   nothing.
+ *
+ * @example
+ * mergeLaterCopy(
+ *   { id: 'c1', body: 'first', votes: ['v1'] },
+ *   { id: 'c1', votes: ['v2'] }
+ * );
+ * // => { id: 'c1', body: 'first', votes: ['v2'] }
+ */
+function mergeLaterCopy(
+  existing: EntityFields,
+  incoming: EntityFields
+): EntityFields {
+  return mergeEntityRecord(existing, incoming);
+}
 
 // ============================================================================
 // NORMALIZER CLASS (Strictly Typed, Non-Generic)
@@ -30,28 +62,31 @@ import { stringKeysOf } from '../utils/type-utils';
  *   in whatever shape it has, and are narrowed with guards before use.
  *
  * THE RECURSION:
- * The walk is recursive. It runs through this class and through the entity
- * schema (`entity-v2.ts`):
+ * The walk is recursive. Lists and plain objects are walked here; the
+ * step for an entity is shared with the other walk (`walkEntity` in
+ * `entity-walk.ts`):
  *
  *   visit ──► visitArray  ──► visit
  *   visit ──► visitObject ──► visit
- *   visit ──► visitEntity ──► schema.normalize ──► visit
+ *   visit ──► walkEntity  ──► visit
+ *
+ * Every step deeper is a call of `visit`, marked `RECURSION`.
  *
  * WHERE IT ENDS. Every exit is marked in the code:
  *
  * 1. `RECURSION ENDS ON A CYCLE` The one exit that does not wait for the
- *    input to run out: `visitEntity` finds the visit in its memory and
- *    returns. Only this stops input that points at itself.
+ *    input to run out. It is in `walkEntity`: the visit is found in the
+ *    memory. Only this stops input that points at itself.
  * 2. `RECURSION ENDS` The input runs out on this branch: a value that is
  *    not an object or id, an entity without relations, a relation that is
  *    not there.
  * 3. Nothing ends the walk by depth. A chain of a few thousand entities,
  *    each nested in the one before, exhausts the call stack.
  *
- * The other marks: `RECURSION` goes one level deeper, `HAND-OFF` passes an
- * entity to its schema, `REMEMBER` writes a visit to the memory.
+ * What this class adds to the shared step is in `openEntity` and
+ * `closeEntity`.
  */
-export class Normalizer {
+export class Normalizer implements EntityWalk<object, EntityId> {
   // Strictly typed to the base runtime dictionary shape
   entities: Entities = {};
 
@@ -122,27 +157,71 @@ export class Normalizer {
   }
 
   /**
-   * Handles caching to break circular references, then normalizes the entity.
+   * Opens an entity of the input: reads its id and makes the copy whose
+   * relations the walk replaces by ids.
+   *
+   * 1. An object without an `id` is not an entity. The branch ends and
+   *    nothing is stored.
+   * 2. The copy is new, so that the input is not written to. It carries the
+   *    checked id.
+   * 3. What is remembered for the object is its id.
+   *
+   * @param input The entity as it appears in the input.
+   * @param schema The entity schema it was reached through.
+   * @returns The copy and the id, or `undefined` for an object without an
+   *   `id`.
+   *
+   * @example
+   * openEntity({ id: 'c1', body: 'First' }, commentSchema);
+   * // { copy: { id: 'c1', body: 'First' }, remembered: 'c1' }
+   * openEntity({ body: 'no id' }, commentSchema);
+   * // undefined
    */
-  visitEntity(input: object, schema: EntitySchemaNode): EntityId | undefined {
-    // ------------------------------------------------------------------
-    // RECURSION ENDS ON A CYCLE: this object was already taken apart
-    // through this schema. It is not walked again; its id is returned.
-    //
-    // This is the only thing that stops input that points at itself
-    // (`ada.friends = [ada]`). Without it the walk would go into `ada`,
-    // into `ada.friends`, into `ada` again, and never return.
-    // ------------------------------------------------------------------
-    const cachedId = readVisit(this.cache, schema, input);
-    if (cachedId !== undefined) {
-      return cachedId;
+  openEntity(
+    input: object,
+    schema: EntitySchemaNode
+  ): OpenedEntity<EntityId> | undefined {
+    const id = schema.getId(input);
+
+    // RECURSION ENDS: an object without an `id` is not an entity.
+    if (id === undefined) {
+      return undefined;
     }
 
-    // REMEMBER: done inside the hand-off, see the mark in entity-v2.ts.
+    return { copy: { ...input, id }, remembered: id };
+  }
 
-    // HAND-OFF: the schema takes the entity apart and calls back into
-    // `visit` for every relation (`EntitySchema.normalize`).
-    return schema.normalize(input, this);
+  /**
+   * Closes an entity: puts it into its bucket, now that its relations hold
+   * ids.
+   *
+   * 1. When the bucket already holds an entity with this id, the two are
+   *    merged and the later copy wins (`mergeLaterCopy`).
+   * 2. Otherwise the entity is stored as it is.
+   *
+   * @param processedEntity The copy, its relations replaced by ids.
+   * @param id The id the entity is stored under.
+   * @param schema The entity schema; its key names the bucket.
+   *
+   * @example
+   * // stored: comments.c1 = { id: 'c1', body: 'First', votes: ['v1'] }
+   * closeEntity({ id: 'c1', votes: ['v2'] }, 'c1', commentSchema);
+   * // stored: comments.c1 = { id: 'c1', body: 'First', votes: ['v2'] }
+   */
+  closeEntity(
+    processedEntity: EntityFields,
+    id: EntityId,
+    schema: EntitySchemaNode
+  ): void {
+    const existing = this.entities[schema.key]?.[id];
+
+    // Stored entities are always objects; the guard narrows the bucket's
+    // `object` to the field record the merge engine works on.
+    const entity = isRecord(existing)
+      ? mergeLaterCopy(existing, processedEntity)
+      : processedEntity;
+
+    this.addEntity(schema, id, entity);
   }
 
   /**
@@ -157,7 +236,10 @@ export class Normalizer {
 
     // 1. Entity Match
     if (isEntitySchema(schema)) {
-      return this.visitEntity(input, schema);
+      // An entity: the shared entity step, with `openEntity` and
+      // `closeEntity` of this class. It goes into the relations through
+      // `visit` again.
+      return walkEntity(this, input, schema);
     }
 
     // 2. Array Match

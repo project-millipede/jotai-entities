@@ -7,8 +7,6 @@
 // schema".
 // ============================================================================
 
-import type { Denormalizer } from '../denormalize';
-import type { Normalizer } from '../normalize';
 
 // ============================================================================
 // BASE TYPES & UTILS
@@ -173,8 +171,7 @@ export interface EntitySchemaNode<
   readonly key: Key;
   readonly definition: Definition;
 
-  normalize(input: Input, visitor: Normalizer): EntityId | undefined;
-  denormalize(entity: EntityFields, visitor: Denormalizer): EntityFields;
+  getId(input: Input): EntityId | undefined;
   fallback(id: EntityId): object | undefined;
 }
 
