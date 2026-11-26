@@ -12,6 +12,8 @@ import type {
 } from './types';
 
 import { isArraySchema, isEntityId, isEntitySchema, nonNullable } from './utils';
+import { readVisit, rememberVisit } from './visit-cache';
+import type { DenormalizeVisits } from './visit-cache';
 import { isArray, isRecord } from '../utils/guards';
 import { stringKeysOf } from '../utils/type-utils';
 
@@ -28,8 +30,17 @@ import { stringKeysOf } from '../utils/type-utils';
  * data and therefore `unknown`.
  */
 export class Denormalizer {
-  // `${bucket}-${id}` -> the copy being built for that entity. Breaks cycles.
-  cache: Record<string, EntityFields> = {};
+  /**
+   * The copies this call has started to build, found by schema and then by
+   * id.
+   *
+   * 1. A copy is remembered before its relations are filled in. A relation
+   *    that leads back to the same entity gets that copy and the walk ends.
+   * 2. An entity used in two places comes back as one object.
+   *
+   * See `DenormalizeVisits`.
+   */
+  cache: DenormalizeVisits = new Map();
 
   // Strictly typed to the base dictionary shape.
   public entities: Entities;
@@ -84,10 +95,9 @@ export class Denormalizer {
    */
   visitEntity(id: EntityId, schema: EntitySchemaNode): unknown {
     const { cache } = this;
-    const key = `${schema.key}-${id}`;
 
     // If we've already processed this entity (even partially), return it to break cycles.
-    const cached = cache[key];
+    const cached = readVisit(cache, schema, id);
     if (cached) {
       return cached;
     }
@@ -100,12 +110,17 @@ export class Denormalizer {
       return entity;
     }
 
-    // Create a shallow copy and immediately store it in the cache.
-    // This early assignment is key to breaking infinite circular loops!
+    // A new object for this entity, remembered before its relations are
+    // filled in:
+    // 1. `schema.denormalize` below writes into the object it is given.
+    //    Without the copy it would write into the stored entity and replace
+    //    the ids in the caller's normalized data with objects.
+    // 2. A relation that leads back to this entity finds the copy in the
+    //    cache and the walk ends.
     const entityCopy: EntityFields = { ...entity };
-    cache[key] = entityCopy;
+    rememberVisit(cache, schema, id, entityCopy);
 
-    // Proceed to denormalize the nested relations of the copy
+    // Turn the ids in the copy's relation fields back into entities.
     schema.denormalize(entityCopy, this);
 
     return entityCopy;

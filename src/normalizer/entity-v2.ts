@@ -11,6 +11,7 @@ import type {
   SchemaNode
 } from './types';
 import { assertEntityId, nonNullable } from './utils';
+import { rememberVisit } from './visit-cache';
 import { mergeEntityRecord } from '../merge-v2';
 import { stringKeysOf } from '../utils/type-utils';
 import { isRecord } from '../utils/guards';
@@ -302,7 +303,7 @@ export class EntitySchema<
     if (id === undefined) return;
 
     // Register in cache for cycle detection (before recursion).
-    visitor.cache.set(input, id);
+    rememberVisit(visitor.cache, this, input, id);
 
     // Clone input as entity base; id is validated version of input.id
     const processedEntity: EntityFields = {

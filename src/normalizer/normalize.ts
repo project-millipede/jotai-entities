@@ -10,6 +10,8 @@ import type {
 } from './types';
 
 import { isArraySchema, isEntitySchema, nonNullable } from './utils';
+import { readVisit } from './visit-cache';
+import type { NormalizeVisits } from './visit-cache';
 import { isRecord } from '../utils/guards';
 import { stringKeysOf } from '../utils/type-utils';
 
@@ -31,8 +33,18 @@ export class Normalizer {
   // Strictly typed to the base runtime dictionary shape
   entities: Entities = {};
 
-  // Input object -> id it was normalized to. Breaks circular references.
-  cache = new Map<object, EntityId>();
+  /**
+   * The input objects this call has already taken apart, found by schema and
+   * then by the object, with the id each was stored under.
+   *
+   * 1. An object is remembered before its relations are walked. A relation
+   *    that leads back to the same object gets its id and the walk ends.
+   * 2. Another object with the same id is not in here, so it is walked and
+   *    merged.
+   *
+   * See `NormalizeVisits`.
+   */
+  cache: NormalizeVisits = new Map();
 
   /**
    * Stores an entity in the bucket named by the schema's key.
@@ -88,7 +100,7 @@ export class Normalizer {
    * Handles caching to break circular references, then normalizes the entity.
    */
   visitEntity(input: object, schema: EntitySchemaNode): EntityId | undefined {
-    const cachedId = this.cache.get(input);
+    const cachedId = readVisit(this.cache, schema, input);
     if (cachedId !== undefined) {
       return cachedId;
     }
