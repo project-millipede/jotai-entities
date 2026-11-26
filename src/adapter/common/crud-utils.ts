@@ -1,4 +1,3 @@
-import type { MergeOptions } from '../../merge-v2';
 import type {
   BucketKey,
   BucketRelationPath,
@@ -21,7 +20,6 @@ export type CrudCreateInput<
   K extends BucketKey<TBuckets> = BucketKey<TBuckets>
 > = CrudEntityRef<TBuckets, K> & {
   entity: Partial<TBuckets[K]> & EntityRecord;
-  options?: MergeOptions;
 };
 
 export type CrudUpdateInput<
@@ -29,7 +27,6 @@ export type CrudUpdateInput<
   K extends BucketKey<TBuckets> = BucketKey<TBuckets>
 > = CrudEntityRef<TBuckets, K> & {
   partial: Partial<TBuckets[K]> & EntityRecord;
-  options?: MergeOptions;
 };
 
 export type CrudUpsertInput<
@@ -37,7 +34,6 @@ export type CrudUpsertInput<
   K extends BucketKey<TBuckets> = BucketKey<TBuckets>
 > = CrudEntityRef<TBuckets, K> & {
   partial: Partial<TBuckets[K]> & EntityRecord;
-  options?: MergeOptions;
 };
 
 export type CrudDeleteInput<
@@ -97,6 +93,31 @@ export type EntityCrudUtils<
   ) => boolean;
 };
 
+/**
+ * Makes sure the record written by `crud` carries the id of the call, and
+ * no other.
+ *
+ * 1. A record whose `id` differs from the id of the call is rejected. The
+ *    id of an entity cannot be changed by writing to it.
+ * 2. A record without an `id` gets the id of the call. The caller does not
+ *    have to repeat it inside the record.
+ * 3. A record that already carries the right `id` is passed on as it is,
+ *    the same object.
+ *
+ * @param id The id of the call (`input.id`).
+ * @param input The record passed to `create`, `update` or `upsert`.
+ * @param operation The name of the operation, used in the message only.
+ * @returns The record, carrying `id`.
+ * @throws {Error} When the record carries another id.
+ *
+ * @example
+ * ensureIdImmutability('p1', { title: 'Hello' }, 'update');
+ * // { title: 'Hello', id: 'p1' }
+ * ensureIdImmutability('p1', { id: 'p1', title: 'Hello' }, 'update');
+ * // the same object
+ * ensureIdImmutability('p1', { id: 'p2' }, 'update');
+ * // Error: update: id mismatch. Expected 'p1', received 'p2'.
+ */
 const ensureIdImmutability = <TEntity extends EntityRecord>(
   id: string,
   input: Partial<TEntity> & EntityRecord,
@@ -120,21 +141,6 @@ const ensureIdImmutability = <TEntity extends EntityRecord>(
   };
 };
 
-const toPatch = <
-  TBuckets extends EntityBucketMap,
-  K extends BucketKey<TBuckets>
->(
-  id: string,
-  partial: Partial<TBuckets[K]> & EntityRecord,
-  options: MergeOptions | undefined,
-  operation: string
-): Pick<EntityMergePatch<TBuckets, K>, 'partial' | 'options'> => {
-  return {
-    partial: ensureIdImmutability(id, partial, operation),
-    options
-  };
-};
-
 export const createCrudUtils = <TBuckets extends EntityBucketMap>(
   readAccess: CrudReadAccess<TBuckets>,
   writeAccess: CrudWriteAccess<TBuckets>
@@ -146,17 +152,10 @@ export const createCrudUtils = <TBuckets extends EntityBucketMap>(
         return false;
       }
 
-      const patch = toPatch<TBuckets, typeof input.bucketKey>(
-        input.id,
-        input.entity,
-        input.options,
-        'create'
-      );
       writeAccess.applyEntityMergePatch({
         bucketKey: input.bucketKey,
         id: input.id,
-        partial: patch.partial,
-        options: patch.options
+        partial: ensureIdImmutability(input.id, input.entity, 'create')
       });
 
       return true;
@@ -172,17 +171,10 @@ export const createCrudUtils = <TBuckets extends EntityBucketMap>(
         return false;
       }
 
-      const patch = toPatch<TBuckets, typeof input.bucketKey>(
-        input.id,
-        input.partial,
-        input.options,
-        'update'
-      );
       writeAccess.applyEntityMergePatch({
         bucketKey: input.bucketKey,
         id: input.id,
-        partial: patch.partial,
-        options: patch.options
+        partial: ensureIdImmutability(input.id, input.partial, 'update')
       });
 
       return true;
@@ -190,18 +182,11 @@ export const createCrudUtils = <TBuckets extends EntityBucketMap>(
 
     upsert: input => {
       const created = !readAccess.getEntity(input.bucketKey, input.id);
-      const patch = toPatch<TBuckets, typeof input.bucketKey>(
-        input.id,
-        input.partial,
-        input.options,
-        'upsert'
-      );
 
       writeAccess.applyEntityMergePatch({
         bucketKey: input.bucketKey,
         id: input.id,
-        partial: patch.partial,
-        options: patch.options
+        partial: ensureIdImmutability(input.id, input.partial, 'upsert')
       });
 
       return { created };

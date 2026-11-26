@@ -422,15 +422,14 @@ export const ingestNormalizedPayload = (
  *    created with it. The creation alone does not count as a change: a
  *    partial that adds nothing to `{ id }` gives `false`, and the entity
  *    exists afterwards.
- * 5. The merge itself is `mergeEntityRecord`, with the `options` of the
- *    patch. It works on the whole record: the stored fields joined with the
- *    stored lists.
+ * 5. The merge itself is `mergeEntityRecord`. It works on the whole record:
+ *    the stored fields joined with the stored lists.
  * 6. The bucket key and the id of the patch are not checked here. The entry
  *    points check them before they call this (`AssertEntityRefFn`).
  *
  * @param context - The store port, the schema's relations and the options.
- * @param patch - The bucket key and id of the entity, the partial record to
- *   merge in, and optional merge options.
+ * @param patch - The bucket key and id of the entity, and the partial record
+ *   to merge in.
  * @returns `true` when a slice of the entity changed, `false` when every
  *   value of the partial was already stored.
  * @throws {TypeError} When a declared list relation of the merged record is
@@ -485,11 +484,7 @@ export const applyEntityMergePatch = (
   const stored = readStoredEntity(store, patch.bucketKey, patch.id);
   const start = startingSlices(stored, patch.id);
   const existingEntity = overlayRelations(start.fields, [...start.lists]);
-  const mergedEntity = mergeEntityRecord(
-    existingEntity,
-    patch.partial,
-    patch.options
-  );
+  const mergedEntity = mergeEntityRecord(existingEntity, patch.partial);
   assertDeclaredLists(patch.bucketKey, mergedEntity, declaredPaths);
 
   const { changed, write } = planEntityWrite(

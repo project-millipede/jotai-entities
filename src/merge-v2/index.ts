@@ -1,8 +1,3 @@
 export { mergeEntityRecord } from './merge';
 
-export type {
-  IdArrayOperations,
-  MergeFieldPolicies,
-  MergeOptions,
-  RelationId
-} from './types';
+export type { IdArrayOperations, RelationId } from './types';

@@ -1,5 +1,4 @@
 import type { createStore } from 'jotai/vanilla';
-import type { MergeOptions } from '../../merge-v2';
 
 export type AdapterStore = Pick<
   ReturnType<typeof createStore>,
@@ -236,7 +235,6 @@ export type EntityMergePatch<
   bucketKey: K;
   id: string;
   partial: Partial<TBuckets[K]> & EntityRecord;
-  options?: MergeOptions;
 };
 
 export type DeleteEntityPatch<

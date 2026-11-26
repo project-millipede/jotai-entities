@@ -1,12 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { mergeEntityRecord, type MergeOptions } from '../../merge-v2';
+import { mergeEntityRecord } from '../../merge-v2';
 import type { TestScenario } from '../shared/types';
 import { isRecord } from '../../utils/guards';
 
 type MergeScenarioInput = {
   existing: Record<string, unknown>;
   incoming: Record<string, unknown>;
-  options?: MergeOptions;
 };
 
 type MergeScenarioExpected = {
@@ -153,129 +152,11 @@ describe('merge-v2 mergeEntityRecord', () => {
           friends: ['u3', 'u4', 'u2', 'u5']
         }
       }
-    },
-    {
-      id: 'relation-ops-remove-then-add',
-      description: 'idArrayOps uses remove-first then deduped add semantics',
-      input: {
-        existing: {
-          id: 'p1',
-          comments: ['c1', 'c2', 'c3']
-        },
-        incoming: {
-          comments: {
-            remove: ['c2', 'missing'],
-            add: ['c3', 'c4', 'c5']
-          }
-        },
-        options: {
-          fieldPolicies: {
-            comments: true
-          }
-        }
-      },
-      expected: {
-        merged: {
-          id: 'p1',
-          comments: ['c1', 'c3', 'c4', 'c5']
-        }
-      }
-    },
-    {
-      id: 'relation-ops-invalid-object-shape',
-      description:
-        'idArrayOps ignores operation objects when add/remove are not arrays',
-      input: {
-        existing: {
-          id: 'p1',
-          comments: ['c1']
-        },
-        incoming: {
-          comments: {
-            add: 'c2'
-          }
-        },
-        options: {
-          fieldPolicies: {
-            comments: true
-          }
-        }
-      },
-      expected: {
-        merged: {
-          id: 'p1',
-          comments: ['c1']
-        },
-        sameReferenceAsExisting: true
-      }
-    },
-    {
-      id: 'relation-ops-string-array-as-add',
-      description: 'in idArrayOps mode incoming string[] is interpreted as add list',
-      input: {
-        existing: {
-          id: 'u1',
-          friends: ['u2', 'u3']
-        },
-        incoming: {
-          friends: ['u3', 'u4']
-        },
-        options: {
-          fieldPolicies: {
-            friends: true
-          }
-        }
-      },
-      expected: {
-        merged: {
-          id: 'u1',
-          friends: ['u2', 'u3', 'u4']
-        }
-      }
-    },
-    {
-      id: 'relation-ops-dotted-path',
-      description: 'dotted path policy enables relation operations for nested fields',
-      input: {
-        existing: {
-          id: 'u1',
-          profile: {
-            firstName: 'Ada'
-          },
-          relations: {
-            friends: ['u2', 'u3']
-          }
-        },
-        incoming: {
-          relations: {
-            friends: {
-              remove: ['u2'],
-              add: ['u3', 'u4']
-            }
-          }
-        },
-        options: {
-          fieldPolicies: {
-            'relations.friends': true
-          }
-        }
-      },
-      expected: {
-        merged: {
-          id: 'u1',
-          profile: {
-            firstName: 'Ada'
-          },
-          relations: {
-            friends: ['u3', 'u4']
-          }
-        }
-      }
     }
   ];
 
   test.for(scenarios)('[$id] $description', ({ input, expected }) => {
-    const merged = mergeEntityRecord(input.existing, input.incoming, input.options);
+    const merged = mergeEntityRecord(input.existing, input.incoming);
 
     expect(merged).toEqual(expected.merged);
 

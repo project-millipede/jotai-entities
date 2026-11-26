@@ -304,9 +304,7 @@ throws a `TypeError` for input that breaks a rule. An ingest payload is
 checked as a whole first, so a faulty payload stores nothing. The rules and
 their messages are listed in the [README](../README.md#errors).
 
-Three things are still passed over without an error:
+Two things are still passed over without an error:
 
 - a bucket or an entity in a payload that is not a plain object is skipped;
-- an operation object for the merge engine whose `add` or `remove` is not a
-  list is ignored;
 - the value of a single relation is not checked.
