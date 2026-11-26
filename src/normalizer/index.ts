@@ -1,9 +1,9 @@
 import { EntitySchema } from './entity-v2';
 import type {
+  EntityDefinition,
+  EntityDefinitionFor,
   EntityId,
-  EntitySchemaDefinition,
-  NoUnknownFields,
-  SchemaObjectNode
+  OnlyKnownFields
 } from './types';
 
 /**
@@ -34,12 +34,10 @@ interface SchemaBuilder<Input extends object> {
    */
   entity<
     Key extends string,
-    Definition extends EntitySchemaDefinition<Input> &
-      SchemaObjectNode &
-      NoUnknownFields<Input, Definition>
+    Definition extends EntityDefinitionFor<Input>
   >(
     key: Key,
-    definition: Definition
+    definition: OnlyKnownFields<Input, Definition>
   ): EntitySchema<Input, Key, Definition>;
 }
 
@@ -70,10 +68,10 @@ export const schema = <
      * entity.
      * @returns A new instance of EntitySchema.
      */
-    entity(key: string, definition: SchemaObjectNode = {}) {
+    entity(key: string, definition: EntityDefinition = {}) {
       // `T` has to be spelled out: nothing in the arguments mentions the input
       // type, so inference would otherwise settle on `object`.
-      return new EntitySchema<T, string, SchemaObjectNode>(key, definition);
+      return new EntitySchema<T, string, EntityDefinition>(key, definition);
     }
   };
 };

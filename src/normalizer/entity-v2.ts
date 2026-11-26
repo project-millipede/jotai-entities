@@ -2,13 +2,13 @@ import type { Denormalizer } from './denormalize';
 import type { Normalizer } from './normalize';
 import type {
   CircularMark,
+  DefineArgument,
+  EntityDefinition,
+  EntityDefinitionFor,
   EntityFields,
   EntityId,
-  EntitySchemaDefinition,
   EntitySchemaNode,
-  NoUnknownFields,
-  SchemaNode,
-  SchemaObjectNode
+  SchemaNode
 } from './types';
 import { assertEntityId, nonNullable } from './utils';
 import { mergeEntityRecord } from '../merge-v2';
@@ -76,7 +76,7 @@ function mergeLaterCopy(
 export class EntitySchema<
   Input extends object,
   Key extends string,
-  Definition extends SchemaObjectNode = {}
+  Definition extends EntityDefinition = {}
 > implements EntitySchemaNode<Input, Key, Definition> {
   /**
    * Compile-time carrier for the `Input` type parameter (see
@@ -89,75 +89,126 @@ export class EntitySchema<
   declare readonly INPUT_TYPE_ANCHOR?: Input;
 
   /**
-   * @param key Bucket name under which entities of this schema are stored.
-   * @param definition Relations of this entity. Required: pass `{}` for an
-   *   entity without relations. (A default of `{}` cannot be typed as an
-   *   arbitrary `Definition` without a cast.)
+   * The bucket of this entity: the name under which its entities are stored.
+   *
+   * 1. `normalize` files every entity of this schema under `entities[key]`,
+   *    and `denormalize` looks it up there.
+   * 2. Two schemas with the same key describe the same bucket.
+   * 3. It is set once, by the constructor, and cannot be assigned afterwards.
+   *
+   * @example
+   * const user = schema<User>().entity('users');
+   * user.key; // 'users'
+   * // normalize(…) => { entities: { users: { u1: { … } } }, … }
    */
-  constructor(
-    public key: Key,
-    public definition: Definition
-  ) {}
+  readonly key: Key;
 
   /**
-   * Extends the current schema definition with either:
-   *   1) A direct object (`CircularAwareDefinition`) of relationships/fields,
-   *      or
-   *   2) A callback that receives the current schema (`self`) for cases where a
-   *      self-referencing or circular relationship is needed.
-   *
-   * This single method supports both simple “plain object” extensions and more
-   * advanced scenarios like self-referential definitions (e.g. `comments:
-   * [self]`).
-   *
-   * Generics:
-   *   - `CircularAwareDefinition` extends `EntitySchemaDefinition<Input>`:
-   *     Represents the shape being added to the existing `Definition`.
-   *     By extending `EntitySchemaDefinition<Input>`, it ensures we remain
-   *     within the expected field relationships for this entity type.
-   *
-   * Usage Examples:
-   *
-   *  // Example 1: Passing a plain object
-   *  someEntity.define({
-   *    commenter: userEntity,
-   *    votes: [voteEntity]
-   *  });
-   *
-   *  // Example 2: Self-referencing callback
-   *  someEntity.define(self => ({
-   *    comments: [self], // 'self' is the same schema, enabling recursive nesting
-   *  }));
-   *
-   * @param definition Either a `CircularAwareDefinition` object, or a callback
-   *        `(self: this & CircularMark) => CircularAwareDefinition` that can
-   *        reference this same schema for circular/self-nested relationships.
-   * @returns The current schema (`this`), but re-typed to include the merged
-   *          fields from `CircularAwareDefinition`.
+   * The relations of this entity as they are now. Read through `definition`;
+   * replaced by `define` and by nothing else.
    */
-  define<
-    CircularAwareDefinition extends EntitySchemaDefinition<Input> &
-      SchemaObjectNode &
-      NoUnknownFields<Input, CircularAwareDefinition>
-  >(
-    definition:
-      | CircularAwareDefinition
-      | ((self: this & CircularMark) => CircularAwareDefinition)
+  private currentDefinition: Definition;
+
+  /**
+   * Creates the schema of one entity. Application code does not call this;
+   * it uses `schema<Input>().entity(key, definition)`.
+   *
+   * 1. The schema copies the definition. The object that was passed in is
+   *    never changed, not by this constructor and not by a later `define`.
+   * 2. The definition has to be given. For an entity without relations that
+   *    is the empty object.
+   *
+   * @param key The bucket name, see the field `key`.
+   * @param definition The relations of this entity: field name to the schema
+   *   of what that field holds.
+   *
+   * @example
+   * new EntitySchema<User, 'users', {}>('users', {});
+   * new EntitySchema('comments', { author: user });
+   */
+  constructor(key: Key, definition: Definition) {
+    this.key = key;
+    this.currentDefinition = { ...definition };
+  }
+
+  /**
+   * The relations of this entity: field name to the schema of what that
+   * field holds.
+   *
+   * 1. Only `define` changes it. `define` does not edit this object; it puts
+   *    a new object in its place.
+   * 2. So "did the relations change?" is answered by comparing two
+   *    references: the object read earlier and the object read now.
+   * 3. Do not edit the object you get here. An edit would change the
+   *    relations without the reference changing.
+   *
+   * @returns The definition as it is now.
+   *
+   * @example
+   * const before = comment.definition; // { author }
+   * comment.define(self => ({ comments: [self] }));
+   * comment.definition === before; // false: a new object
+   * before; // still { author }
+   */
+  get definition(): Definition {
+    return this.currentDefinition;
+  }
+
+  /**
+   * Adds relations to this schema and returns it, typed with them.
+   *
+   * 1. It exists for relations that cannot be written when the entity is
+   *    created, because the schema they point at does not exist yet: an
+   *    entity that points at itself, or two entities that point at each
+   *    other.
+   * 2. The schema stays the same object, so every schema that already points
+   *    at it keeps doing so. Its definition is replaced by a new object that
+   *    holds the relations it had and the added ones. Nothing that was
+   *    passed in is changed.
+   * 3. A relation that is already defined under the same field is replaced
+   *    by the one given here.
+   * 4. `normalize`, `denormalize` and an adapter bound to this schema read
+   *    the definition when they run, so they use the added relations from
+   *    then on. What was normalized or stored before is not redone.
+   * 5. Use the returned schema: only its type knows the added relations.
+   *
+   * @param definition The relations to add, or a function that is given this
+   *   schema and returns them (`DefineArgument`).
+   * @returns This schema, typed with the added relations.
+   *
+   * @example
+   * // An entity that points at itself.
+   * const comment = schema<Comment>()
+   *   .entity('comments', { author: user })
+   *   .define(self => ({ comments: [self] }));
+   *
+   * @example
+   * // Two entities that point at each other.
+   * const user = schema<User>().entity('users');
+   * const contactList = schema<ContactList>().entity('contactLists', {
+   *   contacts: [user]
+   * });
+   * const userWithContacts = user.define({ contactList });
+   */
+  define<CircularAwareDefinition extends EntityDefinitionFor<Input>>(
+    definition: DefineArgument<this, Input, CircularAwareDefinition>
   ): EntitySchema<Input, Key, Definition & CircularAwareDefinition> {
-    // `CircularMark` is a type-level brand with no runtime counterpart: the
-    // callback receives this very object. The brand only tells the type
-    // engine where to stop expanding a self-reference.
+    // The function form is given this schema as `self`. `CircularMark` exists
+    // in the types only (see `DefineArgument`); the object passed is
+    // `this`, unchanged.
     const extendedDefinition =
       typeof definition === 'function'
         ? definition(this as this & CircularMark)
         : definition;
 
-    Object.assign(this.definition, extendedDefinition);
+    this.currentDefinition = {
+      ...this.currentDefinition,
+      ...extendedDefinition
+    };
 
-    // Same object, wider definition: `Object.assign` above has just added the
-    // new fields, which the static type of this schema cannot reflect by
-    // itself. Narrowing from the declared type to the extended one is a plain
-    // downcast (every `Definition & X` is a `Definition`).
+    // The schema is returned as the same object under a new type. TypeScript
+    // cannot change the type of an existing object, so the type that knows
+    // the added relations is stated here, by a cast.
     const extended: EntitySchema<Input, Key, Definition> = this;
     return extended as EntitySchema<
       Input,
@@ -198,7 +249,7 @@ export class EntitySchema<
    * Returns the entries in the entity schema definition.
    */
   definitionEntries(): DefinitionEntries {
-    const definition: SchemaObjectNode = this.definition;
+    const definition: EntityDefinition = this.definition;
     const entries: DefinitionEntries = [];
 
     for (const field of stringKeysOf(definition)) {

@@ -20,13 +20,17 @@
 
 export type {
   CircularMark,
+  DefineArgument,
   Dictionary,
   Entities,
+  EntityDefinition,
+  EntityDefinitionFor,
   EntityFields,
   EntityId,
   EntitySchemaDefinition,
   EntitySchemaNode,
   NoUnknownFields,
+  OnlyKnownFields,
   Schema,
   SchemaArrayNode,
   SchemaNode,

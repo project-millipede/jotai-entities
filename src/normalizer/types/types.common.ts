@@ -123,6 +123,21 @@ export interface SchemaObjectNode {
 }
 
 /**
+ * EntityDefinition
+ * ----------------
+ * The relations of one entity: field name to the schema of what that field
+ * holds, for example `{ author: userEntity, comments: [commentEntity] }`.
+ *
+ * It is the same type as `SchemaObjectNode`, under a second name. The name
+ * says what the object is used for:
+ *
+ * 1. `EntityDefinition`: the relations of an entity.
+ * 2. `SchemaObjectNode`: a plain object inside a schema, for example
+ *    `{ voter: userEntity }` for a nested field.
+ */
+export type EntityDefinition = SchemaObjectNode;
+
+/**
  * The contract every entity schema fulfils. `EntitySchema` implements it.
  *
  * Types refer to this interface instead of to the class. It has no `define`
@@ -133,7 +148,7 @@ export interface SchemaObjectNode {
 export interface EntitySchemaNode<
   Input extends object = object,
   Key extends string = string,
-  Definition extends SchemaObjectNode = SchemaObjectNode
+  Definition extends EntityDefinition = EntityDefinition
 > {
   /**
    * Compile-time carrier for the `Input` type parameter.
@@ -217,9 +232,9 @@ export type Schema<T> = ProcessSchemaType<NonNullable<T>>;
  * Turns every field a definition names, but the entity type does not offer as
  * a relation, into `never`.
  *
- * Used in the constraint of the definition parameter of `entity()` and
- * `define()` (`D extends ... & NoUnknownFields<Input, D>`), it makes a
- * misspelt or primitive field a compile error:
+ * Used in `OnlyKnownFields`, the type of the definition parameter of
+ * `entity()` and `define()`, it makes a misspelt or primitive field a
+ * compile error:
  *
  *   schema<Post>().entity('posts', { coments: [commentEntity] })
  *   // error: 'coments' is not assignable to never
@@ -231,6 +246,101 @@ export type Schema<T> = ProcessSchemaType<NonNullable<T>>;
 export type NoUnknownFields<Input, Definition> = {
   [K in Exclude<keyof Definition, keyof EntitySchemaDefinition<Input>>]: never;
 };
+
+/**
+ * EntityDefinitionFor<Input>
+ * --------------------------
+ * The definitions that are allowed for an entity whose data has the type
+ * `Input`. `entity()` and `define()` use it as the upper bound of their
+ * definition type parameter. It combines two checks:
+ *
+ * 1. `EntitySchemaDefinition<Input>`: a field that `Input` has gets a schema
+ *    that fits its type. For `author: User` that is a schema for `User`.
+ * 2. `EntityDefinition`: every value is a schema. `EntitySchema` requires
+ *    this of its definition.
+ *
+ * Two things it does not do:
+ *
+ * 1. It accepts a field that `Input` does not have. `OnlyKnownFields`
+ *    rejects that.
+ * 2. Because of check 2 it rejects a definition whose type was declared
+ *    with `interface`, see
+ *    `docs/issues/interfaces-rejected-by-index-signatures.md`.
+ *
+ * @example
+ * type Post = { id: string; title: string; author: User };
+ * // EntityDefinitionFor<Post> accepts:
+ * //   {}
+ * //   { author: userEntity }
+ * // and rejects:
+ * //   { author: commentEntity }  a schema for another type
+ */
+export type EntityDefinitionFor<Input> = EntitySchemaDefinition<Input> &
+  EntityDefinition;
+
+/**
+ * OnlyKnownFields<Input, Definition>
+ * ----------------------------------
+ * The definition as it was written, with one more check: every field it
+ * names has to be a field of `Input` that can hold a relation. `entity()`
+ * and `define()` use it as the type of their definition parameter.
+ *
+ * 1. A misspelt field is a compile error.
+ * 2. A field of `Input` that holds a plain value (a string, a number) is a
+ *    compile error as well: it cannot be a relation.
+ * 3. A correct definition passes through unchanged.
+ *
+ * How it works: `NoUnknownFields` gives every such field the type `never`,
+ * and no schema can be assigned to `never`.
+ *
+ * @example
+ * type Post = { id: string; title: string; author: User };
+ * schema<Post>().entity('posts', { author: userEntity }); // accepted
+ * schema<Post>().entity('posts', { autor: userEntity }); // error: misspelt
+ * schema<Post>().entity('posts', { title: userEntity }); // error: a string
+ */
+export type OnlyKnownFields<Input, Definition> = Definition &
+  NoUnknownFields<Input, Definition>;
+
+/**
+ * DefineArgument<Self, Input, Definition>
+ * ---------------------------------------
+ * What `define()` takes: the relations to add to an entity schema, written
+ * in one of two ways.
+ *
+ * 1. As an object, when every schema it names exists already:
+ *    `{ author: userEntity }`.
+ * 2. As a function, when a relation points at the schema that is being
+ *    defined. The function is given that schema as `self` and returns the
+ *    object: `self => ({ comments: [self] })`.
+ *
+ * About `self`:
+ *
+ * 1. At run time it is the schema `define()` was called on, the same
+ *    object.
+ * 2. Its type is `Self & CircularMark`. `Self` is the schema as it was
+ *    before this `define`, so its type does not know the relations that are
+ *    being added.
+ * 3. `CircularMark` exists in the types only. It says "this field points
+ *    back at the entity that is being defined". The types that work out the
+ *    normalized data stop at a marked field and use the finished entity;
+ *    without the mark they would read the older `Self` and produce a second,
+ *    incomplete version of the entity.
+ * 4. The mark stays on the field that points back, inside `Definition`. The
+ *    schema `define()` returns is not marked.
+ *
+ * In both forms a field that `Input` does not have is a compile error
+ * (`OnlyKnownFields`).
+ *
+ * @example
+ * commentEntity.define({ author: userEntity });
+ *
+ * @example
+ * commentEntity.define(self => ({ comments: [self] }));
+ */
+export type DefineArgument<Self, Input, Definition> =
+  | OnlyKnownFields<Input, Definition>
+  | ((self: Self & CircularMark) => OnlyKnownFields<Input, Definition>);
 
 // ============================================================================
 // SOME SCHEMA (the guard for a schema that is not known specifically)
