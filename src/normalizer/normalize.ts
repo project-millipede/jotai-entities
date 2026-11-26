@@ -28,6 +28,28 @@ import { stringKeysOf } from '../utils/type-utils';
  *   with `isEntitySchema` / `isArraySchema` and never widened.
  * - `input` and the returned value are `unknown`. They are the caller's data,
  *   in whatever shape it has, and are narrowed with guards before use.
+ *
+ * THE RECURSION:
+ * The walk is recursive. It runs through this class and through the entity
+ * schema (`entity-v2.ts`):
+ *
+ *   visit ──► visitArray  ──► visit
+ *   visit ──► visitObject ──► visit
+ *   visit ──► visitEntity ──► schema.normalize ──► visit
+ *
+ * WHERE IT ENDS. Every exit is marked in the code:
+ *
+ * 1. `RECURSION ENDS ON A CYCLE` The one exit that does not wait for the
+ *    input to run out: `visitEntity` finds the visit in its memory and
+ *    returns. Only this stops input that points at itself.
+ * 2. `RECURSION ENDS` The input runs out on this branch: a value that is
+ *    not an object or id, an entity without relations, a relation that is
+ *    not there.
+ * 3. Nothing ends the walk by depth. A chain of a few thousand entities,
+ *    each nested in the one before, exhausts the call stack.
+ *
+ * The other marks: `RECURSION` goes one level deeper, `HAND-OFF` passes an
+ * entity to its schema, `REMEMBER` writes a visit to the memory.
  */
 export class Normalizer {
   // Strictly typed to the base runtime dictionary shape
@@ -64,11 +86,13 @@ export class Normalizer {
     const values = Object.values(input);
     const elementSchema = schema[0];
 
-    // `[]` declares no element schema: there is nothing to normalize against.
+    // RECURSION ENDS: `[]` declares no element schema, so there is
+    // nothing to walk into.
     if (elementSchema === undefined) {
       return values;
     }
 
+    // RECURSION: every element of the list.
     return values.map(value => this.visit(value, elementSchema));
   }
 
@@ -83,6 +107,7 @@ export class Normalizer {
 
       // nonNullable acts as a type guard to filter out undefined optional schemas
       if (nonNullable(localSchema)) {
+        // RECURSION: every field the schema names.
         const value = this.visit(input[key], localSchema);
 
         if (value === undefined) {
@@ -100,11 +125,23 @@ export class Normalizer {
    * Handles caching to break circular references, then normalizes the entity.
    */
   visitEntity(input: object, schema: EntitySchemaNode): EntityId | undefined {
+    // ------------------------------------------------------------------
+    // RECURSION ENDS ON A CYCLE: this object was already taken apart
+    // through this schema. It is not walked again; its id is returned.
+    //
+    // This is the only thing that stops input that points at itself
+    // (`ada.friends = [ada]`). Without it the walk would go into `ada`,
+    // into `ada.friends`, into `ada` again, and never return.
+    // ------------------------------------------------------------------
     const cachedId = readVisit(this.cache, schema, input);
     if (cachedId !== undefined) {
       return cachedId;
     }
 
+    // REMEMBER: done inside the hand-off, see the mark in entity-v2.ts.
+
+    // HAND-OFF: the schema takes the entity apart and calls back into
+    // `visit` for every relation (`EntitySchema.normalize`).
     return schema.normalize(input, this);
   }
 
@@ -112,6 +149,8 @@ export class Normalizer {
    * The main routing method. Narrows the schema node to one of its three kinds.
    */
   visit(input: unknown, schema: SchemaNode): unknown {
+    // RECURSION ENDS: a value that is not an object (a string, a number,
+    // `null`, an id that is already an id) has nothing inside to walk into.
     if (!isRecord(input)) {
       return input;
     }

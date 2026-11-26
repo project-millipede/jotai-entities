@@ -300,9 +300,13 @@ export class EntitySchema<
    */
   normalize(input: Input, visitor: Normalizer) {
     const id = this.getId(input);
+
+    // RECURSION ENDS: an object without an `id` is not an entity. Nothing
+    // is stored.
     if (id === undefined) return;
 
-    // Register in cache for cycle detection (before recursion).
+    // REMEMBER: before the loop below. `RECURSION ENDS ON A CYCLE` in
+    // `Normalizer.visitEntity` depends on it.
     rememberVisit(visitor.cache, this, input, id);
 
     // Clone input as entity base; id is validated version of input.id
@@ -311,13 +315,17 @@ export class EntitySchema<
       id
     };
 
+    // RECURSION ENDS here for an entity without relations: the loop has
+    // no entries.
     this.definitionEntries().forEach(([key, schema]) => {
+      // RECURSION ENDS for a relation the entity does not have, or one
+      // that already holds an id: nothing to walk into.
       if (
         Object.hasOwn(processedEntity, key) &&
         isRecord(processedEntity[key])
       ) {
-        // DESCEND: Recursively normalize nested relations.
-        // Input has full objects/arrays (e.g., comments: [{id: 'c1', ...}]).
+        // RECURSION: back into the walk for a relation that holds an
+        // object or a list. What comes back is an id, or a list of ids.
         processedEntity[key] = visitor.visit(processedEntity[key], schema);
       }
     });
@@ -379,10 +387,13 @@ export class EntitySchema<
    *   }
    */
   denormalize(entity: EntityFields, visitor: Denormalizer): EntityFields {
+    // RECURSION ENDS here for an entity without relations: the loop has
+    // no entries.
     this.definitionEntries().forEach(([key, schema]) => {
+      // RECURSION ENDS for a relation field the entity does not have.
       if (Object.hasOwn(entity, key)) {
-        // DESCEND: Expand relation IDs to full objects.
-        // Input has ID strings/arrays (e.g., comments: ['c1', 'c2']).
+        // RECURSION: back into the walk for a relation field that holds
+        // ids. What comes back is an entity, or a list of entities.
         entity[key] = visitor.visit(entity[key], schema);
       }
     });

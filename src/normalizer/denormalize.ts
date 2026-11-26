@@ -28,6 +28,28 @@ import { stringKeysOf } from '../utils/type-utils';
  * Typing convention, same as `Normalizer`: `schema` is always a `SchemaNode`
  * and is narrowed with guards; `input` and the returned value are the caller's
  * data and therefore `unknown`.
+ *
+ * THE RECURSION:
+ * The walk is recursive. It runs through this class and through the entity
+ * schema (`entity-v2.ts`):
+ *
+ *   visit ──► visitArray  ──► visit
+ *   visit ──► visitObject ──► visit
+ *   visit ──► visitEntity ──► schema.denormalize ──► visit
+ *
+ * WHERE IT ENDS. Every exit is marked in the code:
+ *
+ * 1. `RECURSION ENDS ON A CYCLE` The one exit that does not wait for the
+ *    data to run out: `visitEntity` finds the visit in its memory and
+ *    returns. Only this stops data that points at itself.
+ * 2. `RECURSION ENDS` The data runs out on this branch: a value that is
+ *    not an object or id, an entity without relations, a relation that is
+ *    not there.
+ * 3. Nothing ends the walk by depth. A chain of a few thousand entities,
+ *    each pointing at the next, exhausts the call stack.
+ *
+ * The other marks: `RECURSION` goes one level deeper, `HAND-OFF` passes an
+ * entity to its schema, `REMEMBER` writes a visit to the memory.
  */
 export class Denormalizer {
   /**
@@ -65,11 +87,13 @@ export class Denormalizer {
   visitArray(input: unknown, schema: ArraySchemaNode): unknown {
     const elementSchema = schema[0];
 
-    // Not a list, or `[]` declares no element schema: nothing to expand.
+    // RECURSION ENDS: not a list, or `[]` declares no element schema, so
+    // there is nothing to walk into.
     if (!isArray(input) || elementSchema === undefined) {
       return input;
     }
 
+    // RECURSION: every element of the list.
     return input.map(value => this.visit(value, elementSchema));
   }
 
@@ -81,8 +105,12 @@ export class Denormalizer {
 
     for (const key of stringKeysOf(schema)) {
       const localSchema = schema[key];
-      // nonNullable acts as a type guard to filter out undefined optional schemas
+      // RECURSION ENDS for a field that is `null` or missing: it is left
+      // as it is.
+      // (nonNullable is a type guard that filters out undefined optional
+      // schemas.)
       if (result[key] != null && nonNullable(localSchema)) {
+        // RECURSION: every field the schema names.
         result[key] = this.visit(result[key], localSchema);
       }
     }
@@ -96,31 +124,38 @@ export class Denormalizer {
   visitEntity(id: EntityId, schema: EntitySchemaNode): unknown {
     const { cache } = this;
 
-    // If we've already processed this entity (even partially), return it to break cycles.
+    // ------------------------------------------------------------------
+    // RECURSION ENDS ON A CYCLE: this call has already started to rebuild
+    // this entity through this schema. It is not rebuilt again; the copy
+    // is returned, finished or not.
+    //
+    // This is the only thing that stops data that points at itself
+    // (`u1.friends = ['u1']`). Without it the walk would go into `u1`,
+    // into its friends, into `u1` again, and never return.
+    // ------------------------------------------------------------------
     const cached = readVisit(cache, schema, id);
     if (cached) {
       return cached;
     }
 
-    // Attempt to get entity, use the schema's fallback if it is missing
     const stored = this.getEntity(id, schema);
     const entity = stored === undefined ? schema.fallback(id) : stored;
 
+    // RECURSION ENDS: the entity is not stored and the schema has no
+    // fallback.
     if (!isRecord(entity)) {
       return entity;
     }
 
-    // A new object for this entity, remembered before its relations are
-    // filled in:
-    // 1. `schema.denormalize` below writes into the object it is given.
-    //    Without the copy it would write into the stored entity and replace
-    //    the ids in the caller's normalized data with objects.
-    // 2. A relation that leads back to this entity finds the copy in the
-    //    cache and the walk ends.
+    // A new object, so that the stored entity is not written to.
     const entityCopy: EntityFields = { ...entity };
+
+    // REMEMBER: before the hand-off. `RECURSION ENDS ON A CYCLE` above
+    // depends on it.
     rememberVisit(cache, schema, id, entityCopy);
 
-    // Turn the ids in the copy's relation fields back into entities.
+    // HAND-OFF: the schema fills in the copy's relations and calls back
+    // into `visit` for each of them (`EntitySchema.denormalize`).
     schema.denormalize(entityCopy, this);
 
     return entityCopy;
@@ -132,12 +167,16 @@ export class Denormalizer {
   visit(input: unknown, schema: SchemaNode): unknown {
     // 1. Entity Match
     if (isEntitySchema(schema)) {
+      // RECURSION ENDS: the schema says "entity" but the value is not an
+      // id.
       if (!isEntityId(input)) {
         return input;
       }
       return this.visitEntity(input, schema);
     }
 
+    // RECURSION ENDS: a value that is not an object has nothing inside to
+    // walk into.
     if (!isRecord(input)) {
       return input;
     }
