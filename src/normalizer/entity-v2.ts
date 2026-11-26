@@ -194,7 +194,7 @@ export class EntitySchema<
     definition: DefineArgument<this, Input, CircularAwareDefinition>
   ): EntitySchema<Input, Key, Definition & CircularAwareDefinition> {
     // The function form is given this schema as `self`. `CircularMark` exists
-    // in the types only (see `DefineArgument`); the object passed is
+    // in the types only (see `DefinitionAsFunction`); the object passed is
     // `this`, unchanged.
     const extendedDefinition =
       typeof definition === 'function'

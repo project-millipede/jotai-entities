@@ -232,9 +232,9 @@ export type Schema<T> = ProcessSchemaType<NonNullable<T>>;
  * Turns every field a definition names, but the entity type does not offer as
  * a relation, into `never`.
  *
- * Used in `OnlyKnownFields`, the type of the definition parameter of
- * `entity()` and `define()`, it makes a misspelt or primitive field a
- * compile error:
+ * Used in `OnlyKnownFields` and `DefinitionAsObject`, which type the
+ * definition parameter of `entity()` and `define()`, it makes a misspelt or
+ * primitive field a compile error:
  *
  *   schema<Post>().entity('posts', { coments: [commentEntity] })
  *   // error: 'coments' is not assignable to never
@@ -283,7 +283,8 @@ export type EntityDefinitionFor<Input> = EntitySchemaDefinition<Input> &
  * ----------------------------------
  * The definition as it was written, with one more check: every field it
  * names has to be a field of `Input` that can hold a relation. `entity()`
- * and `define()` use it as the type of their definition parameter.
+ * uses it as the type of its definition parameter, `define()` for the
+ * result of its function form (`DefinitionAsFunction`).
  *
  * 1. A misspelt field is a compile error.
  * 2. A field of `Input` that holds a plain value (a string, a number) is a
@@ -303,20 +304,36 @@ export type OnlyKnownFields<Input, Definition> = Definition &
   NoUnknownFields<Input, Definition>;
 
 /**
- * DefineArgument<Self, Input, Definition>
- * ---------------------------------------
- * What `define()` takes: the relations to add to an entity schema, written
- * in one of two ways.
+ * DefinitionAsObject<Input, Definition>
+ * -------------------------------------
+ * The definition given to `define()` as an object. Used when every schema
+ * it names exists already.
  *
- * 1. As an object, when every schema it names exists already:
- *    `{ author: userEntity }`.
- * 2. As a function, when a relation points at the schema that is being
- *    defined. The function is given that schema as `self` and returns the
- *    object: `self => ({ comments: [self] })`.
+ * 1. A field that `Input` does not have, or one that holds a plain value,
+ *    is a compile error (`NoUnknownFields`).
+ * 2. It is `Definition` written out field by field, and so the same type as
+ *    `Definition`. The reason is TypeScript 6: `define()` takes an object or
+ *    a function, and where `Definition` stands bare in the object form,
+ *    TypeScript 6 also takes a function that is passed as a candidate for
+ *    `Definition`, finds that it is no definition, and gives up. Every
+ *    `define(self => …)` is then an error. A type written out field by field
+ *    is not matched against a function. TypeScript 7 does not need this.
  *
- * About `self`:
+ * @example
+ * commentEntity.define({ author: userEntity });
+ */
+export type DefinitionAsObject<Input, Definition> = {
+  [Field in keyof Definition]: Definition[Field];
+} & NoUnknownFields<Input, Definition>;
+
+/**
+ * DefinitionAsFunction<Self, Input, Definition>
+ * ---------------------------------------------
+ * The definition given to `define()` as a function. Used when a relation
+ * points at the schema that is being defined: the function is given that
+ * schema as `self` and returns the definition.
  *
- * 1. At run time it is the schema `define()` was called on, the same
+ * 1. At run time `self` is the schema `define()` was called on, the same
  *    object.
  * 2. Its type is `Self & CircularMark`. `Self` is the schema as it was
  *    before this `define`, so its type does not know the relations that are
@@ -328,19 +345,28 @@ export type OnlyKnownFields<Input, Definition> = Definition &
  *    incomplete version of the entity.
  * 4. The mark stays on the field that points back, inside `Definition`. The
  *    schema `define()` returns is not marked.
- *
- * In both forms a field that `Input` does not have is a compile error
- * (`OnlyKnownFields`).
- *
- * @example
- * commentEntity.define({ author: userEntity });
+ * 5. A field that `Input` does not have, or one that holds a plain value,
+ *    is a compile error (`OnlyKnownFields`).
  *
  * @example
  * commentEntity.define(self => ({ comments: [self] }));
  */
+export type DefinitionAsFunction<Self, Input, Definition> = (
+  self: Self & CircularMark
+) => OnlyKnownFields<Input, Definition>;
+
+/**
+ * DefineArgument<Self, Input, Definition>
+ * ---------------------------------------
+ * What `define()` takes: the relations to add to an entity schema, written
+ * in one of two ways.
+ *
+ * 1. `DefinitionAsObject`: `{ author: userEntity }`.
+ * 2. `DefinitionAsFunction`: `self => ({ comments: [self] })`.
+ */
 export type DefineArgument<Self, Input, Definition> =
-  | OnlyKnownFields<Input, Definition>
-  | ((self: Self & CircularMark) => OnlyKnownFields<Input, Definition>);
+  | DefinitionAsObject<Input, Definition>
+  | DefinitionAsFunction<Self, Input, Definition>;
 
 // ============================================================================
 // SOME SCHEMA (the guard for a schema that is not known specifically)

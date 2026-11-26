@@ -22,6 +22,8 @@ export type {
   ArraySchemaNode,
   CircularMark,
   DefineArgument,
+  DefinitionAsFunction,
+  DefinitionAsObject,
   Dictionary,
   Entities,
   EntityDefinition,
