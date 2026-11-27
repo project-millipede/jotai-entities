@@ -96,30 +96,6 @@ const createRuntimeOnlyBoundAdapter = () => {
 };
 
 describe('schema-derived relations', () => {
-  test('relationsOf lists list, single and nested relations of a bucket', () => {
-    const { bound } = createBoundAdapter();
-
-    expect(bound.relationsOf('posts')).toEqual([
-      { path: 'author', kind: 'single', target: 'users' },
-      { path: 'comments', kind: 'list', target: 'comments' }
-    ]);
-
-    // A relation inside a plain object schema is addressed by a dotted path.
-    expect(bound.relationsOf('votes')).toEqual([
-      { path: 'sentiment.voter', kind: 'single', target: 'users' }
-    ]);
-
-    // A self-reference is a relation like any other.
-    expect(bound.relationsOf('comments')).toEqual([
-      { path: 'author', kind: 'single', target: 'users' },
-      { path: 'votes', kind: 'list', target: 'votes' },
-      { path: 'replies', kind: 'list', target: 'comments' }
-    ]);
-
-    expect(bound.relationsOf('users')).toEqual([]);
-    expect(bound.relationsOf('not-a-bucket')).toEqual([]);
-  });
-
   test('bound adapter tracks declared list relations and nothing else', () => {
     const { bound, graph } = createBoundAdapter();
 
@@ -222,13 +198,7 @@ describe('schema-derived relations', () => {
     // The static type of `user` cannot know about a later `define()`.
     const { user, bound, graph } = createRuntimeOnlyBoundAdapter();
 
-    expect(bound.relationsOf('users')).toEqual([]);
-
     user.define(self => ({ friends: [self] }));
-
-    expect(bound.relationsOf('users')).toEqual([
-      { path: 'friends', kind: 'list', target: 'users' }
-    ]);
 
     // The author object is shared by the post and its comments.
     const post = createPost();
@@ -255,10 +225,6 @@ describe('schema-derived relations', () => {
 
     bound.ingest.root(createPost());
 
-    expect(bound.relationsOf('posts')).toEqual([
-      { path: 'author', kind: 'single', target: 'users' },
-      { path: 'comments', kind: 'list', target: 'comments' }
-    ]);
     expect(bound.query.bucket('posts').entityRecord('p1')?.tags).toEqual([
       'a',
       'a',

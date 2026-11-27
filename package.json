@@ -17,6 +17,14 @@
     "schema",
     "typescript"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/project-millipede/jotai-entities.git"
+  },
+  "homepage": "https://github.com/project-millipede/jotai-entities#readme",
+  "bugs": {
+    "url": "https://github.com/project-millipede/jotai-entities/issues"
+  },
   "sideEffects": false,
   "main": "./dist/index.cjs",
   "types": "./dist/index.d.ts",

@@ -13,10 +13,7 @@ import type {
   NormalizedResult,
   SchemaNode
 } from '../../normalizer';
-import {
-  createRelationResolver,
-  type RelationDescriptor
-} from '../common/schema-relations';
+import { createRelationResolver } from '../common/schema-relations';
 import type {
   AdapterStore,
   EntityRecord,
@@ -124,21 +121,6 @@ export type IngestedPayload<TPayload, TResult> = TPayload & {
   resultAtom: Atom<TResult | undefined>;
 };
 
-export { RELATION_KIND } from '../common/schema-relations';
-export type {
-  RelationDescriptor,
-  RelationKind
-} from '../common/schema-relations';
-
-/**
- * Lists the relations the bound schema declares for one bucket: list relations
- * (`comments: [commentEntity]`) and single ones (`author: userEntity`).
- * Returns an empty list for a bucket the schema does not describe.
- */
-export type RelationsOfFn<TBucketKey extends string = string> = (
-  bucketKey: TBucketKey
-) => readonly RelationDescriptor[];
-
 export type SchemaBoundGraphAdapterInput<S extends SchemaNode> = {
   store: AdapterStore;
   schema: S;
@@ -175,7 +157,6 @@ export type SchemaBoundGraphAdapter<S extends SchemaNode> = {
   ingest: <I extends object>(
     input: I
   ) => IngestedPayload<NormalizedData<I, S>, GraphResultFromSchema<S>>;
-  relationsOf: RelationsOfFn;
 };
 
 /**
@@ -252,7 +233,6 @@ export type RegistryBoundGraphAdapter<
       GraphResultFromRegistry<TRegistry>
     >;
   };
-  relationsOf: RelationsOfFn<RegistryBucketKey<TRegistry>>;
 };
 
 /**
@@ -420,8 +400,7 @@ export function createRegistryBoundGraphAdapter<
     ingest: {
       root: ingestRoot,
       entity: ingestEntity
-    },
-    relationsOf: bucketKey => relationResolver(bucketKey) ?? []
+    }
   };
 }
 
@@ -482,7 +461,6 @@ export function createSchemaBoundGraphAdapter<S extends SchemaNode>(
     normalize: normalizeWithSchema,
     denormalize: denormalizeWithSchema,
     ingestNormalized,
-    ingest,
-    relationsOf: bucketKey => relationResolver(bucketKey) ?? []
+    ingest
   };
 }

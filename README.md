@@ -242,17 +242,6 @@ The schema you bind an adapter to describes the data you will load:
 | `post` | `Post` | `string` |
 | `{ feed: [post], me: user }` | `{ feed: Post[]; me: User }` | `{ feed: string[]; me: string }` |
 
-`relationsOf` lists what a schema declares for a bucket:
-
-```ts
-bound.relationsOf('posts');
-// [
-//   { path: 'author',       kind: 'single', target: 'users' },
-//   { path: 'comments',     kind: 'list',   target: 'comments' },
-//   { path: 'meta.editors', kind: 'list',   target: 'users' }
-// ]
-```
-
 ## Create the adapter
 
 Create one adapter per Jotai store, in one place, and pass it down. Do not
@@ -268,7 +257,6 @@ const bound = createSchemaBoundGraphAdapter({ store, schema: [post] });
 | `bound.ingest(data)` | loading nested data |
 | `bound.ingestNormalized(payload)` | loading data you normalized yourself |
 | `bound.normalize(data)` / `bound.denormalize(result, entities)` | nested to flat and back, without storing |
-| `bound.relationsOf(bucket)` | the relations the schema declares |
 
 Every bucket the root schema reaches is known to the adapter: with `[post]`
 above these are `posts`, `comments` and `users`. A bucket the schema does not
