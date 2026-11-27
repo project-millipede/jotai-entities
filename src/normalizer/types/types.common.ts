@@ -173,6 +173,11 @@ export interface EntitySchemaNode<
 
   getId(input: Input): EntityId | undefined;
   fallback(id: EntityId): object | undefined;
+  /**
+   * Locks the definition: `define` may repeat its relations afterwards,
+   * and may not change them. See `EntitySchema.lockDefinition`.
+   */
+  lockDefinition(): void;
 }
 
 // ============================================================================

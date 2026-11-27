@@ -6,6 +6,11 @@ import type {
   EntityId,
   EntitySchemaNode
 } from './types';
+import {
+  compareRelations,
+  describeSlotChanges,
+  hasSlotChanges
+} from './schema-plan';
 import { assertEntityId } from './utils';
 import { isRecord } from '../utils/guards';
 
@@ -60,6 +65,12 @@ export class EntitySchema<
    * replaced by `define` and by nothing else.
    */
   private currentDefinition: Definition;
+
+  /**
+   * Whether entities were stored under the definition of this schema. Set
+   * by `lockDefinition`, read by `define`, and never unset.
+   */
+  private definitionLocked = false;
 
   /**
    * Creates the schema of one entity. Application code does not call this;
@@ -153,10 +164,24 @@ export class EntitySchema<
         ? definition(this as this & CircularMark)
         : definition;
 
-    this.currentDefinition = {
+    const nextDefinition = {
       ...this.currentDefinition,
       ...extendedDefinition
     };
+
+    // THE VALIDATION, before anything is replaced: a definition that
+    // entities were stored under may be repeated, and may not change.
+    if (this.definitionLocked) {
+      const changes = compareRelations(this.currentDefinition, nextDefinition);
+
+      if (hasSlotChanges(changes)) {
+        throw new TypeError(
+          `Bucket "${this.key}": its definition is locked, because entities were stored under it (${describeSlotChanges(changes)}). Define all relations before loading data.`
+        );
+      }
+    }
+
+    this.currentDefinition = nextDefinition;
 
     // The schema is returned as the same object under a new type. TypeScript
     // cannot change the type of an existing object, so the type that knows
@@ -167,6 +192,35 @@ export class EntitySchema<
       Key,
       Definition & CircularAwareDefinition
     >;
+  }
+
+  /**
+   * Locks the definition of this schema: from now on `define` may repeat
+   * its relations, and may not change them.
+   *
+   * 1. It is called by whoever stores entities of this schema; the adapter
+   *    does so before its first write to the bucket. Stored entities have
+   *    the shape the definition gave them, and a changed definition would
+   *    no longer describe them.
+   * 2. A `define` that would add, remove or re-target a relation of a
+   *    locked definition throws a `TypeError` and changes nothing. A
+   *    `define` that repeats the relations passes.
+   * 3. A lock is not taken back, not even when every stored entity is
+   *    removed again.
+   * 4. It belongs to the schema, not to one adapter: a schema that serves
+   *    several adapters is locked for all of them by the first that stores
+   *    under it.
+   *
+   * @example
+   * const post = schema<Post>().entity('posts', { author: user });
+   * post.lockDefinition();
+   * post.define({ author: user });        // passes: the same relations
+   * post.define({ comments: [comment] }); // TypeError: Bucket "posts": its
+   * // definition is locked, because entities were stored under it
+   * // (added: "comments"). Define all relations before loading data.
+   */
+  lockDefinition(): void {
+    this.definitionLocked = true;
   }
 
   /**

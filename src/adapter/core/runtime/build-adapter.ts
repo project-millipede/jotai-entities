@@ -6,6 +6,7 @@
  */
 
 import { createAdapterRegistry } from '../../common/atom-graph-registry';
+import { lockDefinitionsOnWrite } from '../../common/definition-lock';
 import { getValueAtPath } from '../../common/entity-store';
 import { assertKnownBucket } from '../../common/input-rules';
 import { createJotaiGraphStore } from '../../common/jotai-graph-store';
@@ -80,13 +81,19 @@ function buildGraphRuntime<TBuckets extends GraphBucketMap, TResult>(
 function buildGraphRuntime({
   store,
   options,
-  relationResolver
+  relationResolver,
+  schemaPlan
 }: BuildGraphRuntimeInput): BuildGraphRuntimeOutput {
   // The Jotai side: where values are kept. The write rules reach it only as
   // a store port; the schema and the options stay with the rules.
   const registry = createAdapterRegistry();
   const writeContext: GraphWriteContext = {
-    store: createJotaiGraphStore(store, registry),
+    // Before the first entity of a bucket is written, the definition of
+    // its schema is locked: a later `define` may not change its relations.
+    store: lockDefinitionsOnWrite(
+      createJotaiGraphStore(store, registry),
+      schemaPlan
+    ),
     relationResolver,
     options
   };
@@ -136,7 +143,8 @@ export function buildGraphAdapterWithIngest<
   const runtimeBuild = buildGraphRuntime<TBuckets, TResult>({
     store: input.store,
     options: input.options,
-    relationResolver: input.relationResolver
+    relationResolver: input.relationResolver,
+    schemaPlan: input.schemaPlan
   });
 
   const { runtime, debug, writePrimitives, ingestPayload, isListRelationPath } =

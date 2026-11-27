@@ -14,6 +14,7 @@ import type {
   SchemaNode
 } from '../../normalizer';
 import { createRelationResolver } from '../common/schema-relations';
+import { compileSchema } from '../../normalizer/schema-plan';
 import type {
   AdapterStore,
   EntityRecord,
@@ -250,9 +251,8 @@ export function createRegistryBoundGraphAdapter<
   type TBuckets = GraphBucketMapFromRegistry<TRegistry>;
   type TResult = GraphResultFromRegistry<TRegistry>;
 
-  const relationResolver = createRelationResolver(
-    Object.values(input.registry)
-  );
+  const roots = Object.values(input.registry);
+  const relationResolver = createRelationResolver(roots);
 
   const { graph, ingestPayload } = buildGraphAdapterWithIngest<
     TBuckets,
@@ -260,7 +260,8 @@ export function createRegistryBoundGraphAdapter<
   >({
     store: input.store,
     options: input.options,
-    relationResolver
+    relationResolver,
+    schemaPlan: compileSchema(roots)
   });
 
   const rootSchema = input.registry[input.rootKey];
@@ -416,7 +417,8 @@ export function createSchemaBoundGraphAdapter<S extends SchemaNode>(
   type TBuckets = GraphBucketMapFromSchema<S>;
   type TResult = GraphResultFromSchema<S>;
 
-  const relationResolver = createRelationResolver([input.schema]);
+  const roots = [input.schema];
+  const relationResolver = createRelationResolver(roots);
 
   const { graph, ingestPayload } = buildGraphAdapterWithIngest<
     TBuckets,
@@ -424,7 +426,8 @@ export function createSchemaBoundGraphAdapter<S extends SchemaNode>(
   >({
     store: input.store,
     options: input.options,
-    relationResolver
+    relationResolver,
+    schemaPlan: compileSchema(roots)
   });
 
   const normalizeWithSchema = <I extends object>(value: I) => {
