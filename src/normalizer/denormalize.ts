@@ -6,17 +6,16 @@ import type {
   ExtractInputType,
   NormalizedEntities,
   NormalizedResult,
-  ArraySchemaNode,
-  SchemaNode,
-  ObjectSchemaNode
+  SchemaNode
 } from './types';
 
 import { walkEntity } from './entity-walk';
 import type { EntityWalk, OpenedEntity } from './entity-walk';
-import { isArraySchema, isEntityId, isEntitySchema, nonNullable } from './utils';
+import { prepareRoot } from './schema-plan';
+import type { PlanField, PlanNode } from './schema-plan';
+import { isEntityId } from './utils';
 import type { DenormalizeVisits } from './visit-cache';
 import { isArray, isRecord } from '../utils/guards';
-import { stringKeysOf } from '../utils/type-utils';
 
 // ============================================================================
 // DENORMALIZER CLASS (Strictly Typed, Non-Generic)
@@ -26,8 +25,9 @@ import { stringKeysOf } from '../utils/type-utils';
  * By NOT making this class generic, we completely avoid TypeScript's "Excessive stack depth"
  * compiler crashes. The class only needs to know it operates on a valid `Entities` dictionary.
  *
- * Typing convention, same as `Normalizer`: `schema` is always a `SchemaNode`
- * and is narrowed with guards; `input` and the returned value are the caller's
+ * Typing convention, same as `Normalizer`: what a place in the data is
+ * declared to be comes as a plan node (`PlanNode`), and no method of the
+ * walk takes a schema node; `input` and the returned value are the caller's
  * data and therefore `unknown`.
  *
  * THE RECURSION:
@@ -35,11 +35,13 @@ import { stringKeysOf } from '../utils/type-utils';
  * step for an entity is shared with the other walk (`walkEntity` in
  * `entity-walk.ts`):
  *
- *   visit ──► visitArray  ──► visit
- *   visit ──► visitObject ──► visit
- *   visit ──► walkEntity  ──► visit
+ *   follow ──► followEach   ──► follow
+ *   follow ──► followFields ──► follow
+ *   follow ──► followList   ──► walkEntity
+ *   follow ──► walkEntity   ──► follow
  *
- * Every step deeper is a call of `visit`, marked `RECURSION`.
+ * Every step deeper is a call of `follow` or of `walkEntity`, marked
+ * `RECURSION`.
  *
  * WHERE IT ENDS. Every exit is marked in the code:
  *
@@ -83,43 +85,6 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
    */
   getEntity(input: EntityId, schema: EntitySchemaNode): object | undefined {
     return this.entities[schema.key]?.[input];
-  }
-
-  /**
-   * Iterates through an array and recursively denormalizes its items.
-   */
-  visitArray(input: unknown, schema: ArraySchemaNode): unknown {
-    const elementSchema = schema[0];
-
-    // RECURSION ENDS: not a list, or `[]` declares no element schema, so
-    // there is nothing to walk into.
-    if (!isArray(input) || elementSchema === undefined) {
-      return input;
-    }
-
-    // RECURSION: every element of the list.
-    return input.map(value => this.visit(value, elementSchema));
-  }
-
-  /**
-   * Iterates through an object's keys and recursively denormalizes its properties.
-   */
-  visitObject(input: EntityFields, schema: ObjectSchemaNode): EntityFields {
-    const result: EntityFields = { ...input };
-
-    for (const key of stringKeysOf(schema)) {
-      const localSchema = schema[key];
-      // RECURSION ENDS for a field that is `null` or missing: it is left
-      // as it is.
-      // (nonNullable is a type guard that filters out undefined optional
-      // schemas.)
-      if (result[key] != null && nonNullable(localSchema)) {
-        // RECURSION: every field the schema names.
-        result[key] = this.visit(result[key], localSchema);
-      }
-    }
-
-    return result;
   }
 
   /**
@@ -176,35 +141,143 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
   closeEntity(): void {}
 
   /**
-   * The main routing method. Narrows the schema node to one of its three kinds.
+   * Follows one plan node into the value at that place. The kind of the
+   * node says what the value is declared to be.
+   *
+   * 1. `single`: the id of one entity. The shared entity step fetches the
+   *    entity and puts its relations back.
+   * 2. `list`: a list of ids (`followList`).
+   * 3. `each`: a list that is gone through element by element
+   *    (`followEach`).
+   * 4. `fields`: a plain object (`followFields`).
+   *
+   * @param input The value at the place of the node.
+   * @param node The plan node of that place.
+   * @returns What is put in place of the value.
+   *
+   * @example
+   * // stored: users.u1 = { id: 'u1', name: 'Ada' }
+   * follow('u1', { kind: 'single', target: user });
+   * // { id: 'u1', name: 'Ada' }
+   * follow(null, { kind: 'single', target: user });
+   * // null
+   * follow(['u1', 'gone'], { kind: 'list', target: user });
+   * // [{ id: 'u1', name: 'Ada' }, undefined]
    */
-  visit(input: unknown, schema: SchemaNode): unknown {
-    // 1. Entity Match
-    if (isEntitySchema(schema)) {
-      // RECURSION ENDS: the schema says "entity" but the value is not an
-      // id.
-      if (!isEntityId(input)) {
-        return input;
-      }
-      // An entity: the shared entity step, with `openEntity` and
-      // `closeEntity` of this class. It goes into the relations through
-      // `visit` again.
-      return walkEntity(this, input, schema);
+  follow(input: unknown, node: PlanNode): unknown {
+    switch (node.kind) {
+      case 'single':
+        // RECURSION ENDS: the plan says "entity" but the value is not an
+        // id.
+        if (!isEntityId(input)) {
+          return input;
+        }
+        // RECURSION: an entity. The shared entity step, with `openEntity`
+        // and `closeEntity` of this class. It goes into the relations
+        // through `follow` again.
+        return walkEntity(this, input, node.target);
+
+      case 'list':
+        return this.followList(input, node.target);
+
+      case 'each':
+        return this.followEach(input, node.element);
+
+      case 'fields':
+        return this.followFields(input, node.fields);
+    }
+  }
+
+  /**
+   * A list of ids: replaces every id by its entity.
+   *
+   * 1. A value that is not a list is left as it is.
+   * 2. An element that is not an id is left as it is.
+   * 3. An id that is not stored gives `undefined` at its place.
+   *
+   * @param input The value declared to be a list of ids.
+   * @param target The schema of the entities.
+   * @returns The entities, in the order of the ids.
+   *
+   * @example
+   * // stored: tags.t1 = { id: 't1' }
+   * followList(['t1', 'gone'], tag);
+   * // [{ id: 't1' }, undefined]
+   * followList(null, tag);
+   * // null
+   */
+  followList(input: unknown, target: EntitySchemaNode): unknown {
+    // RECURSION ENDS: not a list.
+    if (!isArray(input)) {
+      return input;
     }
 
+    // RECURSION: every id of the list.
+    return input.map(value =>
+      isEntityId(value) ? walkEntity(this, value, target) : value
+    );
+  }
+
+  /**
+   * A list that is gone through element by element: follows the plan into
+   * every element.
+   *
+   * @param input The value declared to be a list.
+   * @param element The plan node of the elements; `undefined` for a list
+   *   declared without an element.
+   * @returns The elements, each with its ids replaced by entities.
+   *
+   * @example
+   * // items: [{ product }], stored: products.p1 = { id: 'p1' }
+   * followEach([{ quantity: 2, product: 'p1' }], fieldsOfItem);
+   * // [{ quantity: 2, product: { id: 'p1' } }]
+   */
+  followEach(input: unknown, element: PlanNode | undefined): unknown {
+    // RECURSION ENDS: not a list, or `[]` declares no element schema, so
+    // there is nothing to walk into.
+    if (!isArray(input) || element === undefined) {
+      return input;
+    }
+
+    // RECURSION: every element of the list.
+    return input.map(value => this.follow(value, element));
+  }
+
+  /**
+   * A plain object: follows the plan into every field the schema names.
+   *
+   * 1. A value that is not an object is left as it is.
+   * 2. The object that comes back is a copy. The stored data is not
+   *    written to.
+   *
+   * @param input The value declared to be a plain object.
+   * @param fields The fields the schema names, each with its plan node.
+   * @returns The copy, with the ids in those fields replaced by entities.
+   *
+   * @example
+   * // meta: { editors: [user] }, stored: users.u2 = { id: 'u2' }
+   * followFields({ text: 'checked', editors: ['u2'] }, fieldsOfMeta);
+   * // { text: 'checked', editors: [{ id: 'u2' }] }
+   */
+  followFields(input: unknown, fields: readonly PlanField[]): unknown {
     // RECURSION ENDS: a value that is not an object has nothing inside to
     // walk into.
     if (!isRecord(input)) {
       return input;
     }
 
-    // 2. Array Match
-    if (isArraySchema(schema)) {
-      return this.visitArray(input, schema);
+    const result: EntityFields = { ...input };
+
+    for (const { field, node } of fields) {
+      // RECURSION ENDS for a field that is `null` or missing: it is left
+      // as it is.
+      if (result[field] != null) {
+        // RECURSION: every field the schema names.
+        result[field] = this.follow(result[field], node);
+      }
     }
 
-    // 3. Object Match
-    return this.visitObject(input, schema);
+    return result;
   }
 }
 
@@ -232,7 +305,7 @@ export function denormalize(
   schema: SchemaNode,
   entities: Entities
 ): unknown {
-  const visitor = new Denormalizer(entities);
-
-  return visitor.visit(input, schema);
+  // The root is prepared at its first use and found again afterwards:
+  // nothing is compiled from the second call on.
+  return new Denormalizer(entities).follow(input, prepareRoot(schema));
 }

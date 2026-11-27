@@ -1,10 +1,5 @@
-import type { EntitySchemaNode, SchemaNode } from '../../normalizer';
-import {
-  compileSchema,
-  isFieldStep,
-  type EntityPlan,
-  type RelationSlot
-} from '../../normalizer/schema-plan';
+import type { SchemaNode } from '../../normalizer';
+import { compileSchema, type EntityPlan } from '../../normalizer/schema-plan';
 
 /**
  * Schema-derived relations
@@ -14,8 +9,11 @@ import {
  * This module reads that statement so the adapter does not have to guess it
  * from the data ("every array of strings is probably a relation").
  *
- * It reads it from the schema plan (`normalizer/schema-plan.ts`), the same
- * plan the normalizer is built on, and keeps of it what the adapter asks:
+ * It works nothing out itself. Every entity schema carries its plan
+ * (`normalizer/schema-plan.ts`), the same plan the walks follow. What this
+ * module adds is the one step the adapter needs and a walk does not: the
+ * adapter is addressed by bucket name, so it has to find the schema of a
+ * bucket first.
  *
  *   schema<Post>().entity('posts', {
  *     author: userEntity,             // a single relation: no list path
@@ -28,37 +26,11 @@ import {
  */
 
 /**
- * BucketRelations
- * ---------------
- * What the adapter knows about one bucket.
- *
- * 1. `schema`: the entity schema whose entities are stored in the bucket.
- *    The adapter locks its definition before the first write
- *    (`lockDefinitionsOnWrite`).
- * 2. `listPaths`: the dotted paths of the lists of ids the adapter can
- *    address in an entity of the bucket, in the order of the definition.
- *    Each of them is stored as a list of its own.
- *
- * One object exists per plan of a schema: asking twice gives the same
- * object and the same `listPaths` array, until a `define` puts a new
- * definition in place.
- *
- * @example
- * // post: { author: user, comments: [comment], meta: { editors: [user] } }
- * // resolver('posts')
- * // { schema: post, listPaths: ['comments', 'meta.editors'] }
- */
-export type BucketRelations = {
-  schema: EntitySchemaNode;
-  listPaths: readonly string[];
-};
-
-/**
- * Looks up what the adapter knows about one bucket.
+ * Looks up the plan of one bucket.
  *
  * @param bucketKey - The name of the bucket.
- * @returns The schema and the list paths of the bucket, or `undefined` when
- *   no schema describes that bucket.
+ * @returns The plan of the entity schema stored in that bucket, or
+ *   `undefined` when no schema describes that bucket.
  *
  * @example
  * const resolver = createRelationResolver([post]);
@@ -66,78 +38,19 @@ export type BucketRelations = {
  * resolver('users')?.listPaths; // []
  * resolver('drafts');           // undefined
  */
-export type RelationResolver = (
-  bucketKey: string
-) => BucketRelations | undefined;
-
-/**
- * Says whether a relation slot is a list the adapter can address.
- *
- * 1. It has to be a list of entities, not a single relation.
- * 2. Every step to it has to be a step into a field. Then one dotted path
- *    leads to it, and an entity has one such list. A step through the
- *    elements of a list of plain objects (`items: [{ products: [product] }]`)
- *    gives one list per element; no single path names one of them, and they
- *    are left to the normalizer.
- *
- * @param slot - A relation slot of an entity plan.
- * @returns `true` when the slot is a list relation behind field steps only.
- *
- * @example
- * // post: { author: user, comments: [comment], meta: { editors: [user] } }
- * // order: { groups: [{ members: [user] }] }
- * isAddressableList(comments);     // true:  'comments'
- * isAddressableList(metaEditors);  // true:  'meta.editors'
- * isAddressableList(author);       // false: a single relation
- * isAddressableList(groupMembers); // false: 'groups[].members'
- */
-const isAddressableList = (slot: RelationSlot): boolean =>
-  slot.kind === 'list' && slot.steps.every(isFieldStep);
-
-/**
- * The answers already worked out, per plan. A `define` gives the schema a
- * new plan, so an answer made from the plan before it is not found again
- * and goes away with that plan.
- */
-const relationsOfPlan = new WeakMap<EntityPlan, BucketRelations>();
-
-/**
- * What the adapter knows about the bucket of one entity plan. Worked out
- * on the first call for a plan and handed out again afterwards.
- *
- * @param plan - The plan of the entity schema of the bucket.
- * @returns The schema of the plan and its addressable list paths.
- *
- * @example
- * const plan = compileEntity(post);
- * bucketRelationsOf(plan);
- * // { schema: post, listPaths: ['comments', 'meta.editors'] }
- * bucketRelationsOf(plan) === bucketRelationsOf(plan); // true
- */
-const bucketRelationsOf = (plan: EntityPlan): BucketRelations => {
-  const known = relationsOfPlan.get(plan);
-  if (known !== undefined) {
-    return known;
-  }
-
-  const relations: BucketRelations = {
-    schema: plan.schema,
-    listPaths: plan.slots.filter(isAddressableList).map(slot => slot.path)
-  };
-  relationsOfPlan.set(plan, relations);
-
-  return relations;
-};
+export type RelationResolver = (bucketKey: string) => EntityPlan | undefined;
 
 /**
  * Creates a resolver over every entity schema reachable from `roots`.
  *
- * 1. The schema is compiled once (`compileSchema`). A look-up is a look-up
- *    in the plan; nothing is walked or built per call.
- * 2. A `define` before data was stored is followed: the plan notices the
- *    new definition, and the next look-up answers from it.
- * 3. A `define` that would change the relations after data was stored does
- *    not get that far: it is rejected by the schema (`lockDefinition`).
+ * 1. The roots are gone through once, here: every bucket they reach is
+ *    noted with the plan of its schema (`compileSchema`). A look-up
+ *    afterwards is a look-up by name and nothing else.
+ * 2. Going through the roots locks the schemas. From here on no `define`
+ *    can change a relation of them, so what was noted stays right and is
+ *    never checked again.
+ * 3. All relations therefore have to be defined before the adapter is
+ *    created.
  *
  * @param roots - The root schemas the adapter is bound to.
  * @returns The look-up by bucket name.
@@ -153,11 +66,7 @@ export const createRelationResolver = (
 ): RelationResolver => {
   const schemaPlan = compileSchema(roots);
 
-  return bucketKey => {
-    const plan = schemaPlan.entity(bucketKey);
-
-    return plan === undefined ? undefined : bucketRelationsOf(plan);
-  };
+  return bucketKey => schemaPlan.entity(bucketKey);
 };
 
 /**

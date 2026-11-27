@@ -1,5 +1,5 @@
-import type { EntityFields, EntitySchemaNode, SchemaNode } from './types';
-import { definitionEntries } from './utils';
+import type { PlanNode } from './schema-plan';
+import type { EntityFields, EntitySchemaNode } from './types';
 import { readVisit, rememberVisit } from './visit-cache';
 import type { VisitCache } from './visit-cache';
 
@@ -54,7 +54,7 @@ export type OpenedEntity<Remembered> = {
  * 1. `openEntity` and `closeEntity` are the two parts that differ between
  *    the walks: what an entity is on the way in, and what is done with it
  *    on the way out.
- * 2. `cache` and `visit` are what the shared recursion needs from the
+ * 2. `cache` and `follow` are what the shared recursion needs from the
  *    walk: its memory, and its way of going one level deeper.
  *
  * Type parameters:
@@ -72,13 +72,13 @@ export interface EntityWalk<Item, Remembered> {
   cache: VisitCache<Item, Remembered>;
 
   /**
-   * Goes one level deeper: walks a value by the schema declared for it.
+   * Goes one level deeper: follows the plan into the value of a field.
    *
-   * @param value The value of a relation field.
-   * @param schema The schema node declared for that field.
+   * @param value The value of a field the definition names.
+   * @param node The plan node of the schema declared for that field.
    * @returns What the walk puts in place of the value.
    */
-  visit(value: unknown, schema: SchemaNode): unknown;
+  follow(value: unknown, node: PlanNode): unknown;
 
   /**
    * Step 2: opens an entity. `undefined` means there is none, and the
@@ -117,7 +117,9 @@ export interface EntityWalk<Item, Remembered> {
  * 2. The entity is remembered BEFORE its relations are walked. A relation
  *    that leads back to it then ends at point 1. Remembered after the
  *    loop, the walk would never return.
- * 3. Every relation field the copy has is walked, one level deeper.
+ * 3. Every relation field the copy has is walked, one level deeper. Which
+ *    fields those are is read from the plan the schema carries
+ *    (`schema.plan`), not worked out here.
  * 4. Nothing ends the walk by depth: a chain of a few thousand entities,
  *    each inside the one before, exhausts the call stack.
  *
@@ -186,11 +188,11 @@ export const walkEntity = <Item, Remembered>(
 
   // RECURSION ENDS here for an entity without relations: the loop has no
   // entries.
-  for (const [field, fieldSchema] of definitionEntries(schema)) {
+  for (const { field, node } of schema.plan.fields) {
     // RECURSION ENDS for a relation field the entity does not have.
     if (Object.hasOwn(copy, field)) {
       // RECURSION: one level deeper, into the value of the relation.
-      copy[field] = walk.visit(copy[field], fieldSchema);
+      copy[field] = walk.follow(copy[field], node);
     }
   }
 

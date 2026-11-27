@@ -7,8 +7,9 @@ import { denormalize, normalize, schema } from '../../normalizer';
  * A `define` that would change the relations of a schema after entities
  * were stored under it is rejected, before it takes effect.
  *
- * 1. The adapter locks the definition of a schema when it first writes an
- *    entity of that bucket (`lockDefinition`).
+ * 1. A schema is locked at its first use (`adapter-locks-at-setup.spec.ts`,
+ *    `plan-on-schema.spec.ts`). The first group here locks by hand, with
+ *    `lockDefinition`.
  * 2. A `define` on a locked definition may repeat its relations. One that
  *    adds, removes or re-targets a relation throws a `TypeError` at its own
  *    line, and the definition stays as it was.
@@ -170,15 +171,6 @@ describe('lockDefinition: on a schema alone', () => {
 });
 
 describe('a define and the adapter', () => {
-  test('a define before the first write is allowed and used', () => {
-    const { comment, post, bound, bucketKeys } = createSetup();
-
-    post.define({ comments: [comment] });
-    bound.ingest([createPostP1()]);
-
-    expect(bucketKeys()).toEqual(['users', 'comments', 'posts']);
-  });
-
   test('loading data locks the definitions of the buckets it writes', () => {
     const { comment, post, bound } = createSetup();
     bound.ingest([createPostP1()]);
@@ -257,26 +249,5 @@ describe('a define and the adapter', () => {
     graph.crud.remove({ bucketKey: 'posts', id: 'p1' });
 
     expect(() => post.define({ comments: [comment] })).toThrow(TypeError);
-  });
-
-  test('a bucket that was not written to can still be defined', () => {
-    const { user, bound, graph } = createSetup();
-    // No author: nothing is written to `users`.
-    bound.ingest([{ id: 'p1', title: 'First' }]);
-
-    expect(() => user.define(self => ({ friends: [self] }))).not.toThrow();
-
-    bound.ingest([
-      {
-        id: 'p2',
-        title: 'Second',
-        author: { id: 'u1', name: 'Ada', friends: [{ id: 'u2', name: 'Bob' }] }
-      }
-    ]);
-    expect(graph.crud.read({ bucketKey: 'users', id: 'u1' })).toEqual({
-      id: 'u1',
-      name: 'Ada',
-      friends: ['u2']
-    });
   });
 });

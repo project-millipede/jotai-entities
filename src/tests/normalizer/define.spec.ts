@@ -9,8 +9,8 @@ import { normalize, schema } from '../../normalizer';
  * 1. The schema stays the same object; its definition is replaced by a new
  *    object that holds the old relations and the added ones.
  * 2. Nothing that was passed in is changed.
- * 3. `normalize` reads the definition when it runs, so it uses a relation
- *    from the first call after the `define` that added it.
+ * 3. A `define` has to come before the schema is first used. What happens
+ *    afterwards is in `plan-on-schema.spec.ts`.
  */
 
 type User = { id: string; name: string };
@@ -34,25 +34,6 @@ describe('define: what it adds', () => {
     const defined = post.define({ author: user });
 
     expect(defined).toBe(post);
-  });
-
-  test('a relation added later is used by the next normalize', () => {
-    const user = schema<User>().entity('users');
-    const post = schema<Post>().entity('posts');
-    const data: Post = {
-      id: 'p1',
-      title: 'Hello',
-      author: { id: 'u1', name: 'Ada' }
-    };
-
-    expect(normalize(data, post).entities).toEqual({ posts: { p1: data } });
-
-    post.define({ author: user });
-
-    expect(normalize(data, post).entities).toEqual({
-      posts: { p1: { id: 'p1', title: 'Hello', author: 'u1' } },
-      users: { u1: { id: 'u1', name: 'Ada' } }
-    });
   });
 
   test('a schema that points at itself points at the schema itself', () => {

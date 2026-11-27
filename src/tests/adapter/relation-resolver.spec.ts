@@ -11,8 +11,7 @@ import { schema } from '../../normalizer';
  * both from the schema.
  *
  * 1. A list relation is addressable when a plain dotted path leads to it.
- * 2. The answer for a bucket is worked out once and handed out again, until
- *    a `define` changes the schema.
+ * 2. The answer for a bucket is worked out once and handed out again.
  */
 
 type User = { id: string; name: string; friends?: User[] };
@@ -97,17 +96,6 @@ describe('the relation resolver: what the adapter knows about a bucket', () => {
     expect(declaredListRelationPaths(resolver, 'drafts')).toEqual([]);
   });
 
-  test('a list relation added with define is known afterwards', () => {
-    const { user } = createSchemas();
-    const resolver = createRelationResolver([user]);
-
-    expect(declaredListRelationPaths(resolver, 'users')).toEqual([]);
-
-    user.define(self => ({ friends: [self] }));
-
-    expect(declaredListRelationPaths(resolver, 'users')).toEqual(['friends']);
-  });
-
   test('the answer for a bucket is worked out once and handed out again', () => {
     const { post } = createSchemas();
     const resolver = createRelationResolver([post]);
@@ -116,16 +104,5 @@ describe('the relation resolver: what the adapter knows about a bucket', () => {
     expect(declaredListRelationPaths(resolver, 'posts')).toBe(
       declaredListRelationPaths(resolver, 'posts')
     );
-  });
-
-  test('after a define the answer is worked out anew, once', () => {
-    const { user } = createSchemas();
-    const resolver = createRelationResolver([user]);
-    const before = resolver('users');
-
-    user.define(self => ({ friends: [self] }));
-
-    expect(resolver('users')).not.toBe(before);
-    expect(resolver('users')).toBe(resolver('users'));
   });
 });

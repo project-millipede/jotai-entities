@@ -7,6 +7,7 @@
 // schema".
 // ============================================================================
 
+import type { EntityPlan } from '../schema-plan';
 
 // ============================================================================
 // BASE TYPES & UTILS
@@ -174,10 +175,16 @@ export interface EntitySchemaNode<
   getId(input: Input): EntityId | undefined;
   fallback(id: EntityId): object | undefined;
   /**
-   * Locks the definition: `define` may repeat its relations afterwards,
-   * and may not change them. See `EntitySchema.lockDefinition`.
+   * Locks the definition and compiles its plan: `define` may repeat its
+   * relations afterwards, and may not change them. See
+   * `EntitySchema.lockDefinition`.
    */
   lockDefinition(): void;
+  /**
+   * The plan of this schema, there once the schema is locked. See
+   * `EntitySchema.plan`.
+   */
+  readonly plan: EntityPlan;
 }
 
 // ============================================================================

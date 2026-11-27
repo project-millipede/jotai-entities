@@ -1,4 +1,9 @@
-import type { EntityDefinition, EntitySchemaNode, SchemaNode } from './types';
+import type {
+  EntityDefinition,
+  EntitySchemaNode,
+  ObjectSchemaNode,
+  SchemaNode
+} from './types';
 import { isArraySchema, isEntitySchema, nonNullable } from './utils';
 import { stringKeysOf } from '../utils/type-utils';
 
@@ -7,7 +12,19 @@ import { stringKeysOf } from '../utils/type-utils';
 // ============================================================================
 //
 // A schema states which fields of an entity are relations. This file reads
-// that statement once per definition and keeps the result, the plan.
+// that statement and turns it into a plan.
+//
+// Who makes a plan, and when: the schema itself, once, at the moment it is
+// locked (`schema.lockDefinition()`, which calls `compilePlan`). The schema
+// carries the plan from then on; `normalize`, `denormalize` and the adapter
+// read it from the schema (`schema.plan`) and work nothing out.
+//
+// The plan holds the relations in two forms, made from one reading:
+//
+//   1. a tree of plan nodes, of the same shape as the schema. `normalize`
+//      and `denormalize` follow it.
+//   2. the slots: the relations of that tree as a flat list, each with the
+//      way to it. The adapter and `define` read those.
 //
 // The examples in this file share one schema:
 //
@@ -106,25 +123,151 @@ export type RelationSlot = {
 };
 
 /**
+ * SingleNode
+ * ----------
+ * The plan node of an entity schema: the value at this place is one
+ * entity. In normalized data it is one id.
+ *
+ * 1. `target` is the schema of that entity.
+ * 2. The relations of that entity are not below this node. They are in
+ *    the plan of `target`.
+ *
+ * @example
+ * // customer: user
+ * // { kind: 'single', target: user }
+ */
+export type SingleNode = { kind: 'single'; target: EntitySchemaNode };
+
+/**
+ * ListNode
+ * --------
+ * The plan node of a list schema whose element is an entity schema: the
+ * value at this place is a list of entities. In normalized data it is a
+ * list of ids.
+ *
+ * 1. `target` is the schema of those entities.
+ *
+ * @example
+ * // tags: [tag]
+ * // { kind: 'list', target: tag }
+ */
+export type ListNode = { kind: 'list'; target: EntitySchemaNode };
+
+/**
+ * EachNode
+ * --------
+ * The plan node of a list schema with any other element: the list is gone
+ * through element by element.
+ *
+ * 1. `element` is the plan node of the element schema. Every element of
+ *    the list is looked at by it.
+ * 2. A list schema without an element (`[]`) has no `element`. Nothing
+ *    inside such a list is looked at.
+ *
+ * @example
+ * // items: [{ product }]
+ * // { kind: 'each', element: { kind: 'fields', fields: [product] } }
+ *
+ * @example
+ * // grid: [[tag]]
+ * // { kind: 'each', element: { kind: 'list', target: tag } }
+ *
+ * @example
+ * // notes: []
+ * // { kind: 'each', element: undefined }
+ */
+export type EachNode = { kind: 'each'; element: PlanNode | undefined };
+
+/**
+ * PlanField
+ * ---------
+ * One field of a plain object schema, or of a definition, with the plan
+ * node of the schema declared for it.
+ *
+ * @example
+ * // meta: { editors: [user] }, the field `editors` inside `meta`:
+ * // { field: 'editors', node: { kind: 'list', target: user } }
+ */
+export type PlanField = { field: string; node: PlanNode };
+
+/**
+ * FieldsNode
+ * ----------
+ * The plan node of a plain object schema: the value at this place is a
+ * plain object, and some of its fields have a schema.
+ *
+ * 1. `fields` are those fields, in the order of the schema.
+ * 2. A field whose schema is `undefined` is left out.
+ * 3. A schema without fields (`{}`) gives a node without fields.
+ *
+ * @example
+ * // meta: { editors: [user], reviewer: user }
+ * // { kind: 'fields', fields: [
+ * //   { field: 'editors', node: { kind: 'list', target: user } },
+ * //   { field: 'reviewer', node: { kind: 'single', target: user } }
+ * // ] }
+ */
+export type FieldsNode = { kind: 'fields'; fields: readonly PlanField[] };
+
+/**
+ * PlanNode
+ * --------
+ * What the plan knows about one schema node. The plan nodes of a schema
+ * form a tree of the same shape as the schema.
+ *
+ * 1. A schema node is one of three things: an entity schema, a list
+ *    schema or a plain object schema. A walk that reads schema nodes has
+ *    to find out which, for every value it meets. A plan node says it in
+ *    `kind`, worked out once.
+ * 2. `single` and `list` are the relations. They are the leaves of the
+ *    tree: there a walk goes on into another entity.
+ * 3. `each` and `fields` are the way to the relations, through lists and
+ *    plain objects.
+ * 4. The tree holds everything the schema declares, also a branch that
+ *    has no relation in it.
+ *
+ * @example
+ * // order = { customer: user, tags: [tag], items: [{ product }] }
+ * //
+ * // fields
+ * // ├─ customer   single -> user
+ * // ├─ tags       list   -> tag
+ * // └─ items      each
+ * //               └─ fields
+ * //                  └─ product   single -> product
+ */
+export type PlanNode = SingleNode | ListNode | EachNode | FieldsNode;
+
+/**
  * EntityPlan
  * ----------
  * Everything that is worked out in advance about one entity schema.
  *
  * 1. `slots` are its relations, in the order of the definition.
- * 2. `definition` is the definition object the plan was made from. A
- *    `define` puts another object in place; the plan for that one is made
- *    anew, and this plan is no longer handed out for the schema.
- * 3. `schema` is the entity schema the plan belongs to.
+ * 2. `fields` are the fields of its definition, each with its plan node.
+ *    They hold the same relations as `slots`, as a tree. The walks follow
+ *    them.
+ * 3. `listPaths` are the paths of the list relations that are reached
+ *    through fields only: `tags`, `meta.editors`. An entity has one such
+ *    list per path, and the adapter stores each as a list of its own. A
+ *    list behind a list of plain objects (`items[].parts`) is not one of
+ *    them: there is one list per item, and no single path to it.
+ * 4. `definition` is the definition object the plan was made from.
+ * 5. `schema` is the entity schema the plan belongs to.
  *
  * @example
- * // compileEntity(order)
+ * // order.plan
  * // { schema: order, definition: order.definition,
- * //   slots: [customer, tags, meta.editors, items[].product] }
+ * //   slots: [customer, tags, meta.editors, items[].product],
+ * //   fields: [customer single, tags list, meta fields, items each],
+ * //   listPaths: ['tags', 'meta.editors'] }
  */
 export type EntityPlan = {
   schema: EntitySchemaNode;
   definition: EntityDefinition;
   slots: readonly RelationSlot[];
+  fields: readonly PlanField[];
+  listPaths: readonly string[];
 };
 
 /**
@@ -202,100 +345,205 @@ const pathOf = (steps: readonly SlotStep[]): string => {
 };
 
 /**
- * Collects the relation slots below one schema node. This is the one place
- * that decides what a relation is.
+ * The plan node of a plain object schema: one field per field of the
+ * schema that has a schema node.
  *
- * 1. An entity schema is a relation of kind `single`. The way ends here:
+ * 1. The fields come in the order of the schema.
+ * 2. A field whose schema is `undefined` is left out.
+ * 3. A definition is a plain object schema. This is what reads it.
+ *
+ * @param schema The plain object schema, or the definition of an entity.
+ * @returns Its `fields` node.
+ *
+ * @example
+ * compileFields({ author: user, comments: [comment], draft: undefined });
+ * // { kind: 'fields', fields: [
+ * //   { field: 'author', node: { kind: 'single', target: user } },
+ * //   { field: 'comments', node: { kind: 'list', target: comment } }
+ * // ] }
+ */
+const compileFields = (schema: ObjectSchemaNode): FieldsNode => {
+  const fields: PlanField[] = [];
+
+  for (const field of stringKeysOf(schema)) {
+    const fieldSchema = schema[field];
+
+    if (nonNullable(fieldSchema)) {
+      fields.push({ field, node: compileNode(fieldSchema) });
+    }
+  }
+
+  return { kind: 'fields', fields };
+};
+
+/**
+ * The plan node of one schema node. This is the one place that decides
+ * what a relation is.
+ *
+ * 1. An entity schema is a relation of kind `single`. The tree ends here:
  *    the relations of that entity belong to its own plan.
  * 2. A list schema whose element is an entity schema is a relation of kind
  *    `list`.
- * 3. A list schema with any other element is gone through element by
- *    element: an each step is added and the element schema is looked at.
- * 4. A list schema without an element (`[]`) declares nothing.
- * 5. A plain object schema is gone through field by field. A field whose
- *    schema is `undefined` is left out.
+ * 3. A list schema with any other element is an `each` node around the
+ *    node of that element. A list schema without an element (`[]`) is an
+ *    `each` node without one.
+ * 4. A plain object schema is a `fields` node (`compileFields`).
+ * 5. Nothing is kept here. The tree of a definition is kept in the plan
+ *    of its schema. The node of a root schema is kept with the prepared
+ *    root (`prepareRoot`).
  *
- * @param node The schema node to look at.
+ * @param schema The schema node.
+ * @returns Its plan node.
+ *
+ * @example
+ * compileNode(user);          // { kind: 'single', target: user }
+ * compileNode([tag]);         // { kind: 'list', target: tag }
+ * compileNode([{ product }]); // { kind: 'each', element: fields node }
+ * compileNode([]);            // { kind: 'each', element: undefined }
+ * compileNode({ me: user });  // { kind: 'fields', fields: [me single] }
+ */
+export const compileNode = (schema: SchemaNode): PlanNode => {
+  if (isEntitySchema(schema)) {
+    return { kind: 'single', target: schema };
+  }
+
+  if (isArraySchema(schema)) {
+    const [elementSchema] = schema;
+
+    if (elementSchema === undefined) {
+      return { kind: 'each', element: undefined };
+    }
+
+    if (isEntitySchema(elementSchema)) {
+      return { kind: 'list', target: elementSchema };
+    }
+
+    return { kind: 'each', element: compileNode(elementSchema) };
+  }
+
+  return compileFields(schema);
+};
+
+/**
+ * Collects the relation slots below one plan node: the relations of the
+ * tree, each with the way to it.
+ *
+ * 1. A `single` or a `list` node is a slot. The way to it is the steps
+ *    taken so far.
+ * 2. An `each` node adds an each step and goes on with its element. An
+ *    `each` node without an element has nothing below it.
+ * 3. A `fields` node goes on field by field, with a field step each.
+ *
+ * @param node The plan node to look at.
  * @param steps The way from the entity to this node.
  * @param slots The list the slots are added to, in the order they are
  *   found.
  *
  * @example
- * // node = { tags: [tag], items: [{ product }] }, steps = []
+ * // node = fields of { tags: [tag], items: [{ product }] }, steps = []
  * // adds: tags (list -> tag), items[].product (single -> product)
  */
 const collectSlots = (
-  node: SchemaNode,
+  node: PlanNode,
   steps: readonly SlotStep[],
   slots: RelationSlot[]
 ): void => {
-  if (isEntitySchema(node)) {
-    slots.push({ path: pathOf(steps), steps, kind: 'single', target: node });
-    return;
-  }
-
-  if (isArraySchema(node)) {
-    const [elementSchema] = node;
-
-    if (elementSchema === undefined) {
-      return;
-    }
-
-    if (isEntitySchema(elementSchema)) {
+  switch (node.kind) {
+    case 'single':
+    case 'list':
       slots.push({
         path: pathOf(steps),
         steps,
-        kind: 'list',
-        target: elementSchema
+        kind: node.kind,
+        target: node.target
       });
       return;
-    }
 
-    collectSlots(elementSchema, [...steps, EACH_STEP], slots);
-    return;
-  }
+    case 'each':
+      if (node.element !== undefined) {
+        collectSlots(node.element, [...steps, EACH_STEP], slots);
+      }
+      return;
 
-  for (const field of stringKeysOf(node)) {
-    const fieldSchema = node[field];
-
-    if (nonNullable(fieldSchema)) {
-      collectSlots(fieldSchema, [...steps, { field }], slots);
-    }
+    case 'fields':
+      for (const { field, node: fieldNode } of node.fields) {
+        collectSlots(fieldNode, [...steps, { field }], slots);
+      }
+      return;
   }
 };
 
 /**
- * The relation slots of one definition.
+ * Says whether a slot is a list relation with one dotted path to it.
  *
- * 1. It reads the definition every time it is called and keeps nothing.
- *    `compileEntity` is the kept form, for the definition a schema has.
- * 2. It is for a definition that is not, or not yet, the definition of a
- *    schema: `define` uses it to look at the definition it is about to put
- *    in place.
+ * 1. It has to hold a list of entities, not one entity.
+ * 2. Every step to it has to be a step into a field. A step through the
+ *    elements of a list of plain objects gives one list per element, and
+ *    no single path names one of them.
  *
- * @param definition The definition of an entity schema.
- * @returns Its relation slots, in the order of the definition.
+ * @param slot A relation slot.
+ * @returns `true` for a list slot behind field steps only.
  *
  * @example
- * slotsOfDefinition({ author: user, comments: [comment] });
- * // [author (single -> user), comments (list -> comment)]
+ * // post: { author: user, comments: [comment], meta: { editors: [user] } }
+ * // order: { groups: [{ members: [user] }] }
+ * hasListPath(comments);     // true:  'comments'
+ * hasListPath(metaEditors);  // true:  'meta.editors'
+ * hasListPath(author);       // false: one entity
+ * hasListPath(groupMembers); // false: 'groups[].members'
  */
-export const slotsOfDefinition = (
-  definition: EntityDefinition
-): readonly RelationSlot[] => {
-  const slots: RelationSlot[] = [];
-  collectSlots(definition, [], slots);
+const hasListPath = (slot: RelationSlot): boolean =>
+  slot.kind === 'list' && slot.steps.every(isFieldStep);
 
-  return slots;
+/**
+ * Makes the plan of one definition.
+ *
+ * 1. It is called by the schema: once when it is locked
+ *    (`lockDefinition`), and by `define` on a locked schema, to look at
+ *    the definition it was asked for. Nobody else makes a plan.
+ * 2. The definition is read once: the tree first, then the slots and the
+ *    list paths from that tree.
+ * 3. Only the relations of this entity are in the plan. The entities they
+ *    lead to have plans of their own, which are not read here.
+ * 4. Nothing is kept here. The schema keeps the plan and hands it out
+ *    (`schema.plan`).
+ *
+ * @param schema The entity schema the plan is for.
+ * @param definition The definition to read: the one the schema has, or
+ *   the one a `define` is about to put in place.
+ * @returns The plan.
+ *
+ * @example
+ * compilePlan(post, { author: user, comments: [comment] });
+ * // { schema: post, definition: { author, comments },
+ * //   slots: [author single, comments list],
+ * //   fields: [author single, comments list],
+ * //   listPaths: ['comments'] }
+ */
+export const compilePlan = (
+  schema: EntitySchemaNode,
+  definition: EntityDefinition
+): EntityPlan => {
+  const tree = compileFields(definition);
+  const slots: RelationSlot[] = [];
+  collectSlots(tree, [], slots);
+
+  return {
+    schema,
+    definition,
+    slots,
+    fields: tree.fields,
+    listPaths: slots.filter(hasListPath).map(slot => slot.path)
+  };
 };
 
 /**
  * SlotChanges
  * -----------
- * How the relations of one definition differ from those of another, as the
+ * How the relations of one plan differ from those of another, as the
  * paths of the slots concerned.
  *
- * 1. `added`: slots the second definition has and the first does not.
+ * 1. `added`: slots the second plan has and the first does not.
  * 2. `removed`: slots the first has and the second does not.
  * 3. `changed`: slots both have, with another kind or another target.
  *
@@ -310,36 +558,38 @@ export type SlotChanges = {
 };
 
 /**
- * Compares the relations of two definitions.
+ * Compares the relations of two plans, by their slots.
  *
  * 1. Slots are matched by their path.
  * 2. Two slots with the same path are the same relation when they have the
  *    same kind and lead to the same schema object.
- * 3. The order of the fields does not matter.
+ * 3. The order of the slots does not matter.
  *
- * @param before The definition a schema has.
- * @param after The definition it would get.
+ * @param before The slots of the plan a schema has.
+ * @param after The slots of the plan it would get.
  * @returns What differs. Three empty lists mean the same relations.
  *
  * @example
- * compareRelations({ author: user }, { author: user });
+ * // before: the plan of { author: user }
+ * // after:  the plan of { author: user, comments: [comment] }
+ * compareRelations(before.slots, before.slots);
  * // { added: [], removed: [], changed: [] }
- * compareRelations({ author: user }, { author: user, comments: [comment] });
+ * compareRelations(before.slots, after.slots);
  * // { added: ['comments'], removed: [], changed: [] }
  */
 export const compareRelations = (
-  before: EntityDefinition,
-  after: EntityDefinition
+  before: readonly RelationSlot[],
+  after: readonly RelationSlot[]
 ): SlotChanges => {
   const slotsBefore = new Map<string, RelationSlot>();
-  for (const slot of slotsOfDefinition(before)) {
+  for (const slot of before) {
     slotsBefore.set(slot.path, slot);
   }
 
   const added: string[] = [];
   const changed: string[] = [];
 
-  for (const slot of slotsOfDefinition(after)) {
+  for (const slot of after) {
     const known = slotsBefore.get(slot.path);
     slotsBefore.delete(slot.path);
 
@@ -408,94 +658,35 @@ export const describeSlotChanges = (changes: SlotChanges): string => {
 };
 
 /**
- * The plans made so far, by the definition object they were made from.
+ * Goes from compiled roots to every entity schema that can be reached, and
+ * notes the plan of each bucket.
  *
- * 1. A `define` puts a new definition object in place. It has no entry
- *    here, so the next `compileEntity` makes a new plan. A plan cannot
- *    outlive the definition it was made from.
- * 2. The table holds its keys weakly: a definition nobody uses any more is
- *    given up together with its plan.
- */
-const plans = new WeakMap<EntityDefinition, EntityPlan>();
-
-/**
- * The plan of one entity schema: its relations, worked out once per
- * definition.
- *
- * 1. The first call for a definition reads the definition and keeps the
- *    result. Every later call hands out that same plan.
- * 2. After a `define` the schema has another definition object, and the
- *    next call makes a plan from that one.
- * 3. Only the relations of this entity are in the plan. The entities they
- *    lead to have plans of their own, made when they are asked for.
- *
- * @param schema The entity schema.
- * @returns Its plan.
- *
- * @example
- * const plan = compileEntity(order);
- * plan.slots.map(slot => slot.path);
- * // ['customer', 'tags', 'meta.editors', 'items[].product']
- * compileEntity(order) === plan; // true, until a define on `order`
- */
-export const compileEntity = (schema: EntitySchemaNode): EntityPlan => {
-  const { definition } = schema;
-  const known = plans.get(definition);
-
-  if (known !== undefined) {
-    return known;
-  }
-
-  const plan: EntityPlan = {
-    schema,
-    definition,
-    slots: slotsOfDefinition(definition)
-  };
-  plans.set(definition, plan);
-
-  return plan;
-};
-
-/**
- * What `compileSchema` remembers of one walk over the roots.
- *
- * 1. `schemas` is the answer: bucket name to entity schema.
- * 2. `plans` is the plan of every entity schema the walk met. It is what
- *    tells that the walk is out of date: a schema whose definition is no
- *    longer the one its plan was made from had a `define` since.
- */
-type BucketIndex = {
-  schemas: ReadonlyMap<string, EntitySchemaNode>;
-  plans: readonly EntityPlan[];
-};
-
-/**
- * Walks from the roots to every entity schema that can be reached, and
- * notes each bucket.
- *
- * 1. A root can be any schema node: an entity, a list, a plain object.
- * 2. From an entity schema the walk goes on to the targets of its slots.
- *    Schemas that point at each other are visited once.
- * 3. Of two entity schemas with the same bucket name, the one met first is
+ * 1. From a root the way goes to the entity schemas its relations lead to,
+ *    and from an entity schema on to the targets of its slots. Schemas
+ *    that point at each other are visited once.
+ * 2. Of two entity schemas with the same bucket name, the one met first is
  *    kept. Roots are gone through in the order given, and each level
  *    before the next.
+ * 3. The plan of every schema met is read. The schemas were locked
+ *    before, when the roots were prepared (`prepareRoot`).
  *
- * @param roots The root schemas.
- * @returns The buckets, and the plans the walk read.
+ * @param roots The plan nodes of the root schemas.
+ * @returns The plans, by bucket name.
  *
  * @example
- * indexBuckets([[post]]);
- * // schemas: posts -> post, users -> user, comments -> comment
+ * indexBuckets([compileNode([post])]);
+ * // posts -> post.plan, users -> user.plan, comments -> comment.plan
  */
-const indexBuckets = (roots: readonly SchemaNode[]): BucketIndex => {
+const indexBuckets = (
+  roots: readonly PlanNode[]
+): ReadonlyMap<string, EntityPlan> => {
   const rootSlots: RelationSlot[] = [];
   for (const root of roots) {
     collectSlots(root, [], rootSlots);
   }
 
-  const schemas = new Map<string, EntitySchemaNode>();
+  const plans = new Map<string, EntityPlan>();
   const visited = new Set<EntitySchemaNode>();
-  const readPlans: EntityPlan[] = [];
   // The entity schemas still to visit. It grows while it is gone through.
   const queue = rootSlots.map(slot => slot.target);
 
@@ -505,48 +696,167 @@ const indexBuckets = (roots: readonly SchemaNode[]): BucketIndex => {
     }
     visited.add(schema);
 
-    if (!schemas.has(schema.key)) {
-      schemas.set(schema.key, schema);
-    }
+    const { plan } = schema;
 
-    const plan = compileEntity(schema);
-    readPlans.push(plan);
+    if (!plans.has(schema.key)) {
+      plans.set(schema.key, plan);
+    }
 
     for (const slot of plan.slots) {
       queue.push(slot.target);
     }
   }
 
-  return { schemas, plans: readPlans };
+  return plans;
 };
 
 /**
- * Says whether a `define` happened on one of the schemas of an index since
- * the index was made.
+ * Collects the entity schemas the relations below one plan node lead to.
  *
- * @param index The index.
- * @returns `true` when at least one schema has another definition object
- *   than the one its plan was made from.
+ * @param node The plan node to look at.
+ * @param targets The list the schemas are added to.
  *
  * @example
- * const index = indexBuckets([user]);
- * isOutOfDate(index);                        // false
- * user.define(self => ({ friends: [self] }));
- * isOutOfDate(index);                        // true
+ * // node = fields of { feed: [post], me: user }
+ * // adds: post, user
  */
-const isOutOfDate = (index: BucketIndex): boolean =>
-  index.plans.some(plan => plan.schema.definition !== plan.definition);
+const collectTargets = (node: PlanNode, targets: EntitySchemaNode[]): void => {
+  switch (node.kind) {
+    case 'single':
+    case 'list':
+      targets.push(node.target);
+      return;
+
+    case 'each':
+      if (node.element !== undefined) {
+        collectTargets(node.element, targets);
+      }
+      return;
+
+    case 'fields':
+      for (const { node: fieldNode } of node.fields) {
+        collectTargets(fieldNode, targets);
+      }
+      return;
+  }
+};
+
+/**
+ * The entity schemas that were locked together with every schema they
+ * reach.
+ *
+ * 1. A schema in here is locked, and so is everything it leads to. Its
+ *    relations can no longer change, so what it reaches can no longer
+ *    change either: it never has to be gone through again.
+ * 2. The set holds its members weakly.
+ */
+const reachedSchemas = new WeakSet<EntitySchemaNode>();
+
+/**
+ * Locks every entity schema that can be reached from the given ones. This
+ * is the freeze: each of them compiles its plan here, once.
+ *
+ * 1. From a schema the way goes on to the targets of its slots. Schemas
+ *    that point at each other are visited once.
+ * 2. A schema that was gone through before is skipped, with all it leads
+ *    to (`reachedSchemas`). Preparing a second root over the same schemas
+ *    therefore costs one look per target.
+ *
+ * @param targets The entity schemas to start from.
+ *
+ * @example
+ * lockReachable([post]);
+ * // locked, and with that compiled: post, user, comment
+ * lockReachable([post]);
+ * // nothing left to do
+ */
+const lockReachable = (targets: readonly EntitySchemaNode[]): void => {
+  // The entity schemas still to visit. It grows while it is gone through.
+  const queue = [...targets];
+
+  for (const schema of queue) {
+    if (reachedSchemas.has(schema)) {
+      continue;
+    }
+    reachedSchemas.add(schema);
+
+    // THE FREEZE: the one place in the library that locks a schema. Its
+    // plan is compiled here, once.
+    schema.lockDefinition();
+
+    for (const slot of schema.plan.slots) {
+      queue.push(slot.target);
+    }
+  }
+};
+
+/**
+ * The roots prepared so far: the root schema object, and the plan node it
+ * was compiled to.
+ *
+ * 1. A root that was prepared is found again by the object itself: the
+ *    same entity schema, the same list, the same plain object.
+ * 2. The table holds its keys weakly: a root nobody uses any more is given
+ *    up together with its node.
+ */
+const preparedRoots = new WeakMap<SchemaNode, PlanNode>();
+
+/**
+ * Prepares a root schema: the one step after which a schema is only
+ * walked.
+ *
+ * 1. The root is compiled to its plan node, and every schema it reaches
+ *    is locked (`lockReachable`), which compiles the plan of each. All
+ *    relations have to be defined before a root is prepared.
+ * 2. It happens once per root object. The node is remembered for that
+ *    object, and every later call hands it out again: `normalize` and
+ *    `denormalize` then compile nothing, however often they are called.
+ * 3. Who prepares: an adapter when it is created, for the schema it is
+ *    bound to; `normalize` and `denormalize` at their first call with a
+ *    root.
+ * 4. A root is found again by the object, not by its content. A list or
+ *    plain object written anew in every call (`normalize(data, [post])`)
+ *    is a new root every time: its own few nodes are compiled every time.
+ *    The schemas it reaches are not gone through again. Keeping such a
+ *    root in a constant avoids the rest. An entity schema is always the
+ *    same object.
+ * 5. A root that was prepared is read once. Changing a list or plain
+ *    object in place afterwards is not seen.
+ *
+ * @param schema The root schema.
+ * @returns The plan node of the root. A walk starts from it.
+ *
+ * @example
+ * const feed = [post];
+ * prepareRoot(feed);                   // { kind: 'list', target: post }
+ * prepareRoot(feed) === prepareRoot(feed); // true
+ * post.define({ tags: [tag] });        // TypeError: locked
+ */
+export const prepareRoot = (schema: SchemaNode): PlanNode => {
+  const known = preparedRoots.get(schema);
+
+  if (known !== undefined) {
+    return known;
+  }
+
+  const node = compileNode(schema);
+  const targets: EntitySchemaNode[] = [];
+  collectTargets(node, targets);
+  lockReachable(targets);
+  preparedRoots.set(schema, node);
+
+  return node;
+};
 
 /**
  * The plans of every bucket reachable from the roots, by bucket name.
  *
- * 1. The roots are walked once, and the buckets are kept.
- * 2. Before every answer it is checked whether a `define` happened on a
- *    schema of that walk: one comparison per entity schema. If so, the
- *    roots are walked again, because a `define` can change a plan and can
- *    make a new bucket reachable.
- * 3. The plan handed out is the one `compileEntity` gives for the schema
- *    of that bucket.
+ * 1. Every root is prepared here (`prepareRoot`). Every answer afterwards
+ *    is a look-up in what was found.
+ * 2. Nothing has to be checked again later. Preparing the roots locked
+ *    the schemas: no `define` can change a relation of them or make
+ *    another bucket reachable.
+ * 3. All relations therefore have to be defined before this is called.
  *
  * @param roots The root schemas, for example the schema an adapter is bound
  *   to.
@@ -556,19 +866,12 @@ const isOutOfDate = (index: BucketIndex): boolean =>
  * const plan = compileSchema([[post]]);
  * plan.entity('posts')?.slots.map(slot => slot.path); // ['author', 'comments']
  * plan.entity('drafts');                              // undefined
+ * post.define({ tags: [tag] });                       // TypeError: locked
  */
 export const compileSchema = (roots: readonly SchemaNode[]): SchemaPlan => {
-  let index = indexBuckets(roots);
+  const plans = indexBuckets(roots.map(prepareRoot));
 
   return {
-    entity(bucketKey) {
-      if (isOutOfDate(index)) {
-        index = indexBuckets(roots);
-      }
-
-      const schema = index.schemas.get(bucketKey);
-
-      return schema === undefined ? undefined : compileEntity(schema);
-    }
+    entity: bucketKey => plans.get(bucketKey)
   };
 };

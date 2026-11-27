@@ -4,8 +4,9 @@ import { Denormalizer } from '../../normalizer/denormalize';
 import { walkEntity } from '../../normalizer/entity-walk';
 import type { EntityWalk } from '../../normalizer/entity-walk';
 import { Normalizer } from '../../normalizer/normalize';
+import { prepareRoot } from '../../normalizer/schema-plan';
 import type { Dictionary, EntityFields } from '../../normalizer/types';
-import { isEntityId, isEntitySchema } from '../../normalizer/utils';
+import { isEntityId } from '../../normalizer/utils';
 
 /**
  * `walkEntity` is the entity step that `normalize` and `denormalize` share:
@@ -19,10 +20,16 @@ import { isEntityId, isEntitySchema } from '../../normalizer/utils';
 
 type Node = { id: string; next?: Node };
 
-const createNodeSchema = () =>
-  schema<Node>()
+const createNodeSchema = () => {
+  const nodeSchema = schema<Node>()
     .entity('nodes')
     .define(self => ({ next: self }));
+  // `walkEntity` is called directly in this file, below the step that
+  // locks the schemas a walk reaches. So the schema is locked here.
+  nodeSchema.lockDefinition();
+
+  return nodeSchema;
+};
 
 /**
  * A walk that reads its entities from a plain object and notes its steps.
@@ -41,11 +48,11 @@ const createNotingWalk = (stored: Record<string, EntityFields>) => {
   const walk: EntityWalk<string, EntityFields> = {
     cache: new Map(),
 
-    visit(value, valueSchema) {
+    follow(value, node) {
       steps.push(`visit ${String(value)}`);
 
-      return isEntitySchema(valueSchema) && isEntityId(value)
-        ? walkEntity(walk, value, valueSchema)
+      return node.kind === 'single' && isEntityId(value)
+        ? walkEntity(walk, value, node.target)
         : value;
     },
 
@@ -155,9 +162,9 @@ describe('walkEntity: what the two walks add to it', () => {
     const { post } = createSchemas();
     const normalizer = new Normalizer();
 
-    const result = normalizer.visit(
+    const result = normalizer.follow(
       { id: 'p1', title: 'Hello', author: 'u1' },
-      post
+      prepareRoot(post)
     );
 
     expect(result).toBe('p1');
@@ -171,7 +178,7 @@ describe('walkEntity: what the two walks add to it', () => {
     const { post } = createSchemas();
     const normalizer = new Normalizer();
 
-    const result = normalizer.visit({ title: 'No id' }, post);
+    const result = normalizer.follow({ title: 'No id' }, prepareRoot(post));
 
     expect(result).toBeUndefined();
     expect(normalizer.entities).toEqual({});
@@ -183,7 +190,7 @@ describe('walkEntity: what the two walks add to it', () => {
       posts: { p1: { id: 'p1', title: 'Hello', author: 'gone' } }
     });
 
-    const result = denormalizer.visit('p1', post);
+    const result = denormalizer.follow('p1', prepareRoot(post));
 
     expect(result).toEqual({ id: 'p1', title: 'Hello', author: undefined });
   });
@@ -196,7 +203,7 @@ describe('walkEntity: what the two walks add to it', () => {
     };
     const denormalizer = new Denormalizer({ users });
 
-    expect(denormalizer.visit('nulled', user)).toBeUndefined();
+    expect(denormalizer.follow('nulled', prepareRoot(user))).toBeUndefined();
   });
 
   test('denormalize: the stored entity is not written to', () => {
@@ -207,7 +214,7 @@ describe('walkEntity: what the two walks add to it', () => {
       users: { u1: { id: 'u1', name: 'Ada' } }
     });
 
-    const result = denormalizer.visit('p1', post);
+    const result = denormalizer.follow('p1', prepareRoot(post));
 
     expect(result).toEqual({
       id: 'p1',

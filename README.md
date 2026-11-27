@@ -225,6 +225,11 @@ const post = schema<Post>().entity('posts', {
 
 - **The first argument of `entity` is the bucket.** All posts are stored
   under `'posts'`.
+- **Complete a schema before you use it.** `define` is for the time before
+  the first use: before an adapter is created over the schema, and before
+  the first `normalize` or `denormalize` with a schema that reaches it.
+  Afterwards a `define` that adds, removes or re-points a relation throws a
+  `TypeError` and changes nothing; one that repeats the relations passes.
 - **Every entity needs an `id` that is a string.** Convert numeric ids
   before you load them.
 - **A field the schema does not name is plain data.** `tags: string[]` stays
@@ -532,6 +537,7 @@ Input that cannot be right is not repaired and not ignored. The call throws a
 | an entry of `ids` that is not a string with content | `relationOps` | `Entity "posts": the list "comments" must hold string ids, got number at index 1.` |
 | a list relation that is not a list of string ids | `ingest.normalized`, `crud` | same, or `Entity "posts": the list "comments" must be a list of string ids, got string.` |
 | an entity whose `id` differs from the key it sits under | `ingest.normalized` | `Entity "posts": the id "p8" does not match its key "p9".` |
+| a `define` that changes the relations of a schema already in use | `define` | `Bucket "posts": its definition is locked, because entities were stored under it (added: "comments"). Define all relations before loading data.` |
 
 - A load is all or nothing: one faulty entity, and nothing of that payload is
   stored.

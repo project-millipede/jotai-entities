@@ -1,18 +1,39 @@
 import { describe, expect, test } from 'vitest';
 import { schema } from '../../normalizer';
-import { compileEntity, compileSchema } from '../../normalizer/schema-plan';
+import { compileSchema } from '../../normalizer/schema-plan';
+import type { EntityPlan } from '../../normalizer/schema-plan';
+import type { EntitySchemaNode } from '../../normalizer/types';
 
 /**
  * The compile step works out, once per definition, which fields of an
  * entity are relations and where they lead. Its result is the plan.
  *
- * 1. `compileEntity` gives the plan of one entity schema: its relation
- *    slots.
+ * 1. `schema.plan` is the plan of one entity schema: its relation slots.
+ *    It is there once the schema is locked.
  * 2. `compileSchema` gives the plans of every bucket that can be reached
  *    from a root schema, by bucket name.
- * 3. A plan belongs to one definition object. A `define` puts a new
- *    definition in place, and the next plan is made from that one.
+ * 3. A plan belongs to one definition object: the one the schema had
+ *    when it was locked (`plan-on-schema.spec.ts`).
  */
+
+/**
+ * The plan of a schema, for a test that looks at one plan on its own.
+ *
+ * A plan is there once its schema is locked. `normalize`, `denormalize`
+ * and the adapter lock the schemas they reach; a test that reads a plan
+ * without any of them locks the schema here.
+ *
+ * @param entitySchema The entity schema.
+ * @returns Its plan.
+ *
+ * @example
+ * planOf(post).slots.map(slot => slot.path); // ['author', 'comments']
+ */
+const planOf = (entitySchema: EntitySchemaNode): EntityPlan => {
+  entitySchema.lockDefinition();
+
+  return entitySchema.plan;
+};
 
 type User = { id: string; name: string; friends?: User[] };
 type Tag = { id: string };
@@ -55,17 +76,17 @@ const createSchemas = () => {
   return { user, tag, product, comment, post, order };
 };
 
-describe('compileEntity: the relation slots of one entity schema', () => {
+describe('plan: the relation slots of one entity schema', () => {
   test('an entity without relations has no slots', () => {
     const { user } = createSchemas();
 
-    expect(compileEntity(user).slots).toEqual([]);
+    expect(planOf(user).slots).toEqual([]);
   });
 
   test('a single relation and a list relation', () => {
     const { user, comment, post } = createSchemas();
 
-    const [author, comments] = compileEntity(post).slots;
+    const [author, comments] = planOf(post).slots;
 
     expect(author).toEqual({
       path: 'author',
@@ -86,7 +107,7 @@ describe('compileEntity: the relation slots of one entity schema', () => {
   test('a relation inside a plain object has a dotted path', () => {
     const { user, post } = createSchemas();
 
-    const [, , editors, reviewer] = compileEntity(post).slots;
+    const [, , editors, reviewer] = planOf(post).slots;
 
     expect(editors).toEqual({
       path: 'meta.editors',
@@ -105,7 +126,7 @@ describe('compileEntity: the relation slots of one entity schema', () => {
   test('a relation inside a list of plain objects has an each step', () => {
     const { product, user, order } = createSchemas();
 
-    const [, itemProduct, groupMembers] = compileEntity(order).slots;
+    const [, itemProduct, groupMembers] = planOf(order).slots;
 
     expect(itemProduct).toEqual({
       path: 'items[].product',
@@ -124,7 +145,7 @@ describe('compileEntity: the relation slots of one entity schema', () => {
   test('a list of lists of entities has an each step for the outer list', () => {
     const { tag, order } = createSchemas();
 
-    const [, , , grid] = compileEntity(order).slots;
+    const [, , , grid] = planOf(order).slots;
 
     expect(grid).toEqual({
       path: 'grid[]',
@@ -137,13 +158,13 @@ describe('compileEntity: the relation slots of one entity schema', () => {
   test('the slots come in the order of the definition', () => {
     const { post, order } = createSchemas();
 
-    expect(compileEntity(post).slots.map(slot => slot.path)).toEqual([
+    expect(planOf(post).slots.map(slot => slot.path)).toEqual([
       'author',
       'comments',
       'meta.editors',
       'meta.reviewer'
     ]);
-    expect(compileEntity(order).slots.map(slot => slot.path)).toEqual([
+    expect(planOf(order).slots.map(slot => slot.path)).toEqual([
       'tags',
       'items[].product',
       'groups[].members',
@@ -154,7 +175,7 @@ describe('compileEntity: the relation slots of one entity schema', () => {
   test('an entity that points at itself has itself as the target', () => {
     const { comment } = createSchemas();
 
-    const [, replies] = compileEntity(comment).slots;
+    const [, replies] = planOf(comment).slots;
 
     expect(replies?.path).toBe('replies');
     expect(replies?.kind).toBe('list');
@@ -169,7 +190,7 @@ describe('compileEntity: the relation slots of one entity schema', () => {
       meta: { reviewer: user }
     });
 
-    expect(compileEntity(post).slots.map(slot => slot.path)).toEqual([
+    expect(planOf(post).slots.map(slot => slot.path)).toEqual([
       'meta.reviewer'
     ]);
   });
@@ -177,40 +198,26 @@ describe('compileEntity: the relation slots of one entity schema', () => {
   test('the plan names the schema and the definition it was made from', () => {
     const { post } = createSchemas();
 
-    const plan = compileEntity(post);
+    const plan = planOf(post);
 
     expect(plan.schema).toBe(post);
     expect(plan.definition).toBe(post.definition);
   });
 });
 
-describe('compileEntity: a plan belongs to one definition', () => {
+describe('plan: a plan belongs to one definition', () => {
   test('asking again gives the same plan, not a new one', () => {
     const { post } = createSchemas();
 
-    expect(compileEntity(post)).toBe(compileEntity(post));
-  });
-
-  test('after a define the plan is made from the new definition', () => {
-    const user = schema<User>().entity('users');
-    const before = compileEntity(user);
-
-    user.define(self => ({ friends: [self] }));
-    const after = compileEntity(user);
-
-    expect(after).not.toBe(before);
-    expect(after.definition).toBe(user.definition);
-    expect(after.slots.map(slot => slot.path)).toEqual(['friends']);
-    // The plan from before the define still says what it said.
-    expect(before.slots).toEqual([]);
+    expect(planOf(post)).toBe(planOf(post));
   });
 
   test('two schemas for one bucket each have their own plan', () => {
     const user = schema<User>().entity('users');
     const withFriends = schema<User>().entity('users', { friends: [user] });
 
-    expect(compileEntity(user).slots).toEqual([]);
-    expect(compileEntity(withFriends).slots.map(slot => slot.path)).toEqual([
+    expect(planOf(user).slots).toEqual([]);
+    expect(planOf(withFriends).slots.map(slot => slot.path)).toEqual([
       'friends'
     ]);
   });
@@ -222,9 +229,9 @@ describe('compileSchema: the plans of every bucket a root reaches', () => {
 
     const plan = compileSchema([[post]]);
 
-    expect(plan.entity('posts')).toBe(compileEntity(post));
-    expect(plan.entity('comments')).toBe(compileEntity(comment));
-    expect(plan.entity('users')).toBe(compileEntity(user));
+    expect(plan.entity('posts')).toBe(planOf(post));
+    expect(plan.entity('comments')).toBe(planOf(comment));
+    expect(plan.entity('users')).toBe(planOf(user));
   });
 
   test('a bucket no root reaches is not known', () => {
@@ -239,11 +246,11 @@ describe('compileSchema: the plans of every bucket a root reaches', () => {
   test('an entity root, an object root and several roots', () => {
     const { user, tag, post } = createSchemas();
 
-    expect(compileSchema([user]).entity('users')).toBe(compileEntity(user));
+    expect(compileSchema([user]).entity('users')).toBe(planOf(user));
     expect(compileSchema([{ feed: [post], me: user }]).entity('posts')).toBe(
-      compileEntity(post)
+      planOf(post)
     );
-    expect(compileSchema([user, tag]).entity('tags')).toBe(compileEntity(tag));
+    expect(compileSchema([user, tag]).entity('tags')).toBe(planOf(tag));
   });
 
   test('buckets behind a plain object and behind a list of objects are known', () => {
@@ -251,9 +258,9 @@ describe('compileSchema: the plans of every bucket a root reaches', () => {
 
     const plan = compileSchema([order]);
 
-    expect(plan.entity('products')).toBe(compileEntity(product));
-    expect(plan.entity('users')).toBe(compileEntity(user));
-    expect(plan.entity('tags')).toBe(compileEntity(tag));
+    expect(plan.entity('products')).toBe(planOf(product));
+    expect(plan.entity('users')).toBe(planOf(user));
+    expect(plan.entity('tags')).toBe(planOf(tag));
   });
 
   test('schemas that point at each other end', () => {
@@ -262,7 +269,7 @@ describe('compileSchema: the plans of every bucket a root reaches', () => {
 
     const plan = compileSchema([user]);
 
-    expect(plan.entity('users')).toBe(compileEntity(user));
+    expect(plan.entity('users')).toBe(planOf(user));
   });
 
   test('of two schemas for one bucket, the one reached first is used', () => {
@@ -270,41 +277,15 @@ describe('compileSchema: the plans of every bucket a root reaches', () => {
     const withFriends = schema<User>().entity('users', { friends: [user] });
 
     expect(compileSchema([user, withFriends]).entity('users')).toBe(
-      compileEntity(user)
+      planOf(user)
     );
     expect(compileSchema([withFriends, user]).entity('users')).toBe(
-      compileEntity(withFriends)
+      planOf(withFriends)
     );
   });
 });
 
 describe('compileSchema: it follows a define', () => {
-  test('a relation added with define is in the plan afterwards', () => {
-    const user = schema<User>().entity('users');
-    const plan = compileSchema([user]);
-    const before = plan.entity('users');
-
-    user.define(self => ({ friends: [self] }));
-    const after = plan.entity('users');
-
-    expect(before?.slots).toEqual([]);
-    expect(after?.slots.map(slot => slot.path)).toEqual(['friends']);
-    expect(after).toBe(compileEntity(user));
-  });
-
-  test('a bucket that a define makes reachable is known afterwards', () => {
-    type Team = { id: string; lead?: User };
-    const user = schema<User>().entity('users');
-    const team = schema<Team>().entity('teams');
-    const plan = compileSchema([team]);
-
-    expect(plan.entity('users')).toBeUndefined();
-
-    team.define({ lead: user });
-
-    expect(plan.entity('users')).toBe(compileEntity(user));
-  });
-
   test('without a define the same plans are handed out again', () => {
     const { post } = createSchemas();
     const plan = compileSchema([post]);

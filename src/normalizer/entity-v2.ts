@@ -8,9 +8,11 @@ import type {
 } from './types';
 import {
   compareRelations,
+  compilePlan,
   describeSlotChanges,
   hasSlotChanges
 } from './schema-plan';
+import type { EntityPlan } from './schema-plan';
 import { assertEntityId } from './utils';
 import { isRecord } from '../utils/guards';
 
@@ -18,13 +20,15 @@ import { isRecord } from '../utils/guards';
  * The schema of one entity.
  *
  * 1. It holds data and answers questions about one entity: its bucket
- *    (`key`), its relations (`definition`), the id of an input object
- *    (`getId`), and what stands in for an entity that is not stored
- *    (`fallback`).
+ *    (`key`), its relations (`definition`), the same relations compiled
+ *    (`plan`), the id of an input object (`getId`), and what stands in for
+ *    an entity that is not stored (`fallback`).
  * 2. It does not walk. Going through an input or through stored data,
  *    relation by relation, is done by `Normalizer` and `Denormalizer`,
  *    which ask the schema as they go.
  * 3. The id is always read from the `id` property.
+ * 4. It is open until it is first used, and locked from then on
+ *    (`lockDefinition`): `define` is for the time before.
  *
  * @example
  * const user = schema<User>().entity('users');
@@ -67,10 +71,16 @@ export class EntitySchema<
   private currentDefinition: Definition;
 
   /**
-   * Whether entities were stored under the definition of this schema. Set
-   * by `lockDefinition`, read by `define`, and never unset.
+   * The plan of this schema: what its definition says, worked out. It is
+   * also what says that the schema is locked.
+   *
+   * 1. `undefined` as long as the schema is open: nothing was compiled, and
+   *    `define` may change the definition.
+   * 2. It is made once, by `lockDefinition`. From then on the schema is
+   *    locked: the plan is never made again and never replaced.
+   * 3. It is read through `plan`.
    */
-  private definitionLocked = false;
+  private currentPlan: EntityPlan | undefined;
 
   /**
    * Creates the schema of one entity. Application code does not call this;
@@ -130,14 +140,17 @@ export class EntitySchema<
    *    passed in is changed.
    * 3. A relation that is already defined under the same field is replaced
    *    by the one given here.
-   * 4. `normalize`, `denormalize` and an adapter bound to this schema read
-   *    the definition when they run, so they use the added relations from
-   *    then on. What was normalized or stored before is not redone.
+   * 4. It is for the time before the schema is used. The first use locks
+   *    the schema (`lockDefinition`). From then on a `define` that repeats
+   *    the relations passes and replaces nothing, and one that would add,
+   *    remove or re-target a relation is rejected.
    * 5. Use the returned schema: only its type knows the added relations.
    *
    * @param definition The relations to add, or a function that is given this
    *   schema and returns them (`DefineArgument`).
    * @returns This schema, typed with the added relations.
+   * @throws {TypeError} When the schema is locked and the relations would
+   *   change.
    *
    * @example
    * // An entity that points at itself.
@@ -169,10 +182,21 @@ export class EntitySchema<
       ...extendedDefinition
     };
 
-    // THE VALIDATION, before anything is replaced: a definition that
-    // entities were stored under may be repeated, and may not change.
-    if (this.definitionLocked) {
-      const changes = compareRelations(this.currentDefinition, nextDefinition);
+    if (this.currentPlan === undefined) {
+      // Open: the definition is replaced, and nothing is compiled.
+      // The plan is made when the schema is locked (`lockDefinition`).
+      this.currentDefinition = nextDefinition;
+    } else {
+      // THE VALIDATION.
+      // The schema is locked: its plan was compiled and is final.
+      // The definition this `define` asks for is compiled for one purpose
+      // only: to compare its relations with that plan.
+      // The same relations pass, and nothing is replaced.
+      // A relation that was added, removed or re-targeted is rejected.
+      const changes = compareRelations(
+        this.currentPlan.slots,
+        compilePlan(this, nextDefinition).slots
+      );
 
       if (hasSlotChanges(changes)) {
         throw new TypeError(
@@ -180,8 +204,6 @@ export class EntitySchema<
         );
       }
     }
-
-    this.currentDefinition = nextDefinition;
 
     // The schema is returned as the same object under a new type. TypeScript
     // cannot change the type of an existing object, so the type that knows
@@ -195,21 +217,57 @@ export class EntitySchema<
   }
 
   /**
-   * Locks the definition of this schema: from now on `define` may repeat
-   * its relations, and may not change them.
+   * The plan of this schema: its relations, compiled. It only reads.
    *
-   * 1. It is called by whoever stores entities of this schema; the adapter
-   *    does so before its first write to the bucket. Stored entities have
-   *    the shape the definition gave them, and a changed definition would
-   *    no longer describe them.
-   * 2. A `define` that would add, remove or re-target a relation of a
+   * 1. The plan is there once the schema is locked (`lockDefinition`).
+   *    Reading it compiles nothing and locks nothing.
+   * 2. It is the same object every time, and it is final.
+   * 3. On a schema that is not locked there is no plan yet, and reading it
+   *    throws. Through `normalize`, `denormalize` and the adapter that
+   *    cannot happen: all three lock the schemas they reach before they
+   *    read a plan (`prepareRoot`).
+   *
+   * @returns The plan of this schema.
+   * @throws {TypeError} When the schema is not locked yet.
+   *
+   * @example
+   * const post = schema<Post>().entity('posts', { author: user });
+   * post.plan;                            // TypeError: not locked yet
+   * post.lockDefinition();
+   * post.plan.slots.map(slot => slot.path); // ['author']
+   * post.plan === post.plan;              // true
+   */
+  get plan(): EntityPlan {
+    if (this.currentPlan === undefined) {
+      throw new TypeError(
+        `Bucket "${this.key}": its plan was read before its definition was locked.`
+      );
+    }
+
+    return this.currentPlan;
+  }
+
+  /**
+   * Locks the definition of this schema. This is the moment the schema
+   * freezes: its plan is compiled here, once, and from here on `define`
+   * may repeat its relations and may not change them.
+   *
+   * 1. The definition is compiled as it is at this moment, and the plan is
+   *    kept (`plan`). Every `define` before only replaced the definition;
+   *    none of them compiled anything.
+   * 2. On a schema that is locked already it does nothing.
+   * 3. One place in the library calls it: the step that prepares a root
+   *    (`prepareRoot`), for every schema the root reaches. An adapter
+   *    runs that step when it is created; `normalize` and `denormalize`
+   *    at their first call with a root. So a schema is locked at its
+   *    first use, and nobody has to call this by hand.
+   * 4. A `define` that would add, remove or re-target a relation of a
    *    locked definition throws a `TypeError` and changes nothing. A
-   *    `define` that repeats the relations passes.
-   * 3. A lock is not taken back, not even when every stored entity is
-   *    removed again.
-   * 4. It belongs to the schema, not to one adapter: a schema that serves
-   *    several adapters is locked for all of them by the first that stores
-   *    under it.
+   *    `define` that repeats the relations passes, and replaces nothing.
+   * 5. A lock is not taken back.
+   * 6. It belongs to the schema: a schema that serves several adapters, or
+   *    an adapter and plain `normalize` calls, is locked for all of them
+   *    by the first use.
    *
    * @example
    * const post = schema<Post>().entity('posts', { author: user });
@@ -220,7 +278,9 @@ export class EntitySchema<
    * // (added: "comments"). Define all relations before loading data.
    */
   lockDefinition(): void {
-    this.definitionLocked = true;
+    if (this.currentPlan === undefined) {
+      this.currentPlan = compilePlan(this, this.currentDefinition);
+    }
   }
 
   /**

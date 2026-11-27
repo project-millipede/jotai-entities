@@ -194,27 +194,6 @@ describe('schema-derived relations', () => {
     ).toEqual(['comments']);
   });
 
-  test('relations added with define() after binding are picked up', () => {
-    // The static type of `user` cannot know about a later `define()`.
-    const { user, bound, graph } = createRuntimeOnlyBoundAdapter();
-
-    user.define(self => ({ friends: [self] }));
-
-    // The author object is shared by the post and its comments.
-    const post = createPost();
-    post.author.friends = [{ id: 'u2', name: 'Grace' }];
-
-    bound.ingest([post]);
-
-    expect(graph.query.bucket('users').relationIdList('u1', 'friends')).toEqual([
-      'u2'
-    ]);
-    expect(graph.query.bucket('users').entityRecord('u2')).toEqual({
-      id: 'u2',
-      name: 'Grace'
-    });
-  });
-
   test('registry-bound adapter derives relations from its registry', () => {
     const { post, comment } = createSchemas();
     const bound = createRegistryBoundGraphAdapter({
