@@ -14,7 +14,6 @@ import type {
   SchemaNode
 } from '../../normalizer';
 import { createRelationResolver } from '../common/schema-relations';
-import { compileSchema } from '../../normalizer/schema-plan';
 import type {
   AdapterStore,
   EntityRecord,
@@ -260,8 +259,7 @@ export function createRegistryBoundGraphAdapter<
   >({
     store: input.store,
     options: input.options,
-    relationResolver,
-    schemaPlan: compileSchema(roots)
+    relationResolver
   });
 
   const rootSchema = input.registry[input.rootKey];
@@ -426,8 +424,7 @@ export function createSchemaBoundGraphAdapter<S extends SchemaNode>(
   >({
     store: input.store,
     options: input.options,
-    relationResolver,
-    schemaPlan: compileSchema(roots)
+    relationResolver
   });
 
   const normalizeWithSchema = <I extends object>(value: I) => {

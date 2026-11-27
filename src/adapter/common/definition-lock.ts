@@ -1,4 +1,4 @@
-import type { SchemaPlan } from '../../normalizer/schema-plan';
+import type { RelationResolver } from './schema-relations';
 import type { GraphStore } from './store-port';
 
 /**
@@ -18,13 +18,16 @@ import type { GraphStore } from './store-port';
  *    rules reject such a bucket before a write reaches the store.
  *
  * @param store - The store to wrap.
- * @param schemaPlan - The plans of the schema the adapter is bound to. It
+ * @param relationResolver - What the bound schema says about a bucket. It
  *   says which schema a bucket belongs to.
  * @returns A store that behaves like `store` and locks definitions on the
  *   way.
  *
  * @example
- * const locking = lockDefinitionsOnWrite(graphStore, compileSchema([post]));
+ * const locking = lockDefinitionsOnWrite(
+ *   graphStore,
+ *   createRelationResolver([post])
+ * );
  * locking.writeEntities('posts', [{ id: 'p1', fields, lists }]);
  * // `post.lockDefinition()` was called, then the entity was written
  * post.define({ comments: [comment] });
@@ -32,7 +35,7 @@ import type { GraphStore } from './store-port';
  */
 export const lockDefinitionsOnWrite = (
   store: GraphStore,
-  schemaPlan: SchemaPlan
+  relationResolver: RelationResolver
 ): GraphStore => {
   const lockedBuckets = new Set<string>();
 
@@ -40,7 +43,7 @@ export const lockDefinitionsOnWrite = (
     ...store,
     writeEntities: (bucketKey, entities) => {
       if (!lockedBuckets.has(bucketKey)) {
-        schemaPlan.entity(bucketKey)?.schema.lockDefinition();
+        relationResolver(bucketKey)?.schema.lockDefinition();
         lockedBuckets.add(bucketKey);
       }
 

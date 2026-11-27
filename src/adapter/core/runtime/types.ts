@@ -6,7 +6,6 @@
  */
 
 import type { RelationResolver } from '../../common/schema-relations';
-import type { SchemaPlan } from '../../../normalizer/schema-plan';
 import type {
   AdapterStore,
   BucketKey,
@@ -118,11 +117,6 @@ type BuildGraphRuntimeInput = {
   options?: GraphAdapterOptions;
   /** The relations the bound schema declares. See `GraphWriteContext`. */
   relationResolver: RelationResolver;
-  /**
-   * The plans of the bound schema, by bucket. Used to lock the definition
-   * of a bucket's schema before its first entity is written.
-   */
-  schemaPlan: SchemaPlan;
 };
 
 export type {

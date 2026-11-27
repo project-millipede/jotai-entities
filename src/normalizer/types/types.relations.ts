@@ -9,7 +9,7 @@
 //   bound.graph.query.bucket('posts').relationIdList('p1', 'comments');
 //   //                                                     ^ only 'comments'
 //
-// This is the type-level twin of `describeEntityRelations` in the adapter,
+// This is the type-level twin of `createRelationResolver` in the adapter,
 // which reads the same information from the schema at runtime.
 //
 // There are two questions, and two parts in this file:

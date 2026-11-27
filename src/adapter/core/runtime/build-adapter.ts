@@ -81,8 +81,7 @@ function buildGraphRuntime<TBuckets extends GraphBucketMap, TResult>(
 function buildGraphRuntime({
   store,
   options,
-  relationResolver,
-  schemaPlan
+  relationResolver
 }: BuildGraphRuntimeInput): BuildGraphRuntimeOutput {
   // The Jotai side: where values are kept. The write rules reach it only as
   // a store port; the schema and the options stay with the rules.
@@ -92,7 +91,7 @@ function buildGraphRuntime({
     // its schema is locked: a later `define` may not change its relations.
     store: lockDefinitionsOnWrite(
       createJotaiGraphStore(store, registry),
-      schemaPlan
+      relationResolver
     ),
     relationResolver,
     options
@@ -143,8 +142,7 @@ export function buildGraphAdapterWithIngest<
   const runtimeBuild = buildGraphRuntime<TBuckets, TResult>({
     store: input.store,
     options: input.options,
-    relationResolver: input.relationResolver,
-    schemaPlan: input.schemaPlan
+    relationResolver: input.relationResolver
   });
 
   const { runtime, debug, writePrimitives, ingestPayload, isListRelationPath } =
