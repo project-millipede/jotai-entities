@@ -55,7 +55,7 @@ Read [why this exists](#why-this-exists).
 | Import from | What you get |
 | --- | --- |
 | `jotai-entities` | `schema`, `normalize`, `denormalize` and the schema types |
-| `jotai-entities/adapter` | `createSchemaBoundGraphAdapter`, `createRegistryBoundGraphAdapter` and the adapter types |
+| `jotai-entities/adapter` | `createSchemaBoundGraphAdapter` and the adapter types |
 | `jotai-entities/merge-v2` | `mergeEntityRecord`, the merge function on its own |
 
 The library works on a Jotai 3 store. Your components read its atoms with
@@ -266,22 +266,6 @@ const bound = createSchemaBoundGraphAdapter({ store, schema: [post] });
 Every bucket the root schema reaches is known to the adapter: with `[post]`
 above these are `posts`, `comments` and `users`. A bucket the schema does not
 describe is refused (see [Errors](#errors)).
-
-### Loading single entities by bucket
-
-When your data arrives entity by entity (a post from one endpoint, a comment
-from another), bind a registry of entity schemas:
-
-```ts
-const bound = createRegistryBoundGraphAdapter({
-  store,
-  registry: { posts: post, comments: comment, users: user },
-  rootKey: 'posts'
-});
-
-bound.ingest.root(onePost); // a Post
-bound.ingest.entity('comments', oneComment); // a Comment
-```
 
 ## Load data
 

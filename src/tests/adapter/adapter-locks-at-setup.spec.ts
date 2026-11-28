@@ -1,9 +1,6 @@
 import { createStore } from 'jotai/vanilla';
 import { describe, expect, test } from 'vitest';
-import {
-  createRegistryBoundGraphAdapter,
-  createSchemaBoundGraphAdapter
-} from '../../adapter';
+import { createSchemaBoundGraphAdapter } from '../../adapter';
 import { createRelationResolver } from '../../adapter/common/schema-relations';
 import { schema } from '../../normalizer';
 
@@ -97,18 +94,6 @@ describe('creating an adapter locks the schemas its roots reach', () => {
       author: 'u1',
       comments: ['c1']
     });
-  });
-
-  test('a registry-bound adapter locks the schemas of its registry', () => {
-    const { user, comment, post } = createSchemas();
-    createRegistryBoundGraphAdapter({
-      store: createStore(),
-      registry: { posts: post, users: user },
-      rootKey: 'posts'
-    });
-
-    expect(() => post.define({ comments: [comment] })).toThrow(TypeError);
-    expect(() => user.define(self => ({ friends: [self] }))).toThrow(TypeError);
   });
 
   test('a rejected define changes nothing, and the adapter keeps working', () => {

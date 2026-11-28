@@ -1,9 +1,6 @@
 import { describe, expect, expectTypeOf, test } from 'vitest';
 import { createStore, type Atom } from 'jotai/vanilla';
-import {
-  createRegistryBoundGraphAdapter,
-  createSchemaBoundGraphAdapter
-} from '../../../adapter';
+import { createSchemaBoundGraphAdapter } from '../../../adapter';
 import {
   createSeedGraphAdapter,
   createSeedSchemas,
@@ -252,35 +249,5 @@ describe('what an ingest of a bound adapter hands back', () => {
     expect(ingested.entities).toBe(payload.entities);
     expect(ingested.resultAtom).toBe(bound.graph.selectors.resultAtom);
     expect(bound.graph.store.get(ingested.resultAtom)).toEqual(['p1']);
-  });
-
-  test('[registry-bound] root, entity and normalized ingest hand back the same atom', () => {
-    const { post, comment } = createSeedSchemas();
-    const bound = createRegistryBoundGraphAdapter({
-      store: createStore(),
-      registry: { posts: post, comments: comment },
-      rootKey: 'posts'
-    });
-    const { resultAtom } = bound.graph.selectors;
-
-    const root = bound.ingest.root(createPost('p1'));
-    expect(root.result).toBe('p1');
-    expect(root.resultAtom).toBe(resultAtom);
-    expect(bound.graph.store.get(resultAtom)).toBe('p1');
-
-    const entity = bound.ingest.entity('comments', { id: 'c9', body: 'ninth' });
-    expect(entity.result).toBe('c9');
-    expect(entity.resultAtom).toBe(resultAtom);
-    expect(bound.graph.store.get(resultAtom)).toBe('c9');
-
-    const normalized = bound.ingestNormalized({
-      entities: { posts: { p2: { id: 'p2', title: 'Post p2', comments: [] } } },
-      result: 'p2'
-    });
-    expect(normalized.result).toBe('p2');
-    expect(normalized.resultAtom).toBe(resultAtom);
-    expect(bound.graph.store.get(resultAtom)).toBe('p2');
-
-    expectTypeOf(root.resultAtom).toEqualTypeOf<Atom<string | undefined>>();
   });
 });

@@ -1,9 +1,6 @@
 import { describe, expect, expectTypeOf, test } from 'vitest';
 import { createStore } from 'jotai/vanilla';
-import {
-  createRegistryBoundGraphAdapter,
-  createSchemaBoundGraphAdapter
-} from '../../adapter';
+import { createSchemaBoundGraphAdapter } from '../../adapter';
 import { schema, type SchemaNode } from '../../normalizer';
 
 /**
@@ -192,25 +189,5 @@ describe('schema-derived relations', () => {
     expect(
       graph.store.get(graph.selectors.relationPathListAtom('posts', 'p1'))
     ).toEqual(['comments']);
-  });
-
-  test('registry-bound adapter derives relations from its registry', () => {
-    const { post, comment } = createSchemas();
-    const bound = createRegistryBoundGraphAdapter({
-      store: createStore(),
-      registry: { posts: post, comments: comment },
-      rootKey: 'posts'
-    });
-
-    bound.ingest.root(createPost());
-
-    expect(bound.query.bucket('posts').entityRecord('p1')?.tags).toEqual([
-      'a',
-      'a',
-      'b'
-    ]);
-    expect(bound.query.bucket('posts').relationIdList('p1', 'comments')).toEqual(
-      ['c1']
-    );
   });
 });

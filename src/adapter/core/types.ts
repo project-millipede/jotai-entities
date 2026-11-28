@@ -225,8 +225,8 @@ export type GraphRelationOpsApi<
  * `TResult` (here and on the types below) is the type of a payload's `result`:
  * what `ingest.normalized` accepts and `query.result()` gives back.
  *
- * An adapter derives it from the schema or registry it is bound to. The
- * default, `unknown`, is what the runtime itself is typed with.
+ * An adapter derives it from the schema it is bound to. The default,
+ * `unknown`, is what the runtime itself is typed with.
  */
 export type GraphAdapterRuntime<
   TBuckets extends GraphBucketMap = GraphBucketMap,

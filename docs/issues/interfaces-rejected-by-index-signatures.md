@@ -24,7 +24,6 @@ variable or type is declared with `interface`:
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------- |
 | A schema object passed to `normalize`, `denormalize`, `createSchemaBoundGraphAdapter` | `SchemaNode` (its object form has `[field: string]: …`) |
 | A definition passed to `entity()` or `define()`                                       | `EntityDefinition` (an `ObjectSchemaNode`)              |
-| The registry passed to `createRegistryBoundGraphAdapter`                              | `Record<string, EntitySchemaNode>`                      |
 | A bucket map given to an adapter type, such as `GraphAdapterHandle<TBuckets>`         | `Record<string, Record<string, unknown>>`               |
 | The value written by `crud.create`, `crud.update`, `crud.upsert`                      | `… & Record<string, unknown>`                           |
 | The record passed to `mergeEntityRecord`                                              | `Record<string, unknown>`                               |

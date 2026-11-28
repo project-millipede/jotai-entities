@@ -75,9 +75,9 @@ type GraphWriteContext = {
 
 ### The public entry
 
-`createSchemaBoundGraphAdapter` and `createRegistryBoundGraphAdapter`
-(`core/schema-bound.ts`) read the relations from the schema and call
-`buildGraphAdapterWithIngest` (`core/runtime/build-adapter.ts`), which puts
+`createSchemaBoundGraphAdapter` (`core/schema-bound.ts`) reads the
+relations from the schema and calls `buildGraphAdapterWithIngest`
+(`core/runtime/build-adapter.ts`), which puts
 an adapter together in this order:
 
 1. `createAdapterRegistry()`: the two atoms the adapter owns.

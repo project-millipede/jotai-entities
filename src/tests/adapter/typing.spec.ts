@@ -1,9 +1,6 @@
 import { describe, expect, expectTypeOf, test } from 'vitest';
 import { createStore } from 'jotai/vanilla';
-import {
-  createRegistryBoundGraphAdapter,
-  createSchemaBoundGraphAdapter
-} from '../../adapter';
+import { createSchemaBoundGraphAdapter } from '../../adapter';
 import { schema } from '../../normalizer';
 
 /**
@@ -78,7 +75,7 @@ describe('adapter typing', () => {
     });
   });
 
-  test('bound adapters type nested list relations by their dotted path', () => {
+  test('a bound adapter types nested list relations by their dotted path', () => {
     type Reviewer = { id: string; name: string };
     type Article = {
       id: string;
@@ -98,11 +95,6 @@ describe('adapter typing', () => {
       store: createStore(),
       schema: [article]
     });
-    const registryBound = createRegistryBoundGraphAdapter({
-      store: createStore(),
-      registry: { articles: article, reviewers: reviewer },
-      rootKey: 'articles'
-    });
 
     const articles = bound.graph.query.bucket('articles');
 
@@ -110,12 +102,6 @@ describe('adapter typing', () => {
     expectTypeOf(articles.relationIdList)
       .parameter(1)
       .toEqualTypeOf<'comments' | 'meta.reviewers'>();
-    expectTypeOf(registryBound.query.bucket('articles').relationIdList)
-      .parameter(1)
-      .toEqualTypeOf<'comments' | 'meta.reviewers'>();
-    expectTypeOf(registryBound.query.bucket('reviewers').relationIdList)
-      .parameter(1)
-      .toEqualTypeOf<never>();
 
     bound.ingest([
       {
@@ -132,34 +118,5 @@ describe('adapter typing', () => {
     expect(articles.relationIdList('a1', 'meta.reviewers')).toEqual(['r1']);
     expect(articles.relationIdList('a1', 'comments')).toEqual(['c1']);
     expect(articles.entityRecord('a1')?.tags).toEqual(['x', 'x']);
-  });
-
-  test('registry-bound adapter derives entity types from the registry', () => {
-    const { comment, post } = createSchemas();
-    const bound = createRegistryBoundGraphAdapter({
-      store: createStore(),
-      registry: { posts: post, comments: comment },
-      rootKey: 'posts'
-    });
-
-    const normalized = bound.ingest.root(createPost());
-    const posts = bound.query.bucket('posts');
-
-    expectTypeOf(normalized.result).toEqualTypeOf<string>();
-    expectTypeOf(bound.query.result()).toEqualTypeOf<string | undefined>();
-    expectTypeOf(posts.entityRecord('p1')).toEqualTypeOf<
-      NormalizedPost | undefined
-    >();
-    expectTypeOf(posts.relationIdList).parameter(1).toEqualTypeOf<'comments'>();
-
-    // @ts-expect-error `users` is not in the registry.
-    bound.query.bucket('users');
-
-    expect(posts.entityRecord('p1')).toEqual({
-      id: 'p1',
-      title: 'Post 1',
-      comments: ['c1']
-    });
-    expect(bound.query.result()).toBe('p1');
   });
 });
