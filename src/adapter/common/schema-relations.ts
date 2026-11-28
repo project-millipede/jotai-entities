@@ -38,7 +38,9 @@ import { compileSchema, type EntityPlan } from '../../normalizer/schema-plan';
  * resolver('users')?.listPaths; // []
  * resolver('drafts');           // undefined
  */
-export type RelationResolver = (bucketKey: string) => EntityPlan | undefined;
+export type RelationResolver = (
+  bucketKey: string
+) => Pick<EntityPlan, 'listPaths'> | undefined;
 
 /**
  * Creates a resolver over every entity schema reachable from `roots`.
