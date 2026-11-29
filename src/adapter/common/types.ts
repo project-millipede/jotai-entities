@@ -167,11 +167,30 @@ type LinkAt<TLink extends RelationLink, TPath extends string> = Extract<
 >;
 
 /**
- * The atom of a linked entity of one bucket. This is what stands in a
- * relation field of a linked entity.
+ * The atom of a linked entity of one bucket.
+ *
+ * 1. It is the type of what `linkedEntityAtom(bucket, id)` hands out, and of
+ *    what stands in a relation field of a linked entity. The two are one
+ *    type.
+ * 2. It is the name for what a component is passed: the prop of a row that
+ *    is handed the atom of a comment.
+ * 3. For a bucket without relations it is an atom of the entity type as it
+ *    is declared. No name of its own is needed there.
+ *
+ * @example
+ * type Buckets = GraphBucketMapFromSchema<[typeof post]>;
+ *
+ * type CommentAtom = LinkedAtomOf<Buckets, 'comments'>;
+ * // => Atom<{ id: string; body: string;
+ * //           author: Atom<User | undefined> } | undefined>
+ *
+ * type UserAtom = LinkedAtomOf<Buckets, 'users'>;
+ * // => Atom<User | undefined>: a user has no relations
  */
-type LinkedAtomOf<TBuckets extends EntityBucketMap, TTarget extends string> =
-  Atom<LinkedEntityOf<TBuckets, TTarget> | undefined>;
+export type LinkedAtomOf<
+  TBuckets extends EntityBucketMap,
+  TTarget extends string
+> = Atom<LinkedEntityOf<TBuckets, TTarget> | undefined>;
 
 /**
  * A stored relation, exchanged.
