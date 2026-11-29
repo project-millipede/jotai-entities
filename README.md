@@ -3,7 +3,7 @@
 Keep server data in Jotai, normalized, and let React re-render only what
 changed.
 
-![Three stages. 1: a nested post is loaded, with Ada in it twice, as author and as the writer of a comment. 2: the Jotai store keeps five pieces, each in its own atom: post p1, comments c1 and c2, users u1 and u2. Renaming Ada changes the atom of u1 and no other. 3: four components are subscribed to the atoms they show. The two that read u1 render again, the other two do not.](docs/images/write-store-read.svg)
+![Three stages. 1: a nested post is loaded, with Ada in it twice, as author and as the writer of a comment. 2: the Jotai store keeps five pieces, each in its own atom: post p1, comments c1 and c2, users u1 and u2. Renaming Ada changes the atom of u1 and no other. 3: six components are subscribed to the atoms they show: the row of the post, two rows of comments and three names. The two names that read u1 render again, the other four do not.](docs/images/write-store-read.svg)
 
 1. **You load data the way the server sends it.** Nested, and with the same
    entity in it more than once: Ada is the author of the post and of a

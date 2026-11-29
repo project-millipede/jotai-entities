@@ -88,6 +88,7 @@ What a `define` does in each phase:
 | The `define` | On an open schema | On a locked schema |
 | --- | --- | --- |
 | adds a relation | runs | `TypeError` |
+| removes a relation | runs | `TypeError` |
 | points a relation at another schema | runs | `TypeError` |
 | repeats the relations the schema has | runs | passes, changes nothing |
 

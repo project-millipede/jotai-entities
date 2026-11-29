@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 660" width="900" height="660" role="img" aria-labelledby="t d">
 <title id="t">How it works: nested data in, atoms in the middle, components subscribed to them</title>
-<desc id="d">Stage 1: application code writes a nested post whose author and first comment are both by Ada. Stage 2: the store keeps five pieces, each in an atom: post p1, comment c1, user u1, comment c2, user u2. Renaming Ada replaces only the atom of u1. Stage 3: four components subscribe to the atoms they show. Only the two that read u1, the byline and the first comment, render again. The post title and the second comment are untouched.</desc>
+<desc id="d">Stage 1: application code writes a nested post whose author and first comment are both by Ada. Stage 2: the store keeps five pieces, each in an atom: post p1, comment c1, user u1, comment c2, user u2. Renaming Ada replaces only the atom of u1. Stage 3: six components subscribe to the atoms they show: a PostRow, two CommentRows and three UserNames. Only the two UserNames that read u1 render again. The post row, both comment rows and the name of Bob are untouched.</desc>
 <rect x="0.5" y="0.5" width="899" height="659" rx="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
 <circle cx="52" cy="49" r="15" fill="#0f172a"/>
 <text x="52" y="54" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
@@ -67,43 +67,51 @@
 <text x="520" y="268" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#ffffff" text-anchor="middle">you rename Ada</text>
 <path d="M520 278 V286" fill="none" stroke="#ea580c" stroke-width="2.4" stroke-linecap="round"/>
 <polygon points="520,294 514.5,284 525.5,284" fill="#ea580c"/>
-<path d="M248 370 C 248 436.0, 262 408.0, 262 466" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="2 5"/>
-<polygon points="262,474 257,465 267,465" fill="#94a3b8"/>
-<path d="M384 370 C 384 436.0, 412 408.0, 412 466" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="2 5"/>
-<polygon points="412,474 407,465 417,465" fill="#94a3b8"/>
-<path d="M656 370 C 656 436.0, 756 408.0, 756 466" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="2 5"/>
-<polygon points="756,474 751,465 761,465" fill="#94a3b8"/>
-<path d="M792 370 C 792 436.0, 800 408.0, 800 466" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="2 5"/>
-<polygon points="800,474 795,465 805,465" fill="#94a3b8"/>
-<path d="M508 370 C 508 436.0, 456 408.0, 456 466" fill="none" stroke="#ea580c" stroke-width="2.4" stroke-linecap="round"/>
-<polygon points="456,474 451,465 461,465" fill="#ea580c"/>
-<path d="M532 370 C 532 436.0, 606 408.0, 606 466" fill="none" stroke="#ea580c" stroke-width="2.4" stroke-linecap="round"/>
-<polygon points="606,474 601,465 611,465" fill="#ea580c"/>
-<text x="276" y="428" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#64748b" text-anchor="start">subscribed</text>
-<text x="592" y="428" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#ea580c" text-anchor="start">notified</text>
+<path d="M248 370 C 248 436.0, 230 408.0, 230 466" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="2 5"/>
+<polygon points="230,474 225,465 235,465" fill="#94a3b8"/>
+<path d="M384 370 C 384 436.0, 346 408.0, 346 466" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="2 5"/>
+<polygon points="346,474 341,465 351,465" fill="#94a3b8"/>
+<path d="M656 370 C 656 436.0, 694 408.0, 694 466" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="2 5"/>
+<polygon points="694,474 689,465 699,465" fill="#94a3b8"/>
+<path d="M792 370 C 792 436.0, 810 408.0, 810 466" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="2 5"/>
+<polygon points="810,474 805,465 815,465" fill="#94a3b8"/>
+<path d="M508 370 C 508 436.0, 462 408.0, 462 466" fill="none" stroke="#ea580c" stroke-width="2.4" stroke-linecap="round"/>
+<polygon points="462,474 457,465 467,465" fill="#ea580c"/>
+<path d="M532 370 C 532 436.0, 578 408.0, 578 466" fill="none" stroke="#ea580c" stroke-width="2.4" stroke-linecap="round"/>
+<polygon points="578,474 573,465 583,465" fill="#ea580c"/>
+<text x="252" y="428" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#64748b" text-anchor="start">subscribed</text>
+<text x="594" y="428" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#ea580c" text-anchor="start">notified</text>
 <circle cx="52" cy="501" r="15" fill="#0f172a"/>
 <text x="52" y="506" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
 <text x="34" y="540" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700" fill="#0f172a" text-anchor="start">Components</text>
 <text x="34" y="561" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="400" fill="#0f172a" text-anchor="start">subscribe to the</text>
 <text x="34" y="582" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="400" fill="#0f172a" text-anchor="start">atoms they show</text>
-<rect x="188" y="476" width="148" height="104" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
-<text x="262" y="501" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" font-weight="600" fill="#64748b" text-anchor="middle">&lt;PostTitle&gt;</text>
-<text x="262" y="530" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" fill="#0f172a" text-anchor="middle">Hello world</text>
-<text x="262" y="561" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#64748b" text-anchor="middle">untouched</text>
-<rect x="360" y="476" width="148" height="104" rx="12" fill="#fff7ed" stroke="#ea580c" stroke-width="2.4"/>
-<text x="434" y="501" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" font-weight="600" fill="#ea580c" text-anchor="middle">&lt;Comment&gt;</text>
-<text x="434" y="530" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" fill="#0f172a" text-anchor="middle">Nice! · Ada L.</text>
-<rect x="382" y="546" width="104" height="22" rx="11" fill="#ea580c" stroke="#ea580c" stroke-width="1.5"/>
-<text x="434" y="561" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">renders again</text>
-<rect x="532" y="476" width="148" height="104" rx="12" fill="#fff7ed" stroke="#ea580c" stroke-width="2.4"/>
-<text x="606" y="501" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" font-weight="600" fill="#ea580c" text-anchor="middle">&lt;Byline&gt;</text>
-<text x="606" y="530" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" fill="#0f172a" text-anchor="middle">by Ada L.</text>
-<rect x="554" y="546" width="104" height="22" rx="11" fill="#ea580c" stroke="#ea580c" stroke-width="1.5"/>
-<text x="606" y="561" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">renders again</text>
-<rect x="704" y="476" width="148" height="104" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
-<text x="778" y="501" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" font-weight="600" fill="#64748b" text-anchor="middle">&lt;Comment&gt;</text>
-<text x="778" y="530" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="600" fill="#0f172a" text-anchor="middle">Agreed · Bob</text>
-<text x="778" y="561" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#64748b" text-anchor="middle">untouched</text>
+<rect x="178" y="476" width="104" height="104" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="230" y="501" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="600" fill="#64748b" text-anchor="middle">&lt;PostRow&gt;</text>
+<text x="230" y="530" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#0f172a" text-anchor="middle">Hello world</text>
+<text x="230" y="561" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#64748b" text-anchor="middle">untouched</text>
+<rect x="294" y="476" width="104" height="104" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="346" y="501" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="600" fill="#64748b" text-anchor="middle">&lt;CommentRow&gt;</text>
+<text x="346" y="530" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#0f172a" text-anchor="middle">Nice!</text>
+<text x="346" y="561" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#64748b" text-anchor="middle">untouched</text>
+<rect x="410" y="476" width="104" height="104" rx="12" fill="#fff7ed" stroke="#ea580c" stroke-width="2.4"/>
+<text x="462" y="501" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="600" fill="#ea580c" text-anchor="middle">&lt;UserName&gt;</text>
+<text x="462" y="530" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#0f172a" text-anchor="middle">Ada L.</text>
+<rect x="416" y="546" width="92" height="22" rx="11" fill="#ea580c" stroke="#ea580c" stroke-width="1.5"/>
+<text x="462" y="561" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#ffffff" text-anchor="middle">renders again</text>
+<rect x="526" y="476" width="104" height="104" rx="12" fill="#fff7ed" stroke="#ea580c" stroke-width="2.4"/>
+<text x="578" y="501" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="600" fill="#ea580c" text-anchor="middle">&lt;UserName&gt;</text>
+<text x="578" y="530" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#0f172a" text-anchor="middle">Ada L.</text>
+<rect x="532" y="546" width="92" height="22" rx="11" fill="#ea580c" stroke="#ea580c" stroke-width="1.5"/>
+<text x="578" y="561" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#ffffff" text-anchor="middle">renders again</text>
+<rect x="642" y="476" width="104" height="104" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="694" y="501" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="600" fill="#64748b" text-anchor="middle">&lt;CommentRow&gt;</text>
+<text x="694" y="530" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#0f172a" text-anchor="middle">Agreed</text>
+<text x="694" y="561" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#64748b" text-anchor="middle">untouched</text>
+<rect x="758" y="476" width="104" height="104" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="810" y="501" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11.5" font-weight="600" fill="#64748b" text-anchor="middle">&lt;UserName&gt;</text>
+<text x="810" y="530" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#0f172a" text-anchor="middle">Bob</text>
+<text x="810" y="561" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#64748b" text-anchor="middle">untouched</text>
 <path d="M34 612 H866" stroke="#e2e8f0" stroke-width="1"/>
-<text x="450.0" y="640" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#0f172a" text-anchor="middle">One change, one atom. The two components that read it render again. The other two do not.</text>
+<text x="450.0" y="640" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#0f172a" text-anchor="middle">One change, one atom. The two components that read it render again. The other four do not.</text>
 </svg>

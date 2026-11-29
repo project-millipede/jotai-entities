@@ -19,10 +19,12 @@ Two things in this picture carry the design:
 ## Contents
 
 - [The layers](#the-layers)
+- [The schema plan](#the-schema-plan)
 - [The store port](#the-store-port)
 - [The Jotai side: data atoms](#the-jotai-side-data-atoms)
 - [The Jotai side: writing](#the-jotai-side-writing)
 - [The Jotai side: reading](#the-jotai-side-reading)
+- [The linked read](#the-linked-read)
 - [A write, followed through](#a-write-followed-through)
 - [What adding an entity costs](#what-adding-an-entity-costs)
 - [Memory](#memory)
@@ -34,7 +36,7 @@ A layer may use the layers above it in this table, and nothing below it.
 
 | Layer | Owns | Must not know | Where |
 | --- | --- | --- | --- |
-| 1. Schema and normalizer | schemas, nested to flat and back, the merge function | stores | `src/normalizer`, `src/merge-v2` |
+| 1. Schema and normalizer | schemas and their plans, nested to flat and back, the merge function | stores | `src/normalizer`, `src/merge-v2` |
 | 2. Graph rules | every rule: ids, relations, merging, what `ingest`, `crud` and `relationOps` mean | Jotai, atoms, any store library | `src/adapter/common` |
 | 3. Store binding (Jotai) | keeping values in atoms, handing atoms out | schema, relations, merging | `src/adapter/common`, `src/adapter/core` |
 
@@ -48,7 +50,7 @@ together.
 | `normalizer-core-adapter.ts` | the four write rules: `ingestNormalizedPayload`, `applyEntityMergePatch`, `applyRelationOps`, `deleteEntityPatch` |
 | `entity-store.ts` | taking an entity apart into fields and lists (`splitEntityRecord`) and joining it again (`overlayRelations`) |
 | `input-rules.ts` | the checks that throw: known bucket, id equals key, declared lists hold string ids |
-| `schema-relations.ts` | which paths of a bucket are relations, read from the schema |
+| `schema-relations.ts` | the plan of a bucket, looked up by its name: which fields are relations, of which kind, and where each leads |
 | `crud-utils.ts` | the `crud` functions and the types of their input |
 | `relation-store.ts` | applying an operation (append, prepend, remove, replace) to a list of ids |
 | `store-port.ts` | the port: the only thing these files know of a store |
@@ -59,7 +61,7 @@ context, and work through it:
 ```ts
 type GraphWriteContext = {
   store: GraphStore; // the port
-  relationResolver; // which paths are relations, from the schema
+  relationResolver; // the plan of a bucket, from the schema
   options;
 };
 ```
@@ -70,32 +72,61 @@ type GraphWriteContext = {
 | --- | --- |
 | `common/atom-graph-registry.ts` | the shapes of the data atoms, and the two atoms an adapter owns |
 | `common/jotai-graph-store.ts` | the write side: the port, implemented with Jotai write atoms |
-| `core/selectors.ts` | the read side: every selector, as a derived atom |
+| `core/selectors.ts` | the read side: the selector of every stored piece, as a derived atom |
+| `core/linked-selectors.ts` | the linked read: an entity with its relations as atoms, derived from those selectors and the plan |
 | `core/cache.ts` | remembers selector atoms, weakly, so the same piece gives the same atom |
 
 ### The public entry
 
-`createSchemaBoundGraphAdapter` (`core/schema-bound.ts`) reads the
-relations from the schema and calls `buildGraphAdapterWithIngest`
-(`core/runtime/build-adapter.ts`), which puts
+`createSchemaBoundGraphAdapter` (`core/schema-bound.ts`) compiles the plan
+of its schema, which locks the schema (see
+[The schema plan](#the-schema-plan)), and calls
+`buildGraphAdapterWithIngest` (`core/runtime/build-adapter.ts`), which puts
 an adapter together in this order:
 
 1. `createAdapterRegistry()`: the two atoms the adapter owns.
 2. `createJotaiGraphStore(store, registry)`: the port, for this Jotai store.
-3. The write context from the port and the schema's relations.
-4. `createGraphSelectors(registry)`: the selectors.
+3. The write context from the port and the plan.
+4. The selectors: `createGraphSelectors(registry)` for the stored pieces,
+   and `createLinkedSelectors` on top of them, with the plan.
 5. The functions of the handle (`core/runtime/api`): `ingest`, `crud`,
    `relationOps`, `query`, `debug`. Each checks its input and then calls a
    rule with the write context.
+
+A second entry, `createTypedGraphAdapter` (`core/typed-walk-bound.ts`), puts
+the same runtime around the schemas of the typed walk. It is not exported
+from the package: [plans/typed-walk-2-adapter.md](plans/typed-walk-2-adapter.md).
 
 ### Where the separation is not complete yet
 
 - The rule files and the Jotai files share the folder `src/adapter/common`.
   The separation is by file, not by folder.
 - `common/types.ts` holds the type of the Jotai store next to the rule
-  types.
+  types, and the types of a linked entity, which use Jotai's `Atom`.
 - `core/selectors.ts` uses one rule helper, `overlayRelations`, to join an
   entity's fields with its lists.
+
+## The schema plan
+
+Which fields of an entity are relations is worked out once per schema, and
+kept on it as its plan (`normalizer/schema-plan.ts`). Everything that needs
+to know reads that one plan: `normalize` and `denormalize` walk along it,
+and the adapter looks it up by bucket name.
+
+| A plan holds | What it is | Who reads it |
+| --- | --- | --- |
+| `fields` | the relations as a tree, each with its kind and the schema it leads to | the walks, and the linked read |
+| `listPaths` | the paths of the list relations that are reached through fields only | the write rules and the relation operations |
+| `slots` | the same relations as a flat list | the check of a late `define` |
+
+1. **It is compiled at the first use of a schema.** Creating an adapter is a
+   first use. So is the first `normalize` or `denormalize`.
+2. **The first use locks the schema.** From then on a `define` that would
+   change a relation throws. So a plan never has to be compiled a second
+   time, and what the adapter was told stays right.
+
+When, why, and what the lock protects:
+[first-use-and-locking.md](first-use-and-locking.md).
 
 ## The store port
 
@@ -214,6 +245,7 @@ bucketsAtom ──▶ bucketRefAtom(bucket) ──▶ bucket atom ──▶ enti
 | Selector | Reads |
 | --- | --- |
 | `entityFieldsAtom(bucket, id)` | the entity's `fieldsAtom` |
+| `linkedEntityAtom(bucket, id)` | selectors, not data atoms: see [The linked read](#the-linked-read) |
 | `relationIdListAtom(bucket, id, path)` | one list atom |
 | `relationPathListAtom(bucket, id)` | the keys of the entity's `listsAtom` |
 | `entityAtom(bucket, id)` | the `fieldsAtom` and every list atom, joined |
@@ -232,8 +264,9 @@ What a write sets, and who hears of it:
 
 | Write | Atoms that get a new value | Selectors that are notified |
 | --- | --- | --- |
-| a field of `p1` changes | `fieldsAtom` of `p1` | `entityFieldsAtom` and `entityAtom` of `p1` |
-| an id is appended to `p1.comments` | that list atom | `relationIdListAtom` of that list, `entityAtom` of `p1` |
+| a field of `p1` changes | `fieldsAtom` of `p1` | `entityFieldsAtom`, `entityAtom` and `linkedEntityAtom` of `p1` |
+| an id is appended to `p1.comments` | that list atom | `relationIdListAtom` of that list, `entityAtom` of `p1`, the linked atom of that list |
+| the author of `p1` is renamed | `fieldsAtom` of the author | the selectors of the author; none of `p1` |
 | `p3` is added | the atoms of `p3`, the bucket atom of `posts` | `orderAtom` and `sizeAtom` of `posts`, and readers that waited for `p3` |
 | the first entity of a new bucket | also `bucketsAtom` | also `bucketKeysAtom` |
 | a write equal to what is stored | none: the rules do not call the port | none |
@@ -252,6 +285,32 @@ the atom (a variable, a mounted component, an atom derived from it), asking
 again gives the same one. Once nobody does, it is collected, and its entry
 is removed. Asking again then creates a new atom that reads the store like
 the first, so this can never show stale data.
+
+## The linked read
+
+`linkedEntityAtom(bucket, id)` (`core/linked-selectors.ts`) is one more
+derived atom. Its value is the entity as it is stored, with every relation
+exchanged for an atom: a view of the entity. It stores nothing.
+
+![On the left three things the linked entity atom reads: the atom of the fields of the entity, the atom of the paths of its lists, and the plan of its bucket. In the middle the linked entity atom itself: the entity as it is stored, with each relation exchanged for an atom. On the right two things it holds and does not read: for a single relation the linked entity atom of the related entity, and for a list relation the atom of that list. The atom of a list reads the atom of the ids of that list, and its value is the linked entity atom of every id.](images/linked-read.svg)
+
+| It reads | To know |
+| --- | --- |
+| `entityFieldsAtom` of the entity | its fields, with the ids of its single relations |
+| `relationPathListAtom` of the entity | which lists the entity keeps |
+| the plan of the bucket | which fields are relations, and to which bucket each leads |
+
+What it does not read is the point: the entity a relation leads to. That
+entity is handed out as its own `linkedEntityAtom`, and holding an atom is
+not reading it. So a change of the related entity tells the readers of that
+entity, and not the reader of this one.
+
+A list relation is one atom more. Its value is the list of the atoms of its
+entities, and it reads the `relationIdListAtom` of that list. Both kinds of
+atom are remembered weakly, like every selector atom.
+
+Why a relation can be an atom, with two pictures:
+[two-ways-to-read.md](two-ways-to-read.md).
 
 ## A write, followed through
 
