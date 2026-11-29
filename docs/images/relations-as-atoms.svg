@@ -32,7 +32,7 @@
 <text x="344" y="299" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#0f172a" text-anchor="start" xml:space="preserve">{ title, author: → u1,</text>
 <text x="344" y="319" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" font-weight="400" fill="#0f172a" text-anchor="start" xml:space="preserve">  comments: → list }</text>
 <rect x="620" y="250" width="240" height="86" rx="10" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
-<text x="634" y="277" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="700" fill="#0f172a" text-anchor="start" xml:space="preserve">PostView</text>
+<text x="634" y="277" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" font-weight="700" fill="#0f172a" text-anchor="start" xml:space="preserve">PostRow</text>
 <text x="634" y="299" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start" xml:space="preserve">shows the title</text>
 <text x="634" y="319" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#64748b" text-anchor="start" xml:space="preserve">does not render</text>
 <path d="M280 293 H321" fill="none" stroke="#334155" stroke-width="1.8" stroke-linecap="round"/>

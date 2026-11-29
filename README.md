@@ -37,6 +37,7 @@ Read [why this exists](#why-this-exists).
 
 - [Imports](#imports)
 - [Quick start](#quick-start)
+- [What you use, at a glance](#what-you-use-at-a-glance)
 - [Describe your data](#describe-your-data)
 - [Create the adapter](#create-the-adapter)
 - [Load data](#load-data)
@@ -152,7 +153,7 @@ const CommentList = ({
   );
 };
 
-// The one component that names the adapter and a bucket.
+// Asks the adapter for one post, and hands its relations on as atoms.
 const PostRow = memo(({ id }: { id: string }) => {
   const post = useAtomValue(graph.selectors.linkedEntityAtom('posts', id));
 
@@ -211,11 +212,45 @@ components that show her rendered again. The list, the post, both comment
 rows and Bob's name did not. Loading the same data a second time renders
 nothing at all.
 
-Only `PostRow` names the adapter and a bucket. `UserName`, `CommentRow` and
+Why the post is left alone: it holds the atom of its author, and does not
+read it. Only the components that read Ada are told.
+
+![Three columns: stored atoms, views and components, with one row each for a user, a post and the list of the post. Every view reads its own stored piece, and every component reads one view. The view of the post holds the atoms of the user view and of the list view and does not read them. Ada is renamed: the stored user changes, the user view is worked out again, and UserName renders. The post and its list are untouched, and their components do not render.](docs/images/relations-as-atoms.svg)
+
+Only `PostList` and `PostRow` ask the adapter, each by a bucket name: one
+for the ids of the posts, one for a post. `UserName`, `CommentRow` and
 `CommentList` take an atom and know nothing else, so they can stand wherever
 such an atom is at hand.
 
-![A Jotai store with one atom per post, comment and user. Ada, one of the users, is renamed: that changes one atom. On the screen, only the two labels that show Ada render again.](docs/images/one-change-one-render.svg)
+## What you use, at a glance
+
+Everything you touch day to day, in one table. The sections below take the
+rows in turn.
+
+| You want to | You use | From |
+| --- | --- | --- |
+| **[Describe your data](#describe-your-data)** | | |
+| say what an entity is, and where its relations lead | `schema<Post>().entity('posts', { author: user, comments: [comment] })` | `jotai-entities` |
+| close a circle | `.define(self => ({ replies: [self] }))` | the schema |
+| **[Set up](#create-the-adapter), once per store** | `createSchemaBoundGraphAdapter({ store, schema: [post] })`, which gives `graph` and `ingest` | `jotai-entities/adapter` |
+| **[Load](#load-data)** | `ingest(data)` | the adapter |
+| **[Read in a component](#read-in-components)** | | `graph.selectors` |
+| an entity, with its relations as atoms | `linkedEntityAtom(bucket, id)` | |
+| the ids of a bucket, or of the latest load | `orderAtom(bucket)`, `resultAtom` | |
+| one narrow piece, by id | `entityFieldsAtom(bucket, id)`, `relationIdListAtom(bucket, id, path)` | |
+| **[Read outside React](#outside-react)** | `bucket(b).entityRecord(id)`, `.relationIdList(id, path)`, `.idList()`, `result()` | `graph.query` |
+| **[Write](#change-data)** | | |
+| an entity | `create`, `update`, `upsert`, `remove` | `graph.crud` |
+| a list of related ids | `appendIds`, `prependIds`, `removeIds`, `replaceIds` | `graph.relationOps` |
+| **[Types](#typescript)** | | |
+| the atom of an entity without relations | `Atom<User \| undefined>`, your own type | `jotai/vanilla` |
+| the atom of an entity with relations | `LinkedAtomOf<Buckets, 'comments'>`, with `GraphBucketMapFromSchema<[typeof post]>` | `jotai-entities/adapter` |
+
+Not in this table, because you rarely need them: `normalize` and
+`denormalize` on their own, `ingestNormalized`, four more atoms
+(`entityAtom`, `relationPathListAtom`, `sizeAtom`, `bucketKeysAtom`),
+`crud.read`, the `debug` functions, the two callbacks and
+`mergeEntityRecord`. Each has its place further down.
 
 ## Describe your data
 
@@ -632,7 +667,7 @@ Input that cannot be right is not repaired and not ignored. The call throws a
 | an entry of `ids` that is not a string with content | `relationOps` | `Entity "posts": the list "comments" must hold string ids, got number at index 1.` |
 | a list relation that is not a list of string ids | `ingest.normalized`, `crud` | same, or `Entity "posts": the list "comments" must be a list of string ids, got string.` |
 | an entity whose `id` differs from the key it sits under | `ingest.normalized` | `Entity "posts": the id "p8" does not match its key "p9".` |
-| a `define` that changes the relations of a schema already in use | `define` | `Bucket "posts": its definition is locked, because entities were stored under it (added: "comments"). Define all relations before loading data.` |
+| a `define` that changes the relations of a schema already in use | `define` | `Bucket "posts": its definition is locked, because the schema is in use (added: "comments"). Define all relations before the schema is first used.` |
 
 - A load is all or nothing: one faulty entity, and nothing of that payload is
   stored.
@@ -995,6 +1030,9 @@ Two things you can rely on:
 - [docs/two-ways-to-read.md](docs/two-ways-to-read.md): `denormalize`
   makes a copy, `linkedEntityAtom` gives views; what each works on, and why
   a relation can be an atom.
+- [docs/first-use-and-locking.md](docs/first-use-and-locking.md): when a
+  schema is locked, what its first use does, and why a schema that has data
+  cannot change without a migration.
 
 ## Development
 
