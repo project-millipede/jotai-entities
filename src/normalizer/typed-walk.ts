@@ -1,6 +1,6 @@
 import { denormalizeFrom } from './denormalize';
 import { normalizeFrom } from './normalize';
-import { planFromFields } from './schema-plan';
+import { indexBuckets, planFromFields } from './schema-plan';
 import type {
   BucketPlan,
   EntityPlan,
@@ -27,24 +27,21 @@ import { isRecord } from '../utils/guards';
 // ---------------------------------------------------------------------
 export type Pair = { in: unknown; out: unknown };
 
-/** Where a step stands: as a field of an object, or as an element of a list. */
-export type Place = 'field' | 'element';
-
 /**
- * What every step can be asked without knowing its types: the buckets it
- * reaches, with the relations of each. This is "some schema".
+ * What every step can be asked without knowing its types. This is "some
+ * schema".
+ *
+ * 1. A step states one thing at run time: its plan node. The plan walk
+ *    goes along it, and the adapter looks its buckets up in it. Nothing
+ *    else says what a step is.
  */
 export interface SomeStep {
-  /** Notes every bucket this step reaches, with the plan of its relations. */
-  describe: (into: Map<string, BucketPlan>, done: Set<object>) => void;
-  /** The list relations found at this place, as paths from it. */
-  listPaths: (place: Place) => readonly string[];
   /**
    * What stands at this place, as a plan node: one entity, a list of
    * entities, a list that is gone through, or a plain object.
    *
-   * 1. It is asked for when a schema is described, not when a step is
-   *    created. An entity that leads back to itself is complete by then.
+   * 1. It is asked for when a schema is used, not when a step is created.
+   *    An entity that leads back to itself is complete by then.
    * 2. It is a plan node as the plan walk reads it: where it leads to an
    *    entity, that entity can be asked for its own plan (`createTarget`).
    */
@@ -293,21 +290,6 @@ export type NestedOf<Input, Pairs extends PairsShape<Pairs>> = Omit<
 const isKeyOf = <T extends object>(value: T, key: PropertyKey): key is keyof T =>
   Object.hasOwn(value, key);
 
-// The list relation paths of one group of relation fields.
-const listPathsOf = <Pairs extends PairsShape<Pairs>, Needs>(
-  steps: Steps<Pairs, Needs>
-): string[] => {
-  const paths: string[] = [];
-  for (const field of Object.keys(steps)) {
-    if (isKeyOf(steps, field)) {
-      for (const below of steps[field].listPaths('field')) {
-        paths.push(below === '' ? field : `${field}.${below}`);
-      }
-    }
-  }
-  return paths;
-};
-
 // The relation fields of one group, each with its plan node.
 const fieldsOf = <Pairs extends PairsShape<Pairs>, Needs>(
   steps: Steps<Pairs, Needs>
@@ -319,19 +301,6 @@ const fieldsOf = <Pairs extends PairsShape<Pairs>, Needs>(
     }
   }
   return fields;
-};
-
-// Describes the schemas one group of relation fields leads to.
-const describeOf = <Pairs extends PairsShape<Pairs>, Needs>(
-  steps: Steps<Pairs, Needs>,
-  into: Map<string, BucketPlan>,
-  done: Set<object>
-): void => {
-  for (const field of Object.keys(steps)) {
-    if (isKeyOf(steps, field)) {
-      steps[field].describe(into, done);
-    }
-  }
 };
 
 /**
@@ -417,10 +386,6 @@ export const listOf = <P extends Pair, Needs, Buckets, Paths, Links>(
   Paths,
   Links
 > => ({
-  describe: (into, done) => element.describe(into, done),
-  // A list that is a field has the paths of its elements. A list inside
-  // a list has no single path.
-  listPaths: place => (place === 'field' ? element.listPaths('element') : []),
   // A list of entities is one relation. Any other list is gone through
   // element by element.
   node: () => {
@@ -444,8 +409,6 @@ export const listOf = <P extends Pair, Needs, Buckets, Paths, Links>(
 const lazy = <P extends Pair, Needs>(
   get: () => Typed<P, Needs>
 ): Typed<P, Needs> => ({
-  describe: (into, done) => get().describe(into, done),
-  listPaths: place => get().listPaths(place),
   node: () => get().node()
 });
 
@@ -492,22 +455,6 @@ const createEntity = <
   const target = createTarget(key, () => fieldsOf(steps));
 
   const self: Typed<EntityPair<Nested, Key>, Needs, Buckets, Paths, Links> = {
-    describe: (into, done) => {
-      if (done.has(self)) {
-        return;
-      }
-      done.add(self);
-
-      into.set(key, {
-        fields: fieldsOf(steps),
-        listPaths: listPathsOf(steps)
-      });
-      describeOf(steps, into, done);
-    },
-
-    // A list of this entity is a list relation, at the path of the list.
-    listPaths: place => (place === 'element' ? [''] : []),
-
     // Where this entity stands, there is a relation to it.
     node: () => ({ kind: 'single', target })
   };
@@ -539,12 +486,6 @@ const createObject = <
   Paths,
   Links
 > => ({
-  describe: (into, done) => describeOf(steps, into, done),
-
-  // A plain object that is a field hands its list paths on. Inside a
-  // list there is one such object per element, and no single path.
-  listPaths: place => (place === 'field' ? listPathsOf(steps) : []),
-
   node: () => ({ kind: 'fields', fields: fieldsOf(steps) })
 });
 
@@ -982,22 +923,6 @@ const createEntityOfTwo = <
   ]);
 
   const self: Typed<EntityPair<Nested, Key>, Needs, Buckets, Paths, Links> = {
-    describe: (into, done) => {
-      if (done.has(self)) {
-        return;
-      }
-      done.add(self);
-
-      into.set(key, {
-        fields: [...fieldsOf(first), ...fieldsOf(second)],
-        listPaths: [...listPathsOf(first), ...listPathsOf(second)]
-      });
-      describeOf(first, into, done);
-      describeOf(second, into, done);
-    },
-
-    listPaths: place => (place === 'element' ? [''] : []),
-
     node: () => ({ kind: 'single', target })
   };
 
@@ -1063,8 +988,11 @@ export const describeSteps = (
  *    with the bucket it leads to.
  * 2. `listPaths` are the paths of the list relations that are reached
  *    through fields only. They are what `describeSteps` hands out.
- * 3. It is the plan the engine makes of its schemas (`compileSchema`).
- *    Where a relation leads, there is the entity it leads to, which has a
+ * 3. It is read off the plan the walk follows: from the plan nodes of
+ *    the roots to every entity they reach, as the plan walk finds the
+ *    buckets of its own schemas (`indexBuckets`). So the adapter is told
+ *    what the walk goes along, and nothing beside it.
+ * 4. Where a relation leads, there is the entity it leads to, which has a
  *    `key` and a plan of its own.
  *
  * @param roots - The schemas to start from.
@@ -1086,9 +1014,10 @@ export const planSteps = (
   roots: readonly SomeStep[]
 ): Map<string, BucketPlan> => {
   const into = new Map<string, BucketPlan>();
-  const done = new Set<object>();
-  for (const root of roots) {
-    root.describe(into, done);
+  for (const [bucket, { fields, listPaths }] of indexBuckets(
+    roots.map(root => root.node())
+  )) {
+    into.set(bucket, { fields, listPaths });
   }
   return into;
 };

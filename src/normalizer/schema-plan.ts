@@ -764,8 +764,12 @@ export const describeSlotChanges = (changes: SlotChanges): string => {
  * 2. Of two entity schemas with the same bucket name, the one met first is
  *    kept. Roots are gone through in the order given, and each level
  *    before the next.
- * 3. The plan of every schema met is read. The schemas were locked
- *    before, when the roots were prepared (`prepareRoot`).
+ * 3. The plan of every schema met is read. Compiled schemas were locked
+ *    before, when the roots were prepared (`prepareRoot`). A schema
+ *    written with calls has its plan from the start.
+ * 4. It starts from plan nodes, not from schemas. So it serves whoever
+ *    has roots as plan nodes: `compileSchema`, and the schemas written
+ *    with calls (`planSteps`).
  *
  * @param roots The plan nodes of the root schemas.
  * @returns The plans, by bucket name.
@@ -774,7 +778,7 @@ export const describeSlotChanges = (changes: SlotChanges): string => {
  * indexBuckets([compileNode([post])]);
  * // posts -> post.plan, users -> user.plan, comments -> comment.plan
  */
-const indexBuckets = (
+export const indexBuckets = (
   roots: readonly PlanNode[]
 ): ReadonlyMap<string, EntityPlan> => {
   const rootSlots: RelationSlot[] = [];
