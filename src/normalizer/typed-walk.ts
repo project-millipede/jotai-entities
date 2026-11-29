@@ -1,4 +1,10 @@
-import type { Dictionary, EntityId } from './types';
+import type {
+  BucketPlan,
+  PlanField,
+  PlanNode,
+  TargetBucket
+} from './schema-plan';
+import type { Dictionary, EntityId, RelationLink } from './types';
 import { assertEntityId } from './utils';
 import { isRecord } from '../utils/guards';
 
@@ -9,7 +15,35 @@ import { isRecord } from '../utils/guards';
 // ---------------------------------------------------------------------
 export type Pair = { in: unknown; out: unknown };
 
-export interface Typed<P extends Pair, Needs, Buckets = unknown> {
+/** Where a step stands: as a field of an object, or as an element of a list. */
+export type Place = 'field' | 'element';
+
+/**
+ * What every step can be asked without knowing its types: the buckets it
+ * reaches, with the relations of each. This is "some schema".
+ */
+export interface SomeStep {
+  /** Notes every bucket this step reaches, with the plan of its relations. */
+  describe: (into: Map<string, BucketPlan>, done: Set<object>) => void;
+  /** The list relations found at this place, as paths from it. */
+  listPaths: (place: Place) => readonly string[];
+  /**
+   * What stands at this place, as a plan node: one entity, a list of
+   * entities, a list that is gone through, or a plain object.
+   *
+   * 1. It is asked for when a schema is described, not when a step is
+   *    created. An entity that leads back to itself is complete by then.
+   */
+  node: () => PlanNode<TargetBucket>;
+}
+
+export interface Typed<
+  P extends Pair,
+  Needs,
+  Buckets = unknown,
+  Paths = unknown,
+  Links = unknown
+> extends SomeStep {
   /**
    * A mark that exists in the types only: the buckets this step creates
    * when it is written through, apart from anything it reaches through
@@ -23,6 +57,18 @@ export interface Typed<P extends Pair, Needs, Buckets = unknown> {
    *    everything it needs. See `normalizeTyped`.
    */
   readonly BUCKETS_TYPE_ANCHOR?: () => Buckets;
+  /**
+   * A second mark of the same kind: for every bucket this step reaches,
+   * the paths of its list relations. A step can be seen as having fewer
+   * of them, never more.
+   */
+  readonly PATHS_TYPE_ANCHOR?: () => Paths;
+  /**
+   * A third mark of the same kind: for every bucket this step reaches,
+   * all its relations, each with its path, its kind and the bucket it
+   * leads to. A step can be seen as having fewer of them, never more.
+   */
+  readonly LINKS_TYPE_ANCHOR?: () => Links;
   /** Reading: the stored form becomes the nested form. */
   resolve: (value: P['in'], source: Needs, walk: object) => P['out'];
   /** Writing: the nested form becomes the stored form; entities go into `sink`. */
@@ -65,6 +111,119 @@ type MarksOf<Given> = AllOf<{
   [Field in keyof Given]: MarkOf<Given[Field]>;
 }>;
 
+// The list paths one step states.
+type PathMarkOf<Step> = Step extends {
+  readonly PATHS_TYPE_ANCHOR?: () => infer Paths;
+}
+  ? Paths
+  : unknown;
+
+// The list paths of the steps of one object, all of them together.
+export type PathsOf<Given> = AllOf<{
+  [Field in keyof Given]: PathMarkOf<Given[Field]>;
+}>;
+
+// The links one step states.
+type LinkMarkOf<Step> = Step extends {
+  readonly LINKS_TYPE_ANCHOR?: () => infer Links;
+}
+  ? Links
+  : unknown;
+
+// The links of the steps of one object, all of them together.
+export type LinkMarksOf<Given> = AllOf<{
+  [Field in keyof Given]: LinkMarkOf<Given[Field]>;
+}>;
+
+// What a step adds to the list paths of the object it is a field of
+// (`asField`), and of the list it is an element of (`asElement`). Both
+// exist in the types only, next to `in` and `out`.
+type FieldPathsOf<P> = P extends { asField: infer Below extends string }
+  ? Below
+  : never;
+type ElementPathsOf<P> = P extends { asElement: infer Below extends string }
+  ? Below
+  : never;
+type Joined<Field extends string, Below extends string> = Below extends ''
+  ? Field
+  : `${Field}.${Below}`;
+
+/** The list relation paths of an object with these relation fields. */
+export type ListPathsOf<Pairs> = {
+  [Field in keyof Pairs & string]: Joined<Field, FieldPathsOf<Pairs[Field]>>;
+}[keyof Pairs & string];
+
+/**
+ * The relations a step adds to the place it stands at. It exists in the
+ * types only, next to `in` and `out`.
+ *
+ * 1. A path is written from that place on, with what joins it in front:
+ *    `''` for the place itself, `.owner` for a field of a plain object,
+ *    `[]` for the elements of a list.
+ * 2. So a path is put together by writing the parts one after the other.
+ *
+ * @example
+ * // The path a step adds, each time to a relation that leads to `users`:
+ * // user                             ''          single
+ * // listOf(user)                     ''          list
+ * // object({ owner: user })          '.owner'    single
+ * // listOf(object({ owner: user }))  '[].owner'  single
+ */
+type LinksAt<P> = P extends { links: infer Link extends RelationLink }
+  ? Link
+  : never;
+
+/**
+ * The relations of a list, from the relations of its element.
+ *
+ * 1. A list of entities is one relation, of the kind `list`.
+ * 2. Any other list hands the relations of its element on, behind `[]`.
+ *
+ * @example
+ * // The element adds     The list adds
+ * // ''        single  -> ''          list    listOf(user)
+ * // '.owner'  single  -> '[].owner'  single  listOf(object({ owner: user }))
+ * // ''        list    -> '[]'        list    listOf(listOf(user))
+ */
+type ListLinksOf<Link extends RelationLink> =
+  Link extends RelationLink<
+    infer Path extends string,
+    infer Kind extends 'single' | 'list',
+    infer Target extends string
+  >
+    ? [Path, Kind] extends ['', 'single']
+      ? RelationLink<'', 'list', Target>
+      : RelationLink<`[]${Path}`, Kind, Target>
+    : never;
+
+// One relation, with something written in front of its path.
+type LinkBehind<Link extends RelationLink, Front extends string> =
+  Link extends RelationLink<
+    infer Path extends string,
+    infer Kind extends 'single' | 'list',
+    infer Target extends string
+  >
+    ? RelationLink<`${Front}${Path}`, Kind, Target>
+    : never;
+
+/**
+ * The relations of an object with these relation fields.
+ *
+ * @param Lead - What stands in front of a field name: `''` for the fields
+ *   of an entity, `.` for the fields of a plain object inside one.
+ *
+ * @example
+ * // { author: user, meta: object({ owner: user }) }, Lead ''
+ * // -> RelationLink<'author', 'single', 'users'>
+ * //  | RelationLink<'meta.owner', 'single', 'users'>
+ */
+export type FieldLinksOf<Pairs, Lead extends string> = {
+  [Field in keyof Pairs & string]: LinkBehind<
+    LinksAt<Pairs[Field]>,
+    `${Lead}${Field}`
+  >;
+}[keyof Pairs & string];
+
 // The same for steps that are made inside a function, where the steps
 // themselves cannot be looked at: the compiler blanks out what they read
 // through "self". `Marks` names the mark of every field, and `AllOf` puts
@@ -72,6 +231,16 @@ type MarksOf<Given> = AllOf<{
 type MarkSite<Marks> = {
   [Field in keyof Marks]: {
     readonly BUCKETS_TYPE_ANCHOR?: () => Marks[Field];
+  };
+};
+type PathSite<Marks> = {
+  [Field in keyof Marks]: {
+    readonly PATHS_TYPE_ANCHOR?: () => Marks[Field];
+  };
+};
+type LinkSite<Marks> = {
+  [Field in keyof Marks]: {
+    readonly LINKS_TYPE_ANCHOR?: () => Marks[Field];
   };
 };
 type AllOf<Marks> = {
@@ -154,6 +323,47 @@ const storeInto = <Pairs extends PairsShape<Pairs>, Needs>(
   }
 };
 
+// The list relation paths of one group of relation fields.
+const listPathsOf = <Pairs extends PairsShape<Pairs>, Needs>(
+  steps: Steps<Pairs, Needs>
+): string[] => {
+  const paths: string[] = [];
+  for (const field of Object.keys(steps)) {
+    if (isKeyOf(steps, field)) {
+      for (const below of steps[field].listPaths('field')) {
+        paths.push(below === '' ? field : `${field}.${below}`);
+      }
+    }
+  }
+  return paths;
+};
+
+// The relation fields of one group, each with its plan node.
+const fieldsOf = <Pairs extends PairsShape<Pairs>, Needs>(
+  steps: Steps<Pairs, Needs>
+): PlanField<TargetBucket>[] => {
+  const fields: PlanField<TargetBucket>[] = [];
+  for (const field of Object.keys(steps)) {
+    if (isKeyOf(steps, field)) {
+      fields.push({ field, node: steps[field].node() });
+    }
+  }
+  return fields;
+};
+
+// Describes the schemas one group of relation fields leads to.
+const describeOf = <Pairs extends PairsShape<Pairs>, Needs>(
+  steps: Steps<Pairs, Needs>,
+  into: Map<string, BucketPlan>,
+  done: Set<object>
+): void => {
+  for (const field of Object.keys(steps)) {
+    if (isKeyOf(steps, field)) {
+      steps[field].describe(into, done);
+    }
+  }
+};
+
 // The buckets of one group of relation fields.
 const addBucketsOf = <Pairs extends PairsShape<Pairs>, Needs>(
   steps: Steps<Pairs, Needs>,
@@ -171,14 +381,38 @@ const addBucketsOf = <Pairs extends PairsShape<Pairs>, Needs>(
 // ---------------------------------------------------------------------
 // A list of something.
 // ---------------------------------------------------------------------
-export const listOf = <P extends Pair, Needs, Buckets>(
-  element: Typed<P, Needs, Buckets>
-): Typed<{ in: P['in'][]; out: P['out'][] }, Needs, Buckets> => ({
+export const listOf = <P extends Pair, Needs, Buckets, Paths, Links>(
+  element: Typed<P, Needs, Buckets, Paths, Links>
+): Typed<
+  {
+    in: P['in'][];
+    out: P['out'][];
+    asField: ElementPathsOf<P>;
+    links: ListLinksOf<LinksAt<P>>;
+  },
+  Needs,
+  Buckets,
+  Paths,
+  Links
+> => ({
   resolve: (values, source, walk) =>
     values.map(value => element.resolve(value, source, walk)),
   store: (values, sink, walk) =>
     values.map(value => element.store(value, sink, walk)),
-  addBuckets: (target, names, done) => element.addBuckets(target, names, done)
+  addBuckets: (target, names, done) => element.addBuckets(target, names, done),
+  describe: (into, done) => element.describe(into, done),
+  // A list that is a field has the paths of its elements. A list inside
+  // a list has no single path.
+  listPaths: place => (place === 'field' ? element.listPaths('element') : []),
+  // A list of entities is one relation. Any other list is gone through
+  // element by element.
+  node: () => {
+    const below = element.node();
+
+    return below.kind === 'single'
+      ? { kind: 'list', target: below.target }
+      : { kind: 'each', element: below };
+  }
 });
 
 // ---------------------------------------------------------------------
@@ -195,25 +429,47 @@ const lazy = <P extends Pair, Needs>(
 ): Typed<P, Needs> => ({
   resolve: (value, source, walk) => get().resolve(value, source, walk),
   store: (value, sink, walk) => get().store(value, sink, walk),
-  addBuckets: (target, names, done) => get().addBuckets(target, names, done)
+  addBuckets: (target, names, done) => get().addBuckets(target, names, done),
+  describe: (into, done) => get().describe(into, done),
+  listPaths: place => get().listPaths(place),
+  node: () => get().node()
 });
 
 // ---------------------------------------------------------------------
 // An entity.
 // ---------------------------------------------------------------------
+
+/**
+ * The two forms of an entity, and what it adds where it stands.
+ *
+ * 1. Stored it is its id, handed out it is `Out`.
+ * 2. A list of it is a list relation, at the path of the list (`asElement`).
+ * 3. Where it stands there is one relation, to its bucket (`links`).
+ */
+type EntityPair<Out, Key extends string> = {
+  in: EntityId;
+  out: Out;
+  asElement: '';
+  links: RelationLink<'', 'single', Key>;
+};
+
 const createEntity = <
   Input extends object,
   Pairs extends PairsShape<Pairs>,
   Key extends string,
   ChildNeeds,
-  Buckets
+  Buckets,
+  Paths,
+  Links
 >(
   key: Key,
   steps: Steps<Pairs, ChildNeeds>
 ): Typed<
-  { in: EntityId; out: NestedOf<Input, Pairs> },
+  EntityPair<NestedOf<Input, Pairs>, Key>,
   Record<Key, Dictionary<StoredOf<Input, Pairs>>> & ChildNeeds,
-  Buckets
+  Buckets,
+  Paths,
+  Links
 > => {
   type Stored = StoredOf<Input, Pairs>;
   type Nested = NestedOf<Input, Pairs>;
@@ -224,7 +480,7 @@ const createEntity = <
   // Writing: the input objects this schema has stored in each walk.
   const stored = new WeakMap<object, Map<object, EntityId>>();
 
-  const self: Typed<{ in: EntityId; out: Nested }, Needs, Buckets> = {
+  const self: Typed<EntityPair<Nested, Key>, Needs, Buckets, Paths, Links> = {
     resolve: (id, source, walk) => {
       const seen = built.get(walk) ?? new Map<EntityId, Nested>();
       built.set(walk, seen);
@@ -293,7 +549,26 @@ const createEntity = <
       names.add(key);
 
       addBucketsOf(steps, target, names, done);
-    }
+    },
+
+    describe: (into, done) => {
+      if (done.has(self)) {
+        return;
+      }
+      done.add(self);
+
+      into.set(key, {
+        fields: fieldsOf(steps),
+        listPaths: listPathsOf(steps)
+      });
+      describeOf(steps, into, done);
+    },
+
+    // A list of this entity is a list relation, at the path of the list.
+    listPaths: place => (place === 'element' ? [''] : []),
+
+    // Where this entity stands, there is a relation to its bucket.
+    node: () => ({ kind: 'single', target: { key } })
   };
 
   return self;
@@ -306,13 +581,22 @@ const createObject = <
   Input extends object,
   Pairs extends PairsShape<Pairs>,
   Needs,
-  Buckets
+  Buckets,
+  Paths,
+  Links
 >(
   steps: Steps<Pairs, Needs>
 ): Typed<
-  { in: StoredOf<Input, Pairs>; out: NestedOf<Input, Pairs> },
+  {
+    in: StoredOf<Input, Pairs>;
+    out: NestedOf<Input, Pairs>;
+    asField: ListPathsOf<Pairs>;
+    links: FieldLinksOf<Pairs, '.'>;
+  },
   Needs,
-  Buckets
+  Buckets,
+  Paths,
+  Links
 > => ({
   resolve: (value, source, walk) => {
     const plain: Omit<Input, keyof Pairs> = value;
@@ -333,7 +617,15 @@ const createObject = <
   },
 
   addBuckets: (target, names, done) =>
-    addBucketsOf(steps, target, names, done)
+    addBucketsOf(steps, target, names, done),
+
+  describe: (into, done) => describeOf(steps, into, done),
+
+  // A plain object that is a field hands its list paths on. Inside a
+  // list there is one such object per element, and no single path.
+  listPaths: place => (place === 'field' ? listPathsOf(steps) : []),
+
+  node: () => ({ kind: 'fields', fields: fieldsOf(steps) })
 });
 
 /**
@@ -408,7 +700,9 @@ export class SchemaBuilder<Input extends object> {
       Pairs,
       Key,
       NeedsOf<Given>,
-      OwnBucket<Input, Pairs, Key> & MarksOf<Given>
+      OwnBucket<Input, Pairs, Key> & MarksOf<Given>,
+      Record<Key, ListPathsOf<Pairs>> & PathsOf<Given>,
+      Record<Key, FieldLinksOf<Pairs, ''>> & LinkMarksOf<Given>
     >(key, copyRelations(steps));
   }
 
@@ -429,9 +723,14 @@ export class SchemaBuilder<Input extends object> {
   object<Pairs extends PairsShape<Pairs>, Given>(
     steps: Given & Steps<Pairs, NeedsOf<Given>>
   ) {
-    return createObject<Input, Pairs, NeedsOf<Given>, MarksOf<Given>>(
-      copyRelations(steps)
-    );
+    return createObject<
+      Input,
+      Pairs,
+      NeedsOf<Given>,
+      MarksOf<Given>,
+      PathsOf<Given>,
+      LinkMarksOf<Given>
+    >(copyRelations(steps));
   }
 
   /** Hands back what it is given. See `entityWithSelf`. */
@@ -475,7 +774,9 @@ export class SchemaBuilder<Input extends object> {
     SelfPairs extends PairsShape<SelfPairs>,
     Key extends string,
     Given,
-    Marks
+    Marks,
+    PathMarks,
+    LinkMarks
   >(
     this: SchemaBuilder<Input> & {
       same: (
@@ -487,7 +788,8 @@ export class SchemaBuilder<Input extends object> {
             Pairs & SelfPairs,
             Key,
             NeedsOf<Given> & AllOf<Marks>
-          >
+          >,
+          Key
         >
       ) => DeclaredStep<
         Input,
@@ -496,18 +798,28 @@ export class SchemaBuilder<Input extends object> {
           Pairs & SelfPairs,
           Key,
           NeedsOf<Given> & AllOf<Marks>
-        >
+        >,
+        Key
       >;
     },
     key: Key,
     steps: Given & Steps<Pairs, NeedsOf<Given>>,
     createSelfSteps: <Self>(
-      self: DeclaredStep<Input, Self>
-    ) => Steps<SelfPairs, Self & AllOf<Marks>> & MarkSite<Marks>
+      self: DeclaredStep<Input, Self, Key>
+    ) => Steps<SelfPairs, Self & AllOf<Marks>> &
+      MarkSite<Marks> &
+      PathSite<PathMarks> &
+      LinkSite<LinkMarks>
   ): Typed<
-    { in: EntityId; out: NestedOf<Input, Pairs & SelfPairs> },
+    EntityPair<NestedOf<Input, Pairs & SelfPairs>, Key>,
     NeedsOfSelf<Input, Pairs & SelfPairs, Key, NeedsOf<Given> & AllOf<Marks>>,
-    OwnBucket<Input, Pairs & SelfPairs, Key> & MarksOf<Given> & AllOf<Marks>
+    OwnBucket<Input, Pairs & SelfPairs, Key> & MarksOf<Given> & AllOf<Marks>,
+    Record<Key, ListPathsOf<Pairs & SelfPairs>> &
+      PathsOf<Given> &
+      AllOf<PathMarks>,
+    Record<Key, FieldLinksOf<Pairs & SelfPairs, ''>> &
+      LinkMarksOf<Given> &
+      AllOf<LinkMarks>
   > {
     type Needs = NeedsOfSelf<
       Input,
@@ -518,13 +830,13 @@ export class SchemaBuilder<Input extends object> {
 
     // The evidence, taken from the call.
     const asDeclared: (
-      step: WorkedStep<Input, Pairs & SelfPairs, Needs>
-    ) => DeclaredStep<Input, Needs> = this.same;
+      step: WorkedStep<Input, Pairs & SelfPairs, Needs, Key>
+    ) => DeclaredStep<Input, Needs, Key> = this.same;
 
     // The entity as its own steps see it. It is looked up late: the
     // entity does not exist yet when its steps are made.
-    const slot: { step?: DeclaredStep<Input, Needs> } = {};
-    const self = lazy((): DeclaredStep<Input, Needs> => {
+    const slot: { step?: DeclaredStep<Input, Needs, Key> } = {};
+    const self = lazy((): DeclaredStep<Input, Needs, Key> => {
       if (slot.step === undefined) {
         throw new TypeError(`Bucket "${key}": used before it was complete.`);
       }
@@ -537,7 +849,13 @@ export class SchemaBuilder<Input extends object> {
       SelfPairs,
       Key,
       Needs,
-      OwnBucket<Input, Pairs & SelfPairs, Key> & MarksOf<Given> & AllOf<Marks>
+      OwnBucket<Input, Pairs & SelfPairs, Key> & MarksOf<Given> & AllOf<Marks>,
+      Record<Key, ListPathsOf<Pairs & SelfPairs>> &
+        PathsOf<Given> &
+        AllOf<PathMarks>,
+      Record<Key, FieldLinksOf<Pairs & SelfPairs, ''>> &
+        LinkMarksOf<Given> &
+        AllOf<LinkMarks>
     >(
       key,
       copyRelations(steps),
@@ -622,15 +940,19 @@ const createEntityOfTwo = <
   Second extends PairsShape<Second>,
   Key extends string,
   Needs extends OwnBucket<Input, First & Second, Key>,
-  Buckets
+  Buckets,
+  Paths,
+  Links
 >(
   key: Key,
   first: Steps<First, Needs>,
   second: Steps<Second, Needs>
 ): Typed<
-  { in: EntityId; out: NestedOf<Input, First & Second> },
+  EntityPair<NestedOf<Input, First & Second>, Key>,
   Needs,
-  Buckets
+  Buckets,
+  Paths,
+  Links
 > => {
   type Stored = StoredOf<Input, First & Second>;
   type Nested = NestedOf<Input, First & Second>;
@@ -638,7 +960,7 @@ const createEntityOfTwo = <
   const built = new WeakMap<object, Map<EntityId, Nested>>();
   const stored = new WeakMap<object, Map<object, EntityId>>();
 
-  const self: Typed<{ in: EntityId; out: Nested }, Needs, Buckets> = {
+  const self: Typed<EntityPair<Nested, Key>, Needs, Buckets, Paths, Links> = {
     resolve: (id, source, walk) => {
       const seen = built.get(walk) ?? new Map<EntityId, Nested>();
       built.set(walk, seen);
@@ -704,20 +1026,47 @@ const createEntityOfTwo = <
 
       addBucketsOf(first, target, names, done);
       addBucketsOf(second, target, names, done);
-    }
+    },
+
+    describe: (into, done) => {
+      if (done.has(self)) {
+        return;
+      }
+      done.add(self);
+
+      into.set(key, {
+        fields: [...fieldsOf(first), ...fieldsOf(second)],
+        listPaths: [...listPathsOf(first), ...listPathsOf(second)]
+      });
+      describeOf(first, into, done);
+      describeOf(second, into, done);
+    },
+
+    listPaths: place => (place === 'element' ? [''] : []),
+
+    node: () => ({ kind: 'single', target: { key } })
   };
 
   return self;
 };
 
-type DeclaredStep<Input, Needs> = Typed<
-  { in: EntityId; out: Input },
+type DeclaredStep<Input, Needs, Key extends string> = Typed<
+  EntityPair<Input, Key>,
   Needs,
+  unknown,
+  unknown,
   unknown
 >;
-type WorkedStep<Input, All extends PairsShape<All>, Needs> = Typed<
-  { in: EntityId; out: NestedOf<Input, All> },
+type WorkedStep<
+  Input,
+  All extends PairsShape<All>,
   Needs,
+  Key extends string
+> = Typed<
+  EntityPair<NestedOf<Input, All>, Key>,
+  Needs,
+  unknown,
+  unknown,
   unknown
 >;
 type NeedsOfSelf<
@@ -726,3 +1075,65 @@ type NeedsOfSelf<
   Key extends string,
   ChildNeeds
 > = OwnBucket<Input, All, Key> & ChildNeeds;
+
+/**
+ * Describes one or more schemas without knowing their types: every bucket
+ * they reach, with the paths of its list relations.
+ *
+ * 1. It is the list paths of `planSteps`, and nothing more.
+ *
+ * @param roots - The schemas to start from.
+ * @returns The list relation paths by bucket name.
+ *
+ * @example
+ * describeSteps([listOf(post)]).get('posts'); // ['comments', 'meta.editors']
+ * describeSteps([listOf(post)]).get('users'); // []
+ * describeSteps([listOf(post)]).get('drafts'); // undefined
+ */
+export const describeSteps = (
+  roots: readonly SomeStep[]
+): Map<string, readonly string[]> => {
+  const into = new Map<string, readonly string[]>();
+  for (const [bucket, { listPaths }] of planSteps(roots)) {
+    into.set(bucket, listPaths);
+  }
+  return into;
+};
+
+/**
+ * Plans one or more schemas without knowing their types: every bucket
+ * they reach, with all its relations.
+ *
+ * 1. `fields` are the relations of a bucket as a tree: single relations
+ *    and list relations, also inside plain objects and inside lists, each
+ *    with the bucket it leads to.
+ * 2. `listPaths` are the paths of the list relations that are reached
+ *    through fields only. They are what `describeSteps` hands out.
+ * 3. It is the plan the engine makes of its schemas (`compileSchema`),
+ *    with a bucket name where the engine has a schema.
+ *
+ * @param roots - The schemas to start from.
+ * @returns The plan of every bucket, by bucket name.
+ *
+ * @example
+ * const planned = planSteps([listOf(post)]);
+ * planned.get('posts');
+ * // { fields: [
+ * //     { field: 'author',
+ * //       node: { kind: 'single', target: { key: 'users' } } },
+ * //     { field: 'comments',
+ * //       node: { kind: 'list', target: { key: 'comments' } } }
+ * //   ],
+ * //   listPaths: ['comments'] }
+ * planned.get('drafts'); // undefined
+ */
+export const planSteps = (
+  roots: readonly SomeStep[]
+): Map<string, BucketPlan> => {
+  const into = new Map<string, BucketPlan>();
+  const done = new Set<object>();
+  for (const root of roots) {
+    root.describe(into, done);
+  }
+  return into;
+};
