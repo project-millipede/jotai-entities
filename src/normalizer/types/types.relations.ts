@@ -382,3 +382,216 @@ export type ListRelationPathsByBucket<S> =
   IsWideSchema<S> extends true
     ? Record<string, string>
     : MergeBuckets<ListRelationPathsUnion<S>>;
+
+// ============================================================================
+// RELATION LINKS: every relation of an entity, with where it leads
+// ============================================================================
+//
+// The list relation paths above answer one question: which fields are lists
+// of entities. A relation link answers three, for every relation, single
+// ones included: where the relation sits, whether it holds one entity or a
+// list, and which bucket it leads to.
+//
+// It is the type-level twin of a plan's relation slots
+// (`RelationSlot` in `../schema-plan`): same paths, same kinds, and the
+// target named by its bucket.
+// ============================================================================
+
+/**
+ * RelationLink
+ * ------------
+ * One relation of an entity, as the types know it.
+ *
+ * 1. `path` is the way from the entity to the relation: fields joined with a
+ *    dot, `[]` after a list that is gone through element by element.
+ * 2. `kind` says whether the relation holds one entity or a list of them.
+ * 3. `target` is the bucket of the entities the relation holds.
+ *
+ * Example outcomes:
+ * - `customer: user`       -> `{ path: 'customer'; kind: 'single'; target: 'users' }`
+ * - `tags: [tag]`          -> `{ path: 'tags'; kind: 'list'; target: 'tags' }`
+ * - `meta: { owner: user }`-> `{ path: 'meta.owner'; kind: 'single'; target: 'users' }`
+ * - `items: [{ product }]` -> `{ path: 'items[].product'; kind: 'single'; target: 'products' }`
+ */
+export type RelationLink<
+  Path extends string = string,
+  Kind extends 'single' | 'list' = 'single' | 'list',
+  Target extends string = string
+> = { path: Path; kind: Kind; target: Target };
+
+/**
+ * LinkToEntity<FieldSchema, Path, Kind>
+ * -------------------------------------
+ * The link to one entity schema. The target is taken from the schema's
+ * bucket name; the schema itself is not gone into, so a schema that points
+ * back at itself needs no special care here.
+ */
+type LinkToEntity<
+  FieldSchema,
+  Path extends string,
+  Kind extends 'single' | 'list'
+> = FieldSchema extends EntitySchemaShape
+  ? RelationLink<Path, Kind, FieldSchema['key']>
+  : never;
+
+/**
+ * LinkHandleArray<FieldSchema, Path>
+ * ----------------------------------
+ * A list schema at one place.
+ *
+ * 1. `[entity]`: one link of kind `list`, at this path.
+ * 2. Any other element: the list is gone through element by element, so the
+ *    links inside continue below `Path[]`.
+ *
+ * Example outcomes:
+ * - `[tag]` at `tags`          -> the link `tags`, a list of `tags`
+ * - `[{ product }]` at `items` -> the link `items[].product`
+ * - `[[tag]]` at `grid`        -> the link `grid[]`, a list of `tags`
+ */
+type LinkHandleArray<
+  FieldSchema,
+  Path extends string
+> = FieldSchema extends readonly (infer Element)[]
+  ? Element extends EntitySchemaShape
+    ? LinkToEntity<Element, Path, 'list'>
+    : LinkOfField<NonNullable<Element>, `${Path}[]`>
+  : never;
+
+/**
+ * LinkHandleObject<FieldSchema, Path>
+ * -----------------------------------
+ * A plain object schema at one place: its links continue below `Path.`.
+ */
+type LinkHandleObject<
+  FieldSchema,
+  Path extends string
+> = FieldSchema extends EntityOrListSchema
+  ? never
+  : FieldSchema extends object
+    ? RelationLinksOf<FieldSchema, `${Path}.`>
+    : never;
+
+/**
+ * LinkOfField<FieldSchema, Path>
+ * ------------------------------
+ * The links found at one place of a definition, by the kind of schema that
+ * stands there.
+ */
+type LinkOfField<FieldSchema, Path extends string> =
+  FieldSchema extends unknown
+    ? RouteSchema<
+        FieldSchema,
+        LinkToEntity<FieldSchema, Path, 'single'>,
+        LinkHandleArray<FieldSchema, Path>,
+        LinkHandleObject<FieldSchema, Path>
+      >
+    : never;
+
+/**
+ * RelationLinksOf<Definition, Prefix>
+ * -----------------------------------
+ * The union of the relation links of one definition.
+ *
+ * Contract:
+ * - Input: `Definition`, the definition of an entity schema, or a plain
+ *   object schema inside one; `Prefix`, the path so far
+ * - Result: a union of `RelationLink`; `never` for a definition without
+ *   relations; the widest link for a definition that is not known
+ *
+ * Example outcomes:
+ * - `{ author: user; comments: [comment] }` ->
+ *   the link `author` (single, `users`) | the link `comments` (list,
+ *   `comments`)
+ * - `{}` -> `never`
+ */
+export type RelationLinksOf<
+  Definition,
+  Prefix extends string = ''
+> = string extends keyof Definition
+  ? RelationLink
+  : {
+      [K in keyof Definition & string]: LinkOfField<
+        NonNullable<Definition[K]>,
+        `${Prefix}${K}`
+      >;
+    }[keyof Definition & string];
+
+/**
+ * OwnLinksOf<S>
+ * -------------
+ * The links of one entity schema, under its bucket name: a single-bucket
+ * record, as the bucket walk produces them.
+ */
+type OwnLinksOf<S extends EntitySchemaShape> = Record<
+  S['key'],
+  RelationLinksOf<S['definition']>
+>;
+
+// The three handlers of the walk. They mirror the ones for the list
+// relation paths above: an entity contributes its own record and whatever
+// its definition reaches; a list and a plain object only lead further.
+type LinksHandleEntity<S> = S extends EntitySchemaShape
+  ? OwnLinksOf<S> | RelationLinksUnion<S['definition']>
+  : never;
+
+type LinksHandleArray<S> = S extends UnknownArray
+  ? RelationLinksUnion<IterableElement<S>>
+  : never;
+
+type LinksHandleObject<S> = S extends EntityOrListSchema
+  ? never
+  : S extends object
+    ? string extends keyof S
+      ? never
+      : RelationLinksUnion<NonNullable<ValueOf<S>>>
+    : never;
+
+type MatchRelationLinks<S> = RouteSchema<
+  S,
+  LinksHandleEntity<S>,
+  LinksHandleArray<S>,
+  LinksHandleObject<S>
+>;
+
+/**
+ * RelationLinksUnion<S>
+ * ---------------------
+ * One single-bucket record per entity schema that `S` reaches. A schema
+ * that is marked as pointing back at itself is not gone into again
+ * (`SkipSelfReference`).
+ */
+type RelationLinksUnion<S> =
+  IsWideSchema<S> extends true
+    ? never
+    : S extends unknown // Union distribution
+      ? MatchRelationLinks<SkipSelfReference<S>>
+      : never;
+
+/**
+ * RelationLinksByBucket<S>
+ * ------------------------
+ * For every bucket a schema reaches: the relation links of its entities.
+ *
+ * Contract:
+ * - Input: `S`, a schema
+ * - Result: one object, bucket name to the union of that bucket's links
+ *
+ * Step-by-step:
+ * 1) Some-schema phase: a schema that is only known as `SchemaNode` says
+ *    nothing statically, so every bucket may have any link.
+ * 2) Walk phase: `RelationLinksUnion<S>`, one single-bucket record per
+ *    entity schema the walk reaches.
+ * 3) Merge phase: `MergeBuckets<...>` turns that union into one object. A
+ *    bucket that is reached through several schema types (the same entity
+ *    before and after a `define`) gets the links of all of them together,
+ *    which are the links of the fullest one.
+ *
+ * Example outcomes:
+ * - `RelationLinksByBucket<[typeof postEntity]>` ->
+ *   `{ posts: link 'author' | link 'comments'; users: never; comments: ... }`
+ * - `RelationLinksByBucket<SchemaNode>` -> `Record<string, RelationLink>`
+ */
+export type RelationLinksByBucket<S> =
+  IsWideSchema<S> extends true
+    ? Record<string, RelationLink>
+    : MergeBuckets<RelationLinksUnion<S>>;

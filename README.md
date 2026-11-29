@@ -318,6 +318,7 @@ it with `useAtomValue`.
 | `entityFieldsAtom(bucket, id)` | the entity without its list relations | a field changes |
 | `relationIdListAtom(bucket, id, path)` | the ids of one list | the ids of that list change |
 | `entityAtom(bucket, id)` | the whole entity, lists included | a field or any of its lists changes |
+| `linkedEntityAtom(bucket, id)` | the entity with every relation as an atom, see [Follow relations](#follow-relations) | a field changes, or a list is added or dropped |
 | `relationPathListAtom(bucket, id)` | the paths of the lists the entity has | a list is added or dropped |
 | `orderAtom(bucket)` | the ids of the bucket, in the order they were added | an entity is added or removed |
 | `sizeAtom(bucket)` | how many entities the bucket holds | that number changes |
@@ -394,6 +395,109 @@ So:
 - **Nowhere else by default.** A component renders when the atom it reads
   changes. `memo` only matters for a component that sits under one that
   renders often, and the row of a list is that place.
+
+### Follow relations
+
+With the atoms above a relation is an id, and the component that shows the
+related entity has to know its bucket: `entityFieldsAtom('users', id)`.
+`linkedEntityAtom` hands out every relation as an atom. A component passes
+it on, and the child reads it.
+
+| In the linked entity | Is |
+| --- | --- |
+| a single relation, `post.author` | the atom of that user |
+| a list relation, `post.comments` | one atom; its value is the list of the comments' atoms |
+| everything else, `post.title` | the stored value |
+
+```tsx
+import { memo } from 'react';
+import { useAtomValue } from 'jotai';
+import type { Atom } from 'jotai/vanilla';
+
+// A child says what it reads, and takes any atom of that shape.
+const UserName = ({ user }: { user: Atom<{ name: string } | undefined> }) => {
+  const value = useAtomValue(user);
+
+  return <b>{value?.name}</b>;
+};
+
+type CommentAtom = Atom<
+  { body: string; author: Atom<{ name: string } | undefined> } | undefined
+>;
+
+// `memo` on the row, as in "Lists". The row is passed its atom and nothing
+// else; the atom of an entity is always the same object.
+const CommentRow = memo(({ comment }: { comment: CommentAtom }) => {
+  const value = useAtomValue(comment);
+
+  if (!value) return null;
+
+  return (
+    <li>
+      <UserName user={value.author} />: {value.body}
+    </li>
+  );
+});
+
+// The list has an atom of its own: a comment that is added renders this
+// component, not the post.
+const CommentList = ({
+  comments
+}: {
+  comments: Atom<CommentAtom[] | undefined>;
+}) => {
+  const commentAtoms = useAtomValue(comments) ?? [];
+
+  return (
+    <ul>
+      {commentAtoms.map(commentAtom => (
+        <CommentRow key={`${commentAtom}`} comment={commentAtom} />
+      ))}
+    </ul>
+  );
+};
+
+const PostView = ({ id }: { id: string }) => {
+  const post = useAtomValue(graph.selectors.linkedEntityAtom('posts', id));
+
+  if (!post) return null;
+
+  return (
+    <article>
+      <h2>{post.title}</h2>
+      <p>
+        by <UserName user={post.author} />
+      </p>
+      <CommentList comments={post.comments} />
+    </article>
+  );
+};
+```
+
+Only `PostView` names the adapter and a bucket. What renders, with the data
+of the [quick start](#quick-start):
+
+| What happens | Renders |
+| --- | --- |
+| a comment's body changes | the row of that comment, with the `UserName` inside it |
+| Ada changes her name | the two `UserName`s that show Ada |
+| a comment is added to the post | `CommentList` and the new row; the rows that were there do not |
+| the post's title changes | `PostView`, and with it its `UserName` and `CommentList`; no row |
+| values that are already stored are written again | nothing |
+
+- **The types come from the schema.** `post.author` is typed as an atom of
+  a user, `post.comments` as an atom of a list of comment atoms, at any
+  depth. A child can ask for less than it is given, as `UserName` does.
+- **A related entity that is not loaded** has an atom that holds
+  `undefined`. The component that reads it renders when the entity arrives.
+- **A list is there when the entity has one.** A post that was stored
+  without `comments` has no `comments` atom, and gets it with its first
+  comment.
+- **A list inside a list of plain objects** (`items: [{ parts: [part] }]`)
+  is stored with its item. It is a plain list of atoms, with no atom around
+  it.
+- **Data that contains itself is fine.** Each step is an atom, so following
+  a user to her contacts and back ends where it began.
 
 ### Atoms of your own
 
@@ -872,6 +976,9 @@ Two things you can rely on:
 
 - [docs/architecture.md](docs/architecture.md): how the library is built, how
   entities are stored, and what it keeps in memory.
+- [docs/two-ways-to-read.md](docs/two-ways-to-read.md): `denormalize`
+  makes a copy, `linkedEntityAtom` gives views; what each works on, and why
+  a relation can be an atom.
 
 ## Development
 

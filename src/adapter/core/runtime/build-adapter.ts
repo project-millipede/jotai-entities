@@ -96,7 +96,7 @@ function buildGraphRuntime({
       relationPath
     );
   };
-  const selectors = buildSelectors(registry);
+  const selectors = buildSelectors(registry, relationResolver);
   const debug = buildDebug({ store, registry, selectors });
 
   const emitMutation = (event: AdapterMutationEvent): void => {
