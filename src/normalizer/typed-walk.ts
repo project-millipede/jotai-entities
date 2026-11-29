@@ -1,3 +1,5 @@
+import { denormalizeFrom } from './denormalize';
+import { normalizeFrom } from './normalize';
 import { planFromFields } from './schema-plan';
 import type {
   BucketPlan,
@@ -7,6 +9,7 @@ import type {
 } from './schema-plan';
 import type {
   Dictionary,
+  Entities,
   EntityId,
   EntitySchemaNode,
   RelationLink
@@ -401,8 +404,12 @@ const addBucketsOf = <Pairs extends PairsShape<Pairs>, Needs>(
  *    definition, so there is nothing to compile.
  * 4. Nothing can change such an entity after it is created. Its lock does
  *    nothing, and its definition in the other notation is empty.
- * 5. An id is read with the plan walk's own function. A missing entity
- *    stays missing, as with a compiled schema.
+ * 5. It is stricter than a compiled schema in two answers, because the
+ *    types of a schema written with calls say more:
+ *    a. An entity has an id. One without is an error, where a compiled
+ *       schema leaves it out.
+ *    b. A relation leads to an entity. An id that is not stored is an
+ *       error on reading, where a compiled schema gives `undefined`.
  *
  * @param key - The bucket of the entity.
  * @param fields - The relations of the entity as a tree, read when the
@@ -414,6 +421,8 @@ const addBucketsOf = <Pairs extends PairsShape<Pairs>, Needs>(
  *
  * target.key;                 // 'posts'
  * target.getId({ id: 'p1' }); // 'p1'
+ * target.getId({});           // TypeError: the id must be a string
+ * target.fallback('p9');      // TypeError: no entity is stored under "p9"
  * target.plan.listPaths;      // ['comments']
  */
 const createTarget = (
@@ -425,8 +434,16 @@ const createTarget = (
   const target: EntitySchemaNode = {
     key,
     definition: {},
-    getId: input => readEntityId(key, input),
-    fallback: () => undefined,
+    getId: input => {
+      const id = readEntityId(key, input);
+      // A schema written with calls says the id is there.
+      assertEntityId(key, id);
+
+      return id;
+    },
+    fallback: id => {
+      throw new TypeError(`Bucket "${key}": no entity is stored under "${id}".`);
+    },
     lockDefinition: () => {},
     get plan() {
       plan ??= planFromFields(target, target.definition, fields());
@@ -947,19 +964,115 @@ export const schema = <Input extends object>(): SchemaBuilder<Input> =>
 
 // ---------------------------------------------------------------------
 // The two public functions: no cast, no overload.
+//
+// The walking is the plan walk's. A schema written with calls states its
+// plan (`node`), and the plan walk goes along it. What comes back is given
+// the type the calls worked out by a guard, which reports what the walk
+// found as it looked at every place it filled.
 // ---------------------------------------------------------------------
+
+/**
+ * Whether a value is buckets of entities, as the plan walk reads them.
+ *
+ * @param value - What was handed in as the buckets.
+ * @returns Whether it is an object of objects.
+ */
+const isEntities = (value: unknown): value is Entities =>
+  isRecord(value) && Object.values(value).every(isRecord);
+
+/**
+ * Whether what the plan walk handed back is the nested form the calls
+ * worked out.
+ *
+ * 1. The compiler takes this guard at its word. The word is the walk's:
+ *    it looked at every value in the moment it put it into its place.
+ *
+ * @param output - What the walk handed back.
+ * @param sound - Whether every place the walk filled held what the plan
+ *   says.
+ * @returns Whether the output is what the plan says.
+ */
+const isNestedAs = <P extends Pair>(
+  output: unknown,
+  sound: boolean
+): output is P['out'] => sound;
+
+/**
+ * Reads a result back into its nested form, along a schema written with
+ * calls.
+ *
+ * 1. The walking is the plan walk's (`denormalizeFrom`), along the plan
+ *    the schema states.
+ * 2. An id that is not stored is an error. See `createTarget`.
+ *
+ * @param input - The stored form: an id, a list of ids, or a plain object
+ *   that holds them.
+ * @param root - The schema that describes it.
+ * @param entities - The buckets to read from.
+ * @returns The nested form, typed from the calls.
+ * @throws {TypeError} When an id is not stored, or when the walk handed
+ *   back data its plan does not describe.
+ *
+ * @example
+ * const back: Post[] = denormalizeTyped(['p1'], listOf(post), entities);
+ */
+
 export const denormalizeTyped = <P extends Pair, Needs>(
   input: P['in'],
   root: Typed<P, Needs>,
   entities: Needs
-): P['out'] => root.resolve(input, entities, {});
+): P['out'] => {
+  if (!isEntities(entities)) {
+    throw new TypeError('denormalize: the entities are not buckets of entities.');
+  }
 
-// Check: every bucket the schema named was created.
-const hasBuckets = <Buckets extends object>(
-  target: Partial<Buckets>,
-  names: Set<string>
-): target is Buckets & Partial<Buckets> =>
-  [...names].every(name => Object.hasOwn(target, name));
+  const walked = denormalizeFrom(input, root.node(), entities);
+  const output: unknown = walked.output;
+
+  if (!isNestedAs<P>(output, walked.sound)) {
+    throw new TypeError(
+      'denormalize: the walk handed back data that its plan does not describe.'
+    );
+  }
+
+  return output;
+};
+
+/**
+ * Whether what the plan walk handed back is the stored form the calls
+ * worked out. See `isNestedAs`.
+ *
+ * @param output - What the walk handed back.
+ * @param sound - Whether every place the walk filled held what the plan
+ *   says.
+ * @returns Whether the output is what the plan says.
+ */
+const isStoredAs = <P extends Pair, Buckets>(
+  output: unknown,
+  sound: boolean
+): output is { result: P['in']; entities: Buckets } => sound;
+
+/**
+ * Takes nested data apart, along a schema written with calls.
+ *
+ * 1. The walking is the plan walk's (`normalizeFrom`), along the plan the
+ *    schema states.
+ * 2. Every bucket the schema names is there afterwards, also one no
+ *    entity went into. The type says so, and a compiled schema leaves
+ *    such a bucket out.
+ * 3. An entity without an id is an error. See `createTarget`.
+ *
+ * @param input - The nested data.
+ * @param root - The schema that describes it.
+ * @returns The result and the buckets, typed from the calls.
+ * @throws {TypeError} When an entity has no id, or when the walk handed
+ *   back data its plan does not describe.
+ *
+ * @example
+ * const { result, entities } = normalizeTyped(posts, listOf(post));
+ * // result                        => ['p1']
+ * // entities.posts['p1']?.author  => 'u1'
+ */
 
 export const normalizeTyped = <
   P extends Pair,
@@ -969,17 +1082,24 @@ export const normalizeTyped = <
   input: P['out'],
   root: Typed<P, Needs, Buckets>
 ): { result: P['in']; entities: Buckets } => {
-  const target: Partial<Buckets> = {};
-  const names = new Set<string>();
-  root.addBuckets(target, names, new Set<object>());
+  const walked = normalizeFrom(input, root.node());
 
-  if (!hasBuckets<Buckets>(target, names)) {
-    throw new TypeError('A bucket the schema names was not created.');
+  // Every bucket the schema names is there, also one no entity went into.
+  const names = new Set<string>();
+  root.addBuckets({}, names, new Set<object>());
+  for (const name of names) {
+    walked.output.entities[name] ??= {};
   }
 
-  const result = root.store(input, target, {});
+  const output: unknown = walked.output;
 
-  return { result, entities: target };
+  if (!isStoredAs<P, Buckets>(output, walked.sound)) {
+    throw new TypeError(
+      'normalize: the walk handed back data that its plan does not describe.'
+    );
+  }
+
+  return output;
 };
 
 // =====================================================================

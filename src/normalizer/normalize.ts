@@ -477,7 +477,7 @@ export function normalize<I extends object, S extends SchemaNode>(
  * //   sound: true
  * // }
  */
-function normalizeFrom(input: object, root: PlanNode): WalkedOutput {
+export function normalizeFrom(input: unknown, root: PlanNode): WalkedOutput {
   if (!input || typeof input !== 'object') {
     throw new Error(
       `Unexpected input given to normalize. Expected type to be "object", found "${

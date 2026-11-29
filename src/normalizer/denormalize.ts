@@ -373,15 +373,43 @@ export function denormalize<S extends SchemaNode>(
   // The root is prepared at its first use and found again afterwards:
   // nothing is compiled from the second call on.
   const root = prepareRoot(schema);
-  const walker = new Denormalizer(entities);
-  const output: unknown = walker.follow(input, root);
-  walker.checkPlace(output, root);
+  const walked = denormalizeFrom(input, root, entities);
+  const output: unknown = walked.output;
 
-  if (!isDenormalizedData<S>(output, walker.sound)) {
+  if (!isDenormalizedData<S>(output, walked.sound)) {
     throw new TypeError(
       'denormalize: the walk handed back data that its plan does not describe.'
     );
   }
 
   return output;
+}
+
+/**
+ * Runs one walk over a result, from a compiled root.
+ *
+ * 1. Every call has a walk of its own: its own memory of visits.
+ * 2. The result is looked at like every other place the walk fills.
+ *
+ * @param input The result to read: an id, a list of ids, or a plain
+ *   object that holds them.
+ * @param root The plan node of the root schema.
+ * @param entities The buckets to read from.
+ * @returns The nested data, and whether every place the walk filled held
+ *   what the plan says.
+ *
+ * @example
+ * denormalizeFrom('u1', { kind: 'single', target: user }, entities);
+ * // { output: { id: 'u1', name: 'Ada' }, sound: true }
+ */
+export function denormalizeFrom(
+  input: unknown,
+  root: PlanNode,
+  entities: Entities
+): { output: unknown; sound: boolean } {
+  const walker = new Denormalizer(entities);
+  const output: unknown = walker.follow(input, root);
+  walker.checkPlace(output, root);
+
+  return { output, sound: walker.sound };
 }

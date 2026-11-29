@@ -5,9 +5,10 @@ import { Normalizer } from '../../normalizer/normalize';
 import { prepareRoot } from '../../normalizer/schema-plan';
 import type { EntityPlan, PlanNode } from '../../normalizer/schema-plan';
 import type { EntitySchemaNode } from '../../normalizer/types';
-import { listOf, schema } from '../../normalizer/typed-walk';
+import { listOf, normalizeTyped, schema } from '../../normalizer/typed-walk';
 import type { SomeStep } from '../../normalizer/typed-walk';
 import { isRecord } from '../../utils/guards';
+import { forgetField } from '../shared/forget-field';
 
 /**
  * A schema written with calls (`listOf`, `object`) states its plan itself:
@@ -120,16 +121,25 @@ describe('typed walk: a schema states its plan', () => {
     expect(targetOf(reply)).toBe(target);
   });
 
-  test('an id is read as the plan walk reads it', () => {
+  test('an id is read with the check of the plan walk, and has to be there', () => {
     const target = targetOf(user);
 
     expect(target.key).toBe('users');
     expect(target.getId({ id: 'u1', name: 'Ada' })).toBe('u1');
-    expect(target.getId({ name: 'Ada' })).toBeUndefined();
     expect(() => target.getId({ id: 7 })).toThrow(
       new TypeError('Entity "users": the id must be a string, got number.')
     );
-    expect(target.fallback('u9')).toBeUndefined();
+    // Stricter than a compiled schema, which leaves such an entity out.
+    expect(() => target.getId({ name: 'Ada' })).toThrow(
+      new TypeError('Entity "users": the id must be a string, got undefined.')
+    );
+  });
+
+  test('an entity that is not stored is an error, not nothing', () => {
+    // Stricter than a compiled schema, which gives `undefined`.
+    expect(() => targetOf(user).fallback('u9')).toThrow(
+      new TypeError('Bucket "users": no entity is stored under "u9".')
+    );
   });
 });
 
@@ -166,5 +176,50 @@ describe('typed walk: the plan walk walks a stated plan', () => {
 
     expect(result).toBe('r1');
     expect(walker.entities).toEqual(normalize(first, compiledReply).entities);
+  });
+});
+
+describe('typed walk: its two functions, on the plan walk', () => {
+  test('the same entity twice: a plain object inside is merged', () => {
+    type Profile = { city?: string; bio?: string };
+    type Member = { id: string; name?: string; profile?: Profile };
+    type Page = { id: string; owner: Member; editor: Member };
+
+    const member = schema<Member>().entity('members', {});
+    const page = schema<Page>().entity('pages', {
+      owner: member,
+      editor: member
+    });
+
+    const { entities } = normalizeTyped(
+      {
+        id: 'p1',
+        owner: {
+          id: 'm1',
+          name: 'Ada',
+          profile: { city: 'Vienna', bio: 'Writes.' }
+        },
+        editor: { id: 'm1', profile: { city: 'Graz' } }
+      },
+      page
+    );
+
+    // The one merge rule of the library: the later copy wins, field by
+    // field, also inside a plain object.
+    expect(entities.members['m1']).toEqual({
+      id: 'm1',
+      name: 'Ada',
+      profile: { city: 'Graz', bio: 'Writes.' }
+    });
+  });
+
+  test('an entity without an id is an error on writing', () => {
+    // Data the compiler believes: its `id` is lost after it was typed.
+    const nobody: User = { id: 'u9', name: 'Nobody' };
+    forgetField(nobody, 'id');
+
+    expect(() => normalizeTyped(nobody, user)).toThrow(
+      new TypeError('Entity "users": the id must be a string, got undefined.')
+    );
   });
 });
