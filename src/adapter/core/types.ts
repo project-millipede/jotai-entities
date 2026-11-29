@@ -14,6 +14,17 @@ import type {
 } from '../common/types';
 import type { EntityCrudUtils } from '../common/crud-utils';
 
+/**
+ * The names for what `linkedEntityAtom` hands out, for code that has to
+ * state the type: the props of a component that is passed such an atom.
+ *
+ * @example
+ * type Buckets = GraphBucketMapFromSchema<[typeof post]>;
+ * type CommentAtom = LinkedAtomOf<Buckets, 'comments'>;
+ * type LinkedComment = LinkedEntityOf<Buckets, 'comments'>;
+ */
+export type { LinkedAtomOf, LinkedEntityOf } from '../common/types';
+
 export type GraphBucketMap = EntityBucketMap;
 
 export type GraphBucketKey<TBuckets extends GraphBucketMap> =

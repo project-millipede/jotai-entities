@@ -554,6 +554,20 @@ Measured again on the present form, 10,000 posts with ten comments each
 | writing | 62.3 to 63.7 ms | 52.7 to 53.5 ms |
 | reading | 29.4 to 31.7 ms | 27.5 to 28.9 ms |
 
+How far the two are apart depends on the data. Measured once more on
+2026-11-29, the same size, in two shapes:
+
+| | Real engine | Typed walk |
+| --- | --- | --- |
+| writing, the users shared as objects | 28.7 to 32.7 ms | 26.9 to 32.9 ms |
+| reading, the users shared as objects | 22.5 to 30.0 ms | 24.2 to 33.4 ms |
+| writing, a new user object each time | 54.6 to 58.8 ms | 47.3 to 53.1 ms |
+| reading, a new user object each time | 33.6 to 38.2 ms | 29.2 to 39.9 ms |
+
+Where the same user object is met again and again, the two are equal.
+Where every mention of a user is an object of its own, the typed walk
+writes faster. Reading is within a few milliseconds either way.
+
 ## What does not carry over
 
 1. **The list notation `[comment]`.** Refused; a list is written

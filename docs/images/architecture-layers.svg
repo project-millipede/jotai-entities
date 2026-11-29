@@ -67,9 +67,9 @@
 <text x="38" y="528" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">is one more binding.</text>
 <rect x="608" y="196" width="268" height="76" rx="12" fill="#eff6ff" stroke="#2563eb" stroke-width="1.8"/>
 <text x="622" y="217" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#2563eb" text-anchor="start">LAYER 3 · JOTAI</text>
-<text x="862" y="217" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="400" fill="#64748b" text-anchor="end">selectors.ts</text>
+<text x="862" y="217" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" font-weight="400" fill="#64748b" text-anchor="end">core/*selectors.ts</text>
 <text x="622" y="239" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#0f172a" text-anchor="start">Selectors</text>
-<text x="622" y="260" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">one derived atom per piece</text>
+<text x="622" y="260" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" fill="#334155" text-anchor="start">one derived atom per piece or view</text>
 <path d="M678 196 V164" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="2 5"/>
 <polygon points="678,156 672.5,166 683.5,166" fill="#94a3b8"/>
 <text x="690" y="181" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#64748b" text-anchor="start">subscribed</text>
