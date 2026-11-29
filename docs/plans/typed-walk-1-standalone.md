@@ -1,21 +1,21 @@
 # A typed walk for `normalize` and `denormalize`: the standalone part
 
-State on 2026-11-29. It began as an experiment and is now two features,
-each committed on a branch of its own: `feature/typed-walk` for part 1
-and, created from it, `feature/typed-walk-adapter` for part 2. Both stand
-beside today's engine. Nothing of the engine is replaced, and nothing is
-exported from the package. Whether the typed walk ever replaces the
-engine is not decided.
+State on 2026-11-29. It began as an experiment and is now two features.
+Part 1 is on `main`, merged from `feature/typed-walk`. Part 2 is on a
+branch of its own, `feature/typed-adapter`, created from `main`. Both
+stand beside today's engine. Nothing of the engine is replaced, and
+nothing is exported from the package. Whether the typed walk ever
+replaces the engine is not decided.
 
 The typed walk is kept in two parts that build on each other:
 
 | Part | Document | Branch | Commit | What |
 | --- | --- | --- | --- | --- |
-| 1 | this file | `feature/typed-walk` | `b86a616` | `normalize` and `denormalize` on typed steps. No store, no adapter, no Jotai |
-| 2 | `typed-walk-2-adapter.md` | `feature/typed-walk-adapter` | `6885ff0` | the adapter on top of part 1 |
+| 1 | this file | `main`, from `feature/typed-walk` | `b86a616` | `normalize` and `denormalize` on typed steps. No store, no adapter, no Jotai |
+| 2 | `typed-walk-2-adapter.md` | `feature/typed-adapter` | `0403eaf` | the adapter on top of part 1 |
 
-Part 1 stands by itself. Part 2 needs part 1: its branch was created
-from the branch of part 1.
+Part 1 stands by itself. Part 2 needs part 1: it changes two files that
+part 1 adds.
 
 The code of this part adds six files and changes none:
 
@@ -28,8 +28,8 @@ The code of this part adds six files and changes none:
 | `src/tests/normalizer/typed-walk-proofs.spec.ts` | the open points: relations inside plain objects, a circle of three, relations to unrelated schemas, "some schema", and that a schema is complete when it is created |
 | `src/tests/shared/forget-field.ts` | a test helper: deletes a field of an object in a way the compiler accepts. Used by the tests of the last point |
 
-To look at it: `git switch feature/typed-walk`, then `pnpm typecheck`
-and `pnpm test`. The change by itself is `git show b86a616`.
+To look at it on `main`: `pnpm typecheck` and `pnpm test`. The change by
+itself is `git show b86a616`.
 
 ## The question
 
@@ -112,7 +112,7 @@ types only: the buckets a step creates apart from "self". It is explained
 where it was needed, below.
 
 These three functions are everything a step has in this part. Part 2 adds
-what the adapter asks of a step: two more functions and a second mark.
+what the adapter asks of a step: three more functions and two more marks.
 
 The two public functions, complete:
 
@@ -540,7 +540,8 @@ too; an entity with relations to itself keeps both groups.
 35 tests in the four test files of this part pass. On `main` at
 `771a60b`, which has 379 tests, the whole suite then has 414. Both
 TypeScript versions report no error in any of its files. (With part 2
-applied as well: 46 tests of the typed walk and 425 in all.)
+applied as well, on `main` as it is now: 61 tests of the typed walk and
+476 in all.)
 
 | | Result |
 | --- | --- |
@@ -848,8 +849,8 @@ What changed for it:
    the compiler no longer does it by itself in that position.
 3. `normalizeTyped` takes the mark as a third type parameter.
 
-What the same rule does for the adapter (its second mark and its root)
-is in part 2.
+What the same rule does for the adapter (its marks and its root) is in
+part 2.
 
 ### What it gives
 
