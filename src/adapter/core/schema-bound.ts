@@ -7,12 +7,14 @@ import type {
   NormalizedData,
   NormalizedEntities,
   NormalizedResult,
+  RelationLinksByBucket,
   SchemaNode
 } from '../../normalizer';
 import { createRelationResolver } from '../common/schema-relations';
 import type {
   AdapterStore,
   EntityRecord,
+  WithRelationLinks,
   WithRelationPaths
 } from '../common/types';
 import type { GraphAdapterHandle, GraphAdapterOptions } from './types';
@@ -37,6 +39,37 @@ type ExtractGraphBuckets<Map> = {
 };
 
 /**
+ * The buckets of a schema, as a finished type.
+ *
+ * 1. `extends infer Buckets` has the compiler work the buckets out once,
+ *    here, and hand the result on. The type itself does not change.
+ * 2. Without it the buckets are worked out again for every stored type
+ *    that is read from them, and reading a list of linked entities in one
+ *    go is refused (TS2589).
+ * 3. It has to be `infer`. A name alone, or a condition without `infer`,
+ *    changes nothing.
+ *
+ * TO BE REVISITED: a remedy at the place of use. It should go once the
+ * buckets arrive here as a finished type.
+ *
+ * @example
+ * // const post = schema<Post>().entity('posts', {
+ * //   author: user,
+ * //   comments: [comment]
+ * // });
+ * type Buckets = ResolvedEntities<[typeof post]>;
+ * // => {
+ * //   posts: Dictionary<{
+ * //     id: string; title: string; author: string; comments: string[];
+ * //   }>;
+ * //   comments: Dictionary<{ id: string; body: string; author: string }>;
+ * //   users: Dictionary<{ id: string; name: string }>;
+ * // }
+ */
+type ResolvedEntities<S> =
+  NormalizedEntities<S> extends infer Buckets ? Buckets : never;
+
+/**
  * Derive graph bucket records from a root normalizer schema.
  *
  * THE FIX: By applying the intersection directly (`Record<string, EntityRecord> & ...`),
@@ -45,10 +78,13 @@ type ExtractGraphBuckets<Map> = {
  * No eager conditionals means no stack depth crashes!
  */
 export type GraphBucketMapFromSchema<S> = Record<string, EntityRecord> &
-  ExtractGraphBuckets<NormalizedEntities<S>> &
+  ExtractGraphBuckets<ResolvedEntities<S>> &
   // The list relation paths each bucket's schema declares, so the relation
   // APIs of the adapter accept those paths and no others.
-  WithRelationPaths<ListRelationPathsByBucket<S>>;
+  WithRelationPaths<ListRelationPathsByBucket<S>> &
+  // Every relation of each bucket, with the bucket it leads to. It is what
+  // the type of a linked entity is worked out from (`LinkedEntityOf`).
+  WithRelationLinks<RelationLinksByBucket<S>>;
 
 /**
  * What `query.result()` holds for a schema-bound adapter: the normalized form

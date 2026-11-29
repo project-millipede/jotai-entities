@@ -8,7 +8,8 @@
 //   types.atomic.ts      the bucket walk: detectors, handlers, router
 //   types.result.ts      data type + schema -> the data with ids (normalize)
 //   types.input.ts       schema -> the data type (denormalize)
-//   types.relations.ts   which fields of an entity are list relations
+//   types.relations.ts   which fields of an entity are relations, and where
+//                        they lead
 //
 //   types.shape.ts       how an entity schema is recognised (shared)
 //   types.buckets.ts     merging single-bucket records into one object (shared)
@@ -56,5 +57,8 @@ export type { ExtractInputType } from './types.input';
 
 export type {
   ListRelationPath,
-  ListRelationPathsByBucket
+  ListRelationPathsByBucket,
+  RelationLink,
+  RelationLinksByBucket,
+  RelationLinksOf
 } from './types.relations';

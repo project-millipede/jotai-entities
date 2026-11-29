@@ -1,4 +1,5 @@
-import type { createStore } from 'jotai/vanilla';
+import type { Atom, createStore } from 'jotai/vanilla';
+import type { RelationLink } from '../../normalizer';
 
 export type AdapterStore = Pick<
   ReturnType<typeof createStore>,
@@ -122,6 +123,200 @@ export type EntityFieldsOf<
   TBuckets extends EntityBucketMap,
   K extends BucketKey<TBuckets>
 > = OmitPaths<TBuckets[K], BucketRelationPath<TBuckets, K>>;
+
+/**
+ * Type-level tag for a bucket map that states the relation links of its
+ * buckets. A symbol, for the reasons given at `RELATION_PATHS`.
+ */
+declare const RELATION_LINKS: unique symbol;
+
+/**
+ * Attaches relation links to a bucket map: `TLinks` maps a bucket key to the
+ * union of the links of that bucket's entities (`RelationLink`).
+ *
+ * @example
+ * type Buckets = { posts: StoredPost; users: User } & WithRelationLinks<{
+ *   posts: { path: 'author'; kind: 'single'; target: 'users' };
+ *   users: never;
+ * }>;
+ */
+export type WithRelationLinks<TLinks> = {
+  readonly [RELATION_LINKS]: TLinks;
+};
+
+/**
+ * The links that continue after a prefix, with the prefix taken off their
+ * path.
+ *
+ * @example
+ * // Links: the paths 'author' | 'meta.owner' | 'meta.editors'
+ * type Below = LinksAfter<Links, 'meta.'>;
+ * // => the same links at the paths 'owner' | 'editors'
+ */
+type LinksAfter<
+  TLink extends RelationLink,
+  TPrefix extends string
+> = TLink extends RelationLink<`${TPrefix}${infer TRest}`, infer TKind, infer TTarget>
+  ? RelationLink<TRest, TKind, TTarget>
+  : never;
+
+/** The link that sits exactly at a path. */
+type LinkAt<TLink extends RelationLink, TPath extends string> = Extract<
+  TLink,
+  { path: TPath }
+>;
+
+/**
+ * The atom of a linked entity of one bucket. This is what stands in a
+ * relation field of a linked entity.
+ */
+type LinkedAtomOf<TBuckets extends EntityBucketMap, TTarget extends string> =
+  Atom<LinkedEntityOf<TBuckets, TTarget> | undefined>;
+
+/**
+ * A stored relation, exchanged.
+ *
+ * 1. `single`: the id becomes the atom of the target.
+ * 2. `list`, a slice of its own: the ids become one atom; its value is the
+ *    list of the atoms of the targets, or `undefined` once the entity no
+ *    longer keeps that list.
+ * 3. `list`, stored with a plain object inside a list (`TInList`): the ids
+ *    become a plain list of atoms.
+ * 4. What the stored type allows besides the relation (`undefined` of an
+ *    optional field, `null`) stays.
+ */
+type LinkedRelation<
+  TStored,
+  TLink extends RelationLink,
+  TBuckets extends EntityBucketMap,
+  TInList extends boolean
+> = TLink extends RelationLink<string, 'single', infer TTarget>
+  ? LinkedAtomOf<TBuckets, TTarget> | Exclude<TStored, string>
+  : TLink extends RelationLink<string, 'list', infer TTarget>
+    ?
+        | (TInList extends true
+            ? LinkedAtomOf<TBuckets, TTarget>[]
+            : Atom<LinkedAtomOf<TBuckets, TTarget>[] | undefined>)
+        | Exclude<TStored, readonly unknown[]>
+    : TStored;
+
+/**
+ * The elements of a stored list that is gone through element by element.
+ *
+ * 1. An element that is a list of ids itself (`grid: [[tag]]`) becomes a
+ *    list of atoms.
+ * 2. An element that is a plain object is linked field by field.
+ */
+type LinkedElement<
+  TItem,
+  TLink extends RelationLink,
+  TBuckets extends EntityBucketMap
+> = [LinkAt<TLink, ''>] extends [never]
+  ? LinkedPart<TItem, LinksAfter<TLink, '.'>, TBuckets, true>
+  : LinkedRelation<TItem, LinkAt<TLink, ''>, TBuckets, true>;
+
+/**
+ * One field of a stored record, with the links that concern it.
+ *
+ * 1. A link exactly at the field: the relation is exchanged.
+ * 2. Links below `field.`: a plain part, linked field by field.
+ * 3. Links below `field[]`: a list that is gone through element by element.
+ * 4. No link: the stored type.
+ */
+type LinkedField<
+  TStored,
+  TKey extends string,
+  TLink extends RelationLink,
+  TBuckets extends EntityBucketMap,
+  TInList extends boolean
+> = [LinkAt<TLink, TKey>] extends [never]
+  ? [LinksAfter<TLink, `${TKey}.`>] extends [never]
+    ? [LinksAfter<TLink, `${TKey}[]`>] extends [never]
+      ? TStored
+      : TStored extends readonly (infer TItem)[]
+        ? LinkedElement<TItem, LinksAfter<TLink, `${TKey}[]`>, TBuckets>[]
+        : TStored
+    : LinkedPart<TStored, LinksAfter<TLink, `${TKey}.`>, TBuckets, TInList>
+  : LinkedRelation<TStored, LinkAt<TLink, TKey>, TBuckets, TInList>;
+
+/**
+ * A stored record, or a plain part of one, with its relations exchanged.
+ * A value that is no plain object is left as it is.
+ */
+type LinkedPart<
+  TStored,
+  TLink extends RelationLink,
+  TBuckets extends EntityBucketMap,
+  TInList extends boolean
+> = TStored extends readonly unknown[]
+  ? TStored
+  : TStored extends object
+    ? {
+        [TKey in keyof TStored]: LinkedField<
+          TStored[TKey],
+          TKey & string,
+          TLink,
+          TBuckets,
+          TInList
+        >;
+      }
+    : TStored;
+
+/**
+ * The linked entity of one bucket, from the links of that bucket.
+ *
+ * 1. No link: the entity type as it is.
+ * 2. Links whose paths are not known (`string`): a plain record.
+ * 3. Otherwise the entity type, linked field by field.
+ */
+type LinkedByLinks<
+  TBuckets extends EntityBucketMap,
+  K extends string,
+  TLink
+> = [TLink] extends [never]
+  ? TBuckets[K]
+  : // In brackets: the links are looked at together, not one by one.
+    [TLink] extends [RelationLink<infer TPath>]
+    ? string extends TPath
+      ? EntityRecord
+      : LinkedPart<TBuckets[K], Extract<TLink, RelationLink>, TBuckets, false>
+    : EntityRecord;
+
+/**
+ * The linked entity of one bucket: the stored entity with every relation
+ * exchanged for an atom.
+ *
+ * 1. Bucket map that states its relation links (what an adapter gets from
+ *    its schema): the entity type of the bucket, with each relation as the
+ *    atom of the linked entity of its target bucket.
+ * 2. The target is found by its bucket. So an entity has one linked type,
+ *    whichever way it is reached, also through a circle.
+ * 3. A bucket without relations: its entity type as it is.
+ * 4. Bucket map that states no links, or links that are not known: a plain
+ *    record. Which fields are relations is then known at runtime only.
+ * 5. `K` is any string, not only a key of the map: a relation names its
+ *    target by a bucket name, and the type of that target is asked for
+ *    with the very same name. So the atom in a relation field and the atom
+ *    asked for directly have one type, and the compiler sees that without
+ *    working either of them out.
+ *
+ * @example
+ * // posts: { id: string; title: string; author: string; comments: string[] }
+ * // links of posts: 'author' (single, users) | 'comments' (list, comments)
+ * type LinkedPost = LinkedEntityOf<Buckets, 'posts'>;
+ * // => { id: string; title: string;
+ * //      author: Atom<LinkedUser | undefined>;
+ * //      comments: Atom<Atom<LinkedComment | undefined>[] | undefined> }
+ */
+export type LinkedEntityOf<
+  TBuckets extends EntityBucketMap,
+  K extends string
+> =
+  TBuckets extends WithRelationLinks<infer TLinks>
+    ? K extends keyof TLinks
+      ? LinkedByLinks<TBuckets, K, TLinks[K]>
+      : TBuckets[K]
+    : EntityRecord;
 
 export type EntityBucketMap = Record<string, EntityRecord>;
 

@@ -9,7 +9,7 @@ import type {
   EntityBucketMap,
   EntityFieldsOf,
   EntityMergePatch,
-  EntityRecord,
+  LinkedEntityOf,
   NormalizedPayload
 } from '../common/types';
 import type { EntityCrudUtils } from '../common/crud-utils';
@@ -147,7 +147,7 @@ export type GraphLinkedSelectors<
   linkedEntityAtom: <K extends GraphBucketKey<TBuckets>>(
     entityType: K,
     id: string
-  ) => Atom<EntityRecord | undefined>;
+  ) => Atom<LinkedEntityOf<TBuckets, K> | undefined>;
 };
 
 /** Every selector an adapter hands out. */
