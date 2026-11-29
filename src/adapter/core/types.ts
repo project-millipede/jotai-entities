@@ -9,6 +9,7 @@ import type {
   EntityBucketMap,
   EntityFieldsOf,
   EntityMergePatch,
+  EntityRecord,
   NormalizedPayload
 } from '../common/types';
 import type { EntityCrudUtils } from '../common/crud-utils';
@@ -113,6 +114,47 @@ export type GraphAtomSelectors<
     relationPath: BucketRelationPath<TBuckets, K>
   ) => Atom<string[] | undefined>;
 };
+
+/**
+ * The selector of linked entities. It is built on top of the slice
+ * selectors (`GraphAtomSelectors`) and the plan of the bound schema.
+ */
+export type GraphLinkedSelectors<
+  TBuckets extends GraphBucketMap = GraphBucketMap
+> = {
+  /**
+   * Atom of one linked entity: the entity as it is stored, with every
+   * relation exchanged for an atom.
+   *
+   * 1. A single relation is the atom of the related entity.
+   * 2. A list relation is one atom; its value is the list of the atoms of
+   *    its entities.
+   * 3. Everything else is the stored value. `undefined` while the entity is
+   *    not stored.
+   * 4. It notifies when the entity itself changes. A change of a related
+   *    entity, or of the ids inside a list, notifies the reader of that
+   *    atom and not this one.
+   * 5. A related entity that is not stored has an atom that holds
+   *    `undefined`, and tells its reader when the entity arrives.
+   *
+   * @example
+   * const post = store.get(linkedEntityAtom('posts', 'p1'));
+   * // post.title              => 'Hello'
+   * // store.get(post.author)  => { id: 'u1', name: 'Ada' }
+   * // store.get(post.comments)
+   * // => [linkedEntityAtom('comments', 'c1'), linkedEntityAtom('comments', 'c2')]
+   */
+  linkedEntityAtom: <K extends GraphBucketKey<TBuckets>>(
+    entityType: K,
+    id: string
+  ) => Atom<EntityRecord | undefined>;
+};
+
+/** Every selector an adapter hands out. */
+export type GraphSelectors<
+  TBuckets extends GraphBucketMap = GraphBucketMap,
+  TResult = unknown
+> = GraphAtomSelectors<TBuckets, TResult> & GraphLinkedSelectors<TBuckets>;
 
 export type GraphEntityAtomDebugEntry<
   TBuckets extends GraphBucketMap = GraphBucketMap
@@ -238,7 +280,7 @@ export type GraphAdapterRuntime<
   ingestNormalizedPayload: (
     payload: NormalizedPayload<TBuckets, TResult>
   ) => void;
-  selectors: GraphAtomSelectors<TBuckets, TResult>;
+  selectors: GraphSelectors<TBuckets, TResult>;
 };
 
 export type GraphAdapterIngestApi<
@@ -305,7 +347,7 @@ export type GraphAdapterHandle<
    * });
    * ```
    */
-  selectors: GraphAtomSelectors<TBuckets, TResult>;
+  selectors: GraphSelectors<TBuckets, TResult>;
 
   /**
    * Entity lifecycle API (imperative mode).
