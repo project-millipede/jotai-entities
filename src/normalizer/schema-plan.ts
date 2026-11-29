@@ -123,6 +123,26 @@ export type RelationSlot = {
 };
 
 /**
+ * TargetBucket
+ * ------------
+ * The least a relation has to say about where it leads: the name of the
+ * bucket.
+ *
+ * 1. The plan of a schema names the schema itself as the target of a
+ *    relation, so that a walk needs no look-up. A schema has a `key`, so
+ *    it is a target bucket as well.
+ * 2. Code that knows buckets by name only, as the adapter does, asks for
+ *    no more than this. So it can be told about relations by anything
+ *    that names buckets, and not only by a schema.
+ *
+ * @example
+ * // customer: user
+ * // { kind: 'single', target: user }              in the plan of a schema
+ * // { kind: 'single', target: { key: 'users' } }  the least that is asked
+ */
+export type TargetBucket = { readonly key: string };
+
+/**
  * SingleNode
  * ----------
  * The plan node of an entity schema: the value at this place is one
@@ -136,7 +156,10 @@ export type RelationSlot = {
  * // customer: user
  * // { kind: 'single', target: user }
  */
-export type SingleNode = { kind: 'single'; target: EntitySchemaNode };
+export type SingleNode<Target extends TargetBucket = EntitySchemaNode> = {
+  kind: 'single';
+  target: Target;
+};
 
 /**
  * ListNode
@@ -151,7 +174,10 @@ export type SingleNode = { kind: 'single'; target: EntitySchemaNode };
  * // tags: [tag]
  * // { kind: 'list', target: tag }
  */
-export type ListNode = { kind: 'list'; target: EntitySchemaNode };
+export type ListNode<Target extends TargetBucket = EntitySchemaNode> = {
+  kind: 'list';
+  target: Target;
+};
 
 /**
  * EachNode
@@ -176,7 +202,10 @@ export type ListNode = { kind: 'list'; target: EntitySchemaNode };
  * // notes: []
  * // { kind: 'each', element: undefined }
  */
-export type EachNode = { kind: 'each'; element: PlanNode | undefined };
+export type EachNode<Target extends TargetBucket = EntitySchemaNode> = {
+  kind: 'each';
+  element: PlanNode<Target> | undefined;
+};
 
 /**
  * PlanField
@@ -188,7 +217,10 @@ export type EachNode = { kind: 'each'; element: PlanNode | undefined };
  * // meta: { editors: [user] }, the field `editors` inside `meta`:
  * // { field: 'editors', node: { kind: 'list', target: user } }
  */
-export type PlanField = { field: string; node: PlanNode };
+export type PlanField<Target extends TargetBucket = EntitySchemaNode> = {
+  field: string;
+  node: PlanNode<Target>;
+};
 
 /**
  * FieldsNode
@@ -207,7 +239,10 @@ export type PlanField = { field: string; node: PlanNode };
  * //   { field: 'reviewer', node: { kind: 'single', target: user } }
  * // ] }
  */
-export type FieldsNode = { kind: 'fields'; fields: readonly PlanField[] };
+export type FieldsNode<Target extends TargetBucket = EntitySchemaNode> = {
+  kind: 'fields';
+  fields: readonly PlanField<Target>[];
+};
 
 /**
  * PlanNode
@@ -225,6 +260,9 @@ export type FieldsNode = { kind: 'fields'; fields: readonly PlanField[] };
  *    plain objects.
  * 4. The tree holds everything the schema declares, also a branch that
  *    has no relation in it.
+ * 5. `Target` is what a relation names as the place it leads to. In the
+ *    plan of a schema it is the schema. See `TargetBucket` for the least
+ *    it can be.
  *
  * @example
  * // order = { customer: user, tags: [tag], items: [{ product }] }
@@ -236,7 +274,11 @@ export type FieldsNode = { kind: 'fields'; fields: readonly PlanField[] };
  * //               └─ fields
  * //                  └─ product   single -> product
  */
-export type PlanNode = SingleNode | ListNode | EachNode | FieldsNode;
+export type PlanNode<Target extends TargetBucket = EntitySchemaNode> =
+  | SingleNode<Target>
+  | ListNode<Target>
+  | EachNode<Target>
+  | FieldsNode<Target>;
 
 /**
  * EntityPlan
@@ -267,6 +309,28 @@ export type EntityPlan = {
   definition: EntityDefinition;
   slots: readonly RelationSlot[];
   fields: readonly PlanField[];
+  listPaths: readonly string[];
+};
+
+/**
+ * BucketPlan
+ * ----------
+ * What code that knows buckets by name is told about one bucket.
+ *
+ * 1. `fields` are the relations of the bucket as a tree. Every relation
+ *    names the bucket it leads to.
+ * 2. `listPaths` are the paths of the list relations that are reached
+ *    through fields only, as in `EntityPlan`.
+ * 3. An `EntityPlan` is a bucket plan: it has both, and its targets are
+ *    schemas, which have a `key`.
+ *
+ * @example
+ * // posts
+ * // { fields: [author single -> users, comments list -> comments],
+ * //   listPaths: ['comments'] }
+ */
+export type BucketPlan = {
+  fields: readonly PlanField<TargetBucket>[];
   listPaths: readonly string[];
 };
 

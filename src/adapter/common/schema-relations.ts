@@ -1,5 +1,5 @@
 import type { SchemaNode } from '../../normalizer';
-import { compileSchema, type EntityPlan } from '../../normalizer/schema-plan';
+import { compileSchema, type BucketPlan } from '../../normalizer/schema-plan';
 
 /**
  * Schema-derived relations
@@ -28,17 +28,24 @@ import { compileSchema, type EntityPlan } from '../../normalizer/schema-plan';
 /**
  * Looks up the plan of one bucket.
  *
+ * 1. The plan says which fields of the bucket are relations, of which
+ *    kind, and to which bucket each leads (`BucketPlan`).
+ * 2. The adapter asks for no more than that. So the plan of a schema
+ *    answers it (`createRelationResolver`), and so does anything else
+ *    that can name the relations of a bucket.
+ *
  * @param bucketKey - The name of the bucket.
- * @returns The plan of the entity schema stored in that bucket, or
- *   `undefined` when no schema describes that bucket.
+ * @returns The plan of that bucket, or `undefined` when nothing describes
+ *   such a bucket.
  *
  * @example
  * const resolver = createRelationResolver([post]);
  * resolver('posts')?.listPaths; // ['comments', 'meta.editors']
+ * resolver('posts')?.fields;    // author single, comments list, meta fields
  * resolver('users')?.listPaths; // []
  * resolver('drafts');           // undefined
  */
-export type RelationResolver = (bucketKey: string) => EntityPlan | undefined;
+export type RelationResolver = (bucketKey: string) => BucketPlan | undefined;
 
 /**
  * Creates a resolver over every entity schema reachable from `roots`.

@@ -1,5 +1,9 @@
 import { atom, type Atom } from 'jotai/vanilla';
-import type { PlanField, PlanNode } from '../../normalizer/schema-plan';
+import type {
+  PlanField,
+  PlanNode,
+  TargetBucket
+} from '../../normalizer/schema-plan';
 import { isArray, isPlainObject } from '../../utils/guards';
 import type { RelationResolver } from '../common/schema-relations';
 import type { EntityRecord } from '../common/types';
@@ -139,7 +143,11 @@ export const createLinkedSelectors = (
    * linkValue('u1', { kind: 'single', target: user }, place);
    * // => linkedEntityAtom('users', 'u1')
    */
-  const linkValue = (value: unknown, node: PlanNode, place: Place): unknown => {
+  const linkValue = (
+    value: unknown,
+    node: PlanNode<TargetBucket>,
+    place: Place
+  ): unknown => {
     switch (node.kind) {
       case 'single':
         return typeof value === 'string'
@@ -208,7 +216,7 @@ export const createLinkedSelectors = (
    */
   const linkRecord = (
     record: EntityRecord,
-    fields: readonly PlanField[],
+    fields: readonly PlanField<TargetBucket>[],
     place: Place
   ): EntityRecord => {
     let output = record;

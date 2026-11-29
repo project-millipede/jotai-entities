@@ -2,13 +2,14 @@ import { describe, expect, test } from 'vitest';
 import { denormalize, normalize, schema as realSchema } from '../../normalizer';
 import {
   denormalizeTyped,
+  describeSteps,
   listOf,
   normalizeTyped,
   schema
 } from '../../normalizer/typed-walk';
 import type { Dictionary } from '../../normalizer';
 import { forgetField } from '../shared/forget-field';
-import type { Pair, Typed } from '../../normalizer/typed-walk';
+import type { Pair, SomeStep, Typed } from '../../normalizer/typed-walk';
 
 // =====================================================================
 // 1. Relations inside plain objects.
@@ -344,6 +345,28 @@ describe('typed walk: a schema known only as some schema', () => {
       thereAndBack(user, { id: 'u1' });
     };
     expect(calls).toBeTypeOf('function');
+  });
+
+  test('steps of any type are held in one list and described', () => {
+    const all: readonly SomeStep[] = [user, listOf(post), order, member, team];
+
+    const described = describeSteps(all);
+
+    expect([...described.keys()].sort()).toEqual([
+      'desks',
+      'memberOrders',
+      'members',
+      'orders',
+      'people',
+      'posts',
+      'products',
+      'shops',
+      'teams',
+      'users'
+    ]);
+    expect(described.get('posts')).toEqual(['meta.editors']);
+    expect(described.get('orders')).toEqual(['gifts']);
+    expect(described.get('drafts')).toBeUndefined();
   });
 
   test('a step seen as needing more buckets cannot be written through', () => {
