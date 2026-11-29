@@ -1,22 +1,8 @@
 # The adapter on the typed walk: the second part
 
-State on 2026-11-29. It began as an experiment and is now two features.
-Part 1 is on `main`, merged from `feature/typed-walk`. Part 2 is on a
-branch of its own, `feature/typed-adapter`, created from `main`. Both
-stand beside today's engine. Nothing of the engine is replaced, and
-nothing is exported from the package. Whether the typed walk ever
-replaces the engine is not decided.
-
-The typed walk is kept in two parts that build on each other:
-
-| Part | Document | Branch | Commit | What |
-| --- | --- | --- | --- | --- |
-| 1 | `typed-walk-1-standalone.md` | `main`, from `feature/typed-walk` | `b86a616` | `normalize` and `denormalize` on typed steps. No store, no adapter, no Jotai |
-| 2 | this file | `feature/typed-adapter` | `0403eaf` | the adapter on top of part 1 |
-
-This part needs part 1: it changes two files that part 1 adds. What a
-typed step is, how schemas are written and why the walk needs no cast is
-in part 1 and is not repeated here.
+This part needs part 1 (`typed-walk-1-standalone.md`): it changes two
+files that part 1 adds. What a typed step is, how schemas are written
+and why the walk needs no cast is in part 1 and is not repeated here.
 
 `main` has the linked read (`selectors.linkedEntityAtom`, see
 `docs/two-ways-to-read.md`). It asks a schema for every relation of a
@@ -24,11 +10,10 @@ bucket, with the bucket it leads to, and this part gives it that: see
 "Added 3" and "Added 4" below.
 
 This part was built twice. It was first built before `main` had the
-linked read, for the list relation paths alone, on the branch
-`feature/typed-walk-adapter`; that branch was not merged. With the
-linked read on `main` it was made again from `main`, as one change. What
-it holds is that first form with the linked read added to it, and
-"Added 1" to "Added 4" below keep the order in which it came about.
+linked read, for the list relation paths alone, and was not merged. With
+the linked read on `main` it was made again, as one change. What it
+holds is that first form with the linked read added to it, and "Added 1"
+to "Added 4" below keep the order in which it came about.
 
 The code of this part adds three files and changes five:
 
@@ -42,10 +27,6 @@ The code of this part adds three files and changes five:
 | `src/normalizer/schema-plan.ts` | changed | the plan nodes take their target as a parameter; `TargetBucket` and `BucketPlan` are new. The plan of the engine is what it was |
 | `src/adapter/common/schema-relations.ts` | changed | `RelationResolver` hands back a `BucketPlan`: what the adapter reads of a bucket and no more |
 | `src/adapter/core/linked-selectors.ts` | changed | types only: it reads plan nodes whose target is a bucket name |
-
-To look at it: `git switch feature/typed-adapter`, then
-`pnpm typecheck` and `pnpm test`. The change of this part by itself is
-`git show 0403eaf`.
 
 ## The two parts
 
