@@ -7,7 +7,7 @@ import type {
   SchemaNode
 } from './types';
 
-import { isStoredPlace } from './conformance';
+import { isFreeOfEntities } from './conformance';
 import { walkEntity } from './entity-walk';
 import type { EntityWalk, OpenedEntity } from './entity-walk';
 import { prepareRoot } from './schema-plan';
@@ -128,7 +128,7 @@ export class Normalizer implements EntityWalk<object, EntityId> {
    * @param node - What the plan says about the place.
    */
   checkPlace(value: unknown, node: PlanNode): void {
-    if (!isStoredPlace(value, node)) {
+    if (!isFreeOfEntities(value, node)) {
       this.sound = false;
     }
   }

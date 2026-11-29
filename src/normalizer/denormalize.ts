@@ -9,7 +9,7 @@ import type {
   SchemaNode
 } from './types';
 
-import { isNestedPlace } from './conformance';
+import { isFreeOfIds } from './conformance';
 import { walkEntity } from './entity-walk';
 import type { EntityWalk, OpenedEntity } from './entity-walk';
 import { prepareRoot } from './schema-plan';
@@ -164,7 +164,7 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
    * @param node - What the plan says about the place.
    */
   checkPlace(value: unknown, node: PlanNode): void {
-    if (!isNestedPlace(value, node)) {
+    if (!isFreeOfIds(value, node)) {
       this.sound = false;
     }
   }
