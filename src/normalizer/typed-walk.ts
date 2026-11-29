@@ -18,9 +18,12 @@ import { assertEntityId, readEntityId } from './utils';
 import { isRecord } from '../utils/guards';
 
 // ---------------------------------------------------------------------
-// A typed step: what a schema node does with the value at its place.
+// A typed step: what a schema node states about the value at its place.
 // `in` is the stored form (an id, a list of ids), `out` the nested form.
-// `Needs` is the buckets the step reads from and writes to.
+// `Needs` is the buckets it is read from and written to.
+//
+// A step does not walk. It states its types, in marks that exist in the
+// types only, and its plan (`node`). The plan walk goes along that plan.
 // ---------------------------------------------------------------------
 export type Pair = { in: unknown; out: unknown };
 
@@ -80,16 +83,17 @@ export interface Typed<
    * leads to. A step can be seen as having fewer of them, never more.
    */
   readonly LINKS_TYPE_ANCHOR?: () => Links;
-  /** Reading: the stored form becomes the nested form. */
-  resolve: (value: P['in'], source: Needs, walk: object) => P['out'];
-  /** Writing: the nested form becomes the stored form; entities go into `sink`. */
-  store: (value: P['out'], sink: Needs, walk: object) => P['in'];
-  /** Creates the buckets this step writes to, and notes their names. */
-  addBuckets: (
-    target: Partial<Needs>,
-    names: Set<string>,
-    done: Set<object>
-  ) => void;
+  /**
+   * Two more marks of the same kind, one for each direction: what the
+   * step takes and what it gives, and the buckets it needs for it.
+   *
+   * 1. They are what the types of a schema are read off: the stored form
+   *    (`in`), the nested form (`out`), and the buckets (`Needs`).
+   * 2. Nothing sets them and nothing calls them. The walking is the plan
+   *    walk's, along the plan the step states (`node`).
+   */
+  readonly RESOLVE_TYPE_ANCHOR?: (value: P['in'], source: Needs) => P['out'];
+  readonly STORE_TYPE_ANCHOR?: (value: P['out'], sink: Needs) => P['in'];
 }
 
 export type PairsShape<Pairs> = { [Key in keyof Pairs]: Pair };
@@ -105,7 +109,7 @@ export type Steps<Pairs extends PairsShape<Pairs>, Needs> = {
 // the compiler settles on one of them. Here the buckets of every step
 // are put together.
 export type NeedsOf<Given> = Given[keyof Given] extends {
-  resolve: (value: never, source: infer Needs, walk: object) => unknown;
+  readonly RESOLVE_TYPE_ANCHOR?: (value: never, source: infer Needs) => unknown;
 }
   ? Needs
   : never;
@@ -260,14 +264,6 @@ type AllOf<Marks> = {
   ? All
   : never;
 
-// The relation fields in one form, each of them possibly not there.
-type InPart<Pairs extends PairsShape<Pairs>> = {
-  [Key in keyof Pairs]?: Pairs[Key]['in'];
-};
-type OutPart<Pairs extends PairsShape<Pairs>> = {
-  [Key in keyof Pairs]?: Pairs[Key]['out'];
-};
-
 // The relation fields, required or optional exactly as the declared
 // type has them, in the stored form or in the nested form.
 type RelationPart<
@@ -296,43 +292,6 @@ export type NestedOf<Input, Pairs extends PairsShape<Pairs>> = Omit<
 // Check: does the object have this field?
 const isKeyOf = <T extends object>(value: T, key: PropertyKey): key is keyof T =>
   Object.hasOwn(value, key);
-
-// Reading: the relation fields of one group, read into `target`.
-const resolveInto = <Pairs extends PairsShape<Pairs>, Needs>(
-  steps: Steps<Pairs, Needs>,
-  ids: InPart<Pairs>,
-  target: OutPart<Pairs>,
-  source: Needs,
-  walk: object
-): void => {
-  for (const field of Object.keys(steps)) {
-    if (isKeyOf(steps, field)) {
-      const value = ids[field];
-      if (value !== undefined) {
-        target[field] = steps[field].resolve(value, source, walk);
-      }
-    }
-  }
-};
-
-// Writing: the relation fields of one group, stored, their ids put into
-// `target`.
-const storeInto = <Pairs extends PairsShape<Pairs>, Needs>(
-  steps: Steps<Pairs, Needs>,
-  nested: OutPart<Pairs>,
-  target: InPart<Pairs>,
-  sink: Needs,
-  walk: object
-): void => {
-  for (const field of Object.keys(steps)) {
-    if (isKeyOf(steps, field)) {
-      const related = nested[field];
-      if (related !== undefined) {
-        target[field] = steps[field].store(related, sink, walk);
-      }
-    }
-  }
-};
 
 // The list relation paths of one group of relation fields.
 const listPathsOf = <Pairs extends PairsShape<Pairs>, Needs>(
@@ -371,20 +330,6 @@ const describeOf = <Pairs extends PairsShape<Pairs>, Needs>(
   for (const field of Object.keys(steps)) {
     if (isKeyOf(steps, field)) {
       steps[field].describe(into, done);
-    }
-  }
-};
-
-// The buckets of one group of relation fields.
-const addBucketsOf = <Pairs extends PairsShape<Pairs>, Needs>(
-  steps: Steps<Pairs, Needs>,
-  target: Partial<Needs>,
-  names: Set<string>,
-  done: Set<object>
-): void => {
-  for (const field of Object.keys(steps)) {
-    if (isKeyOf(steps, field)) {
-      steps[field].addBuckets(target, names, done);
     }
   }
 };
@@ -472,11 +417,6 @@ export const listOf = <P extends Pair, Needs, Buckets, Paths, Links>(
   Paths,
   Links
 > => ({
-  resolve: (values, source, walk) =>
-    values.map(value => element.resolve(value, source, walk)),
-  store: (values, sink, walk) =>
-    values.map(value => element.store(value, sink, walk)),
-  addBuckets: (target, names, done) => element.addBuckets(target, names, done),
   describe: (into, done) => element.describe(into, done),
   // A list that is a field has the paths of its elements. A list inside
   // a list has no single path.
@@ -504,9 +444,6 @@ export const listOf = <P extends Pair, Needs, Buckets, Paths, Links>(
 const lazy = <P extends Pair, Needs>(
   get: () => Typed<P, Needs>
 ): Typed<P, Needs> => ({
-  resolve: (value, source, walk) => get().resolve(value, source, walk),
-  store: (value, sink, walk) => get().store(value, sink, walk),
-  addBuckets: (target, names, done) => get().addBuckets(target, names, done),
   describe: (into, done) => get().describe(into, done),
   listPaths: place => get().listPaths(place),
   node: () => get().node()
@@ -548,88 +485,13 @@ const createEntity = <
   Paths,
   Links
 > => {
-  type Stored = StoredOf<Input, Pairs>;
   type Nested = NestedOf<Input, Pairs>;
-  type Needs = Record<Key, Dictionary<Stored>> & ChildNeeds;
+  type Needs = Record<Key, Dictionary<StoredOf<Input, Pairs>>> & ChildNeeds;
 
-  // Reading: what this schema has built in each walk, by id.
-  const built = new WeakMap<object, Map<EntityId, Nested>>();
-  // Writing: the input objects this schema has stored in each walk.
-  const stored = new WeakMap<object, Map<object, EntityId>>();
   // What a plan node of this entity leads to.
   const target = createTarget(key, () => fieldsOf(steps));
 
   const self: Typed<EntityPair<Nested, Key>, Needs, Buckets, Paths, Links> = {
-    resolve: (id, source, walk) => {
-      const seen = built.get(walk) ?? new Map<EntityId, Nested>();
-      built.set(walk, seen);
-
-      const known = seen.get(id);
-      if (known !== undefined) {
-        return known;
-      }
-
-      const buckets: Record<Key, Dictionary<Stored>> = source;
-      const entity = buckets[key][id];
-      if (entity === undefined) {
-        throw new TypeError(`Bucket "${key}": no entity is stored under "${id}".`);
-      }
-
-      const plain: Omit<Input, keyof Pairs> = entity;
-      const relations: OutPart<Pairs> = {};
-      // One object under two types. It is noted under its id before its
-      // relations are read, so an entity that is reached again through
-      // itself is found and not built a second time.
-      const result: Nested = Object.assign(relations, plain);
-      seen.set(id, result);
-
-      resolveInto(steps, entity, relations, source, walk);
-
-      return result;
-    },
-
-    store: (value, sink, walk) => {
-      // The id is read as from data nobody has checked, and then checked.
-      const unchecked: unknown = value;
-      const id = isRecord(unchecked) ? unchecked['id'] : undefined;
-      assertEntityId(key, id);
-
-      const seen = stored.get(walk) ?? new Map<object, EntityId>();
-      stored.set(walk, seen);
-
-      // The same input object again: it is being stored, or was.
-      if (seen.has(value)) {
-        return id;
-      }
-      seen.set(value, id);
-
-      const plain: Omit<Input, keyof Pairs> = value;
-      const ids: InPart<Pairs> = {};
-      storeInto(steps, value, ids, sink, walk);
-
-      const entity: Stored = { ...plain, ...ids };
-      const buckets: Record<Key, Dictionary<Stored>> = sink;
-      const bucket: Dictionary<Stored> = buckets[key];
-      const existing = bucket[id];
-      // A later copy of the same entity wins, field by field.
-      bucket[id] = existing === undefined ? entity : { ...existing, ...entity };
-
-      return id;
-    },
-
-    addBuckets: (target, names, done) => {
-      if (done.has(self)) {
-        return;
-      }
-      done.add(self);
-
-      const own: Partial<Record<Key, Dictionary<Stored>>> = target;
-      own[key] = own[key] ?? {};
-      names.add(key);
-
-      addBucketsOf(steps, target, names, done);
-    },
-
     describe: (into, done) => {
       if (done.has(self)) {
         return;
@@ -677,27 +539,6 @@ const createObject = <
   Paths,
   Links
 > => ({
-  resolve: (value, source, walk) => {
-    const plain: Omit<Input, keyof Pairs> = value;
-    const relations: OutPart<Pairs> = {};
-    const result: NestedOf<Input, Pairs> = Object.assign(relations, plain);
-    resolveInto(steps, value, relations, source, walk);
-
-    return result;
-  },
-
-  store: (value, sink, walk) => {
-    const plain: Omit<Input, keyof Pairs> = value;
-    const ids: InPart<Pairs> = {};
-    storeInto(steps, value, ids, sink, walk);
-    const result: StoredOf<Input, Pairs> = { ...plain, ...ids };
-
-    return result;
-  },
-
-  addBuckets: (target, names, done) =>
-    addBucketsOf(steps, target, names, done),
-
   describe: (into, done) => describeOf(steps, into, done),
 
   // A plain object that is a field hands its list paths on. Inside a
@@ -1016,7 +857,6 @@ const isNestedAs = <P extends Pair>(
  * @example
  * const back: Post[] = denormalizeTyped(['p1'], listOf(post), entities);
  */
-
 export const denormalizeTyped = <P extends Pair, Needs>(
   input: P['in'],
   root: Typed<P, Needs>,
@@ -1073,7 +913,6 @@ const isStoredAs = <P extends Pair, Buckets>(
  * // result                        => ['p1']
  * // entities.posts['p1']?.author  => 'u1'
  */
-
 export const normalizeTyped = <
   P extends Pair,
   Needs extends object,
@@ -1085,9 +924,7 @@ export const normalizeTyped = <
   const walked = normalizeFrom(input, root.node());
 
   // Every bucket the schema names is there, also one no entity went into.
-  const names = new Set<string>();
-  root.addBuckets({}, names, new Set<object>());
-  for (const name of names) {
+  for (const name of planSteps([root]).keys()) {
     walked.output.entities[name] ??= {};
   }
 
@@ -1136,11 +973,8 @@ const createEntityOfTwo = <
   Paths,
   Links
 > => {
-  type Stored = StoredOf<Input, First & Second>;
   type Nested = NestedOf<Input, First & Second>;
 
-  const built = new WeakMap<object, Map<EntityId, Nested>>();
-  const stored = new WeakMap<object, Map<object, EntityId>>();
   // What a plan node of this entity leads to. See `createEntity`.
   const target = createTarget(key, () => [
     ...fieldsOf(first),
@@ -1148,73 +982,6 @@ const createEntityOfTwo = <
   ]);
 
   const self: Typed<EntityPair<Nested, Key>, Needs, Buckets, Paths, Links> = {
-    resolve: (id, source, walk) => {
-      const seen = built.get(walk) ?? new Map<EntityId, Nested>();
-      built.set(walk, seen);
-
-      const known = seen.get(id);
-      if (known !== undefined) {
-        return known;
-      }
-
-      const buckets: OwnBucket<Input, First & Second, Key> = source;
-      const entity = buckets[key][id];
-      if (entity === undefined) {
-        throw new TypeError(`Bucket "${key}": no entity is stored under "${id}".`);
-      }
-
-      const plain: Omit<Input, keyof (First & Second)> = entity;
-      const relations: OutPart<First> & OutPart<Second> = {};
-      // One object, noted before its relations are read. See `createEntity`.
-      const result: Nested = Object.assign(relations, plain);
-      seen.set(id, result);
-
-      resolveInto(first, entity, relations, source, walk);
-      resolveInto(second, entity, relations, source, walk);
-
-      return result;
-    },
-
-    store: (value, sink, walk) => {
-      const unchecked: unknown = value;
-      const id = isRecord(unchecked) ? unchecked['id'] : undefined;
-      assertEntityId(key, id);
-
-      const seen = stored.get(walk) ?? new Map<object, EntityId>();
-      stored.set(walk, seen);
-      if (seen.has(value)) {
-        return id;
-      }
-      seen.set(value, id);
-
-      const plain: Omit<Input, keyof (First & Second)> = value;
-      const ids: InPart<First> & InPart<Second> = {};
-      storeInto(first, value, ids, sink, walk);
-      storeInto(second, value, ids, sink, walk);
-
-      const entity: Stored = { ...plain, ...ids };
-      const buckets: OwnBucket<Input, First & Second, Key> = sink;
-      const bucket: Dictionary<Stored> = buckets[key];
-      const existing = bucket[id];
-      bucket[id] = existing === undefined ? entity : { ...existing, ...entity };
-
-      return id;
-    },
-
-    addBuckets: (target, names, done) => {
-      if (done.has(self)) {
-        return;
-      }
-      done.add(self);
-
-      const own: Partial<OwnBucket<Input, First & Second, Key>> = target;
-      own[key] = own[key] ?? {};
-      names.add(key);
-
-      addBucketsOf(first, target, names, done);
-      addBucketsOf(second, target, names, done);
-    },
-
     describe: (into, done) => {
       if (done.has(self)) {
         return;
