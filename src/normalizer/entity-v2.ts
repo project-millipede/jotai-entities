@@ -13,8 +13,7 @@ import {
   hasSlotChanges
 } from './schema-plan';
 import type { EntityPlan } from './schema-plan';
-import { assertEntityId } from './utils';
-import { isRecord } from '../utils/guards';
+import { readEntityId } from './utils';
 
 /**
  * The schema of one entity.
@@ -294,14 +293,7 @@ export class EntitySchema<
    *   check is `assertEntityId`.
    */
   getId(input: Input): EntityId | undefined {
-    const id = isRecord(input) ? input['id'] : undefined;
-    if (id === undefined) {
-      return undefined;
-    }
-
-    assertEntityId(this.key, id);
-
-    return id;
+    return readEntityId(this.key, input);
   }
 
   /**

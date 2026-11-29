@@ -1,11 +1,17 @@
+import { planFromFields } from './schema-plan';
 import type {
   BucketPlan,
+  EntityPlan,
   PlanField,
-  PlanNode,
-  TargetBucket
+  PlanNode
 } from './schema-plan';
-import type { Dictionary, EntityId, RelationLink } from './types';
-import { assertEntityId } from './utils';
+import type {
+  Dictionary,
+  EntityId,
+  EntitySchemaNode,
+  RelationLink
+} from './types';
+import { assertEntityId, readEntityId } from './utils';
 import { isRecord } from '../utils/guards';
 
 // ---------------------------------------------------------------------
@@ -33,8 +39,10 @@ export interface SomeStep {
    *
    * 1. It is asked for when a schema is described, not when a step is
    *    created. An entity that leads back to itself is complete by then.
+   * 2. It is a plan node as the plan walk reads it: where it leads to an
+   *    entity, that entity can be asked for its own plan (`createTarget`).
    */
-  node: () => PlanNode<TargetBucket>;
+  node: () => PlanNode;
 }
 
 export interface Typed<
@@ -341,8 +349,8 @@ const listPathsOf = <Pairs extends PairsShape<Pairs>, Needs>(
 // The relation fields of one group, each with its plan node.
 const fieldsOf = <Pairs extends PairsShape<Pairs>, Needs>(
   steps: Steps<Pairs, Needs>
-): PlanField<TargetBucket>[] => {
-  const fields: PlanField<TargetBucket>[] = [];
+): PlanField[] => {
+  const fields: PlanField[] = [];
   for (const field of Object.keys(steps)) {
     if (isKeyOf(steps, field)) {
       fields.push({ field, node: steps[field].node() });
@@ -376,6 +384,58 @@ const addBucketsOf = <Pairs extends PairsShape<Pairs>, Needs>(
       steps[field].addBuckets(target, names, done);
     }
   }
+};
+
+/**
+ * What a plan node of an entity leads to: the entity as the plan walk asks
+ * for it.
+ *
+ * 1. The plan walk asks the thing a node leads to for its bucket, its id
+ *    reader, what it gives for a missing entity, and its plan. An entity
+ *    made by a call gives all four.
+ * 2. The plan is made when it is first asked for, not when the entity is
+ *    created. By then an entity that leads back to itself exists, so a
+ *    circle needs no second move.
+ * 3. The plan is made from the relations the calls stated
+ *    (`planFromFields`). Nothing is worked out from the shape of a
+ *    definition, so there is nothing to compile.
+ * 4. Nothing can change such an entity after it is created. Its lock does
+ *    nothing, and its definition in the other notation is empty.
+ * 5. An id is read with the plan walk's own function. A missing entity
+ *    stays missing, as with a compiled schema.
+ *
+ * @param key - The bucket of the entity.
+ * @param fields - The relations of the entity as a tree, read when the
+ *   plan is first asked for.
+ * @returns The entity, as a plan node can lead to it.
+ *
+ * @example
+ * const target = createTarget('posts', () => fieldsOf(steps));
+ *
+ * target.key;                 // 'posts'
+ * target.getId({ id: 'p1' }); // 'p1'
+ * target.plan.listPaths;      // ['comments']
+ */
+const createTarget = (
+  key: string,
+  fields: () => readonly PlanField[]
+): EntitySchemaNode => {
+  let plan: EntityPlan | undefined;
+
+  const target: EntitySchemaNode = {
+    key,
+    definition: {},
+    getId: input => readEntityId(key, input),
+    fallback: () => undefined,
+    lockDefinition: () => {},
+    get plan() {
+      plan ??= planFromFields(target, target.definition, fields());
+
+      return plan;
+    }
+  };
+
+  return target;
 };
 
 // ---------------------------------------------------------------------
@@ -479,6 +539,8 @@ const createEntity = <
   const built = new WeakMap<object, Map<EntityId, Nested>>();
   // Writing: the input objects this schema has stored in each walk.
   const stored = new WeakMap<object, Map<object, EntityId>>();
+  // What a plan node of this entity leads to.
+  const target = createTarget(key, () => fieldsOf(steps));
 
   const self: Typed<EntityPair<Nested, Key>, Needs, Buckets, Paths, Links> = {
     resolve: (id, source, walk) => {
@@ -567,8 +629,8 @@ const createEntity = <
     // A list of this entity is a list relation, at the path of the list.
     listPaths: place => (place === 'element' ? [''] : []),
 
-    // Where this entity stands, there is a relation to its bucket.
-    node: () => ({ kind: 'single', target: { key } })
+    // Where this entity stands, there is a relation to it.
+    node: () => ({ kind: 'single', target })
   };
 
   return self;
@@ -959,6 +1021,11 @@ const createEntityOfTwo = <
 
   const built = new WeakMap<object, Map<EntityId, Nested>>();
   const stored = new WeakMap<object, Map<object, EntityId>>();
+  // What a plan node of this entity leads to. See `createEntity`.
+  const target = createTarget(key, () => [
+    ...fieldsOf(first),
+    ...fieldsOf(second)
+  ]);
 
   const self: Typed<EntityPair<Nested, Key>, Needs, Buckets, Paths, Links> = {
     resolve: (id, source, walk) => {
@@ -1044,7 +1111,7 @@ const createEntityOfTwo = <
 
     listPaths: place => (place === 'element' ? [''] : []),
 
-    node: () => ({ kind: 'single', target: { key } })
+    node: () => ({ kind: 'single', target })
   };
 
   return self;
@@ -1109,8 +1176,9 @@ export const describeSteps = (
  *    with the bucket it leads to.
  * 2. `listPaths` are the paths of the list relations that are reached
  *    through fields only. They are what `describeSteps` hands out.
- * 3. It is the plan the engine makes of its schemas (`compileSchema`),
- *    with a bucket name where the engine has a schema.
+ * 3. It is the plan the engine makes of its schemas (`compileSchema`).
+ *    Where a relation leads, there is the entity it leads to, which has a
+ *    `key` and a plan of its own.
  *
  * @param roots - The schemas to start from.
  * @returns The plan of every bucket, by bucket name.
@@ -1120,9 +1188,9 @@ export const describeSteps = (
  * planned.get('posts');
  * // { fields: [
  * //     { field: 'author',
- * //       node: { kind: 'single', target: { key: 'users' } } },
+ * //       node: { kind: 'single', target: the entity of `users` } },
  * //     { field: 'comments',
- * //       node: { kind: 'list', target: { key: 'comments' } } }
+ * //       node: { kind: 'list', target: the entity of `comments` } }
  * //   ],
  * //   listPaths: ['comments'] }
  * planned.get('drafts'); // undefined

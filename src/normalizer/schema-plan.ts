@@ -564,9 +564,9 @@ const hasListPath = (slot: RelationSlot): boolean =>
  *
  * 1. It is called by the schema: once when it is locked
  *    (`lockDefinition`), and by `define` on a locked schema, to look at
- *    the definition it was asked for. Nobody else makes a plan.
- * 2. The definition is read once: the tree first, then the slots and the
- *    list paths from that tree.
+ *    the definition it was asked for.
+ * 2. The definition is read once: the tree first (`compileFields`), then
+ *    the slots and the list paths from that tree (`planFromFields`).
  * 3. Only the relations of this entity are in the plan. The entities they
  *    lead to have plans of their own, which are not read here.
  * 4. Nothing is kept here. The schema keeps the plan and hands it out
@@ -587,16 +587,49 @@ const hasListPath = (slot: RelationSlot): boolean =>
 export const compilePlan = (
   schema: EntitySchemaNode,
   definition: EntityDefinition
+): EntityPlan =>
+  planFromFields(schema, definition, compileFields(definition).fields);
+
+/**
+ * planFromFields
+ * --------------
+ * Makes the plan of one entity from its relations as a tree: the slots and
+ * the list paths are read off that tree.
+ *
+ * 1. It is the second half of `compilePlan`. The first half works the tree
+ *    out from a definition, by looking at what kind of thing each entry is.
+ * 2. A tree that is stated, not worked out, needs only this half: a schema
+ *    whose every kind was said by a call (`listOf`, `object`) has its tree
+ *    already.
+ *
+ * @param schema The entity schema the plan is for.
+ * @param definition The definition the plan belongs to.
+ * @param fields The relations of the entity, as a tree.
+ * @returns The plan.
+ *
+ * @example
+ * planFromFields(post, definition, [
+ *   { field: 'author', node: { kind: 'single', target: user } },
+ *   { field: 'comments', node: { kind: 'list', target: comment } }
+ * ]);
+ * // { schema: post, definition,
+ * //   slots: [author single, comments list],
+ * //   fields: [author single, comments list],
+ * //   listPaths: ['comments'] }
+ */
+export const planFromFields = (
+  schema: EntitySchemaNode,
+  definition: EntityDefinition,
+  fields: readonly PlanField[]
 ): EntityPlan => {
-  const tree = compileFields(definition);
   const slots: RelationSlot[] = [];
-  collectSlots(tree, [], slots);
+  collectSlots({ kind: 'fields', fields }, [], slots);
 
   return {
     schema,
     definition,
     slots,
-    fields: tree.fields,
+    fields,
     listPaths: slots.filter(hasListPath).map(slot => slot.path)
   };
 };

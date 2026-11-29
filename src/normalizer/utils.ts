@@ -5,6 +5,7 @@ import type {
   ArraySchemaNode,
   SchemaNode
 } from './types';
+import { isRecord } from '../utils/guards';
 import { describeValueKind } from '../utils/type-utils';
 
 /**
@@ -115,4 +116,35 @@ export const isArraySchema = (schema: SchemaNode): schema is ArraySchemaNode => 
  */
 export const nonNullable = <T>(item: T): item is NonNullable<T> => {
   return item !== undefined && item !== null;
+};
+
+/**
+ * Reads the id of an entity from its `id` property.
+ *
+ * 1. No `id` property: `undefined`, and the entity is not stored.
+ * 2. An `id` that is not a string, or the empty string: a `TypeError` that
+ *    names the bucket (`assertEntityId`).
+ *
+ * @param entityKey - The bucket of the entity, for the message.
+ * @param input - The entity as it was handed in.
+ * @returns The id, or `undefined` when there is none.
+ * @throws {TypeError} When the id is not a non-empty string.
+ *
+ * @example
+ * readEntityId('users', { id: 'u1', name: 'Ada' }); // 'u1'
+ * readEntityId('users', { name: 'Ada' });           // undefined
+ * readEntityId('users', { id: 7 });                 // TypeError
+ */
+export const readEntityId = (
+  entityKey: string,
+  input: unknown
+): EntityId | undefined => {
+  const id = isRecord(input) ? input['id'] : undefined;
+  if (id === undefined) {
+    return undefined;
+  }
+
+  assertEntityId(entityKey, id);
+
+  return id;
 };
