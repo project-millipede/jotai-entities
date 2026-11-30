@@ -8,7 +8,7 @@ import type {
 } from './types';
 
 import { isFreeOfEntities } from './conformance';
-import { walkEntity } from './entity-walk';
+import { walkEntity, walkFields } from './entity-walk';
 import type { EntityWalk, OpenedEntity } from './entity-walk';
 import { prepareRoot } from './schema-plan';
 import type { PlanField, PlanNode } from './schema-plan';
@@ -334,24 +334,29 @@ export class Normalizer implements EntityWalk<object, EntityId> {
    * A plain object: follows the plan into every field the schema names.
    *
    * 1. The object that comes back is a copy. The input is not written to.
-   * 2. A field whose value comes back as `undefined` is removed from the
-   *    copy: a relation that is not there, or an object without an `id`.
+   * 2. A field is walked when the object has it, and no key is added or
+   *    removed. It is the rule of the entity step, and the same function
+   *    (`walkFields`).
    *
    * @param input The plain object.
    * @param fields The fields the schema names, each with its plan node.
    * @returns The copy, with the entities in those fields replaced by ids.
    *
    * @example
-   * // meta: { editors: [user], reviewer: user }
-   * followFields(
-   *   {
-   *     text: 'checked',
-   *     editors: [{ id: 'u2' }],
-   *     reviewer: { name: 'No id' }
-   *   },
-   *   fieldsOfMeta
-   * );
-   * // { text: 'checked', editors: ['u2'] }
+   * type User = { id: string; name: string };
+   * type Meta = { text: string; editors: User[] };
+   *
+   * const user = schema<User>().entity('users');
+   *
+   * // A plain object: it has no id and no bucket of its own.
+   * const meta: Meta = {
+   *   text: 'checked',
+   *   editors: [{ id: 'u2', name: 'Bob' }]
+   * };
+   *
+   * const { result } = normalize(meta, { editors: [user] });
+   * // result: { text: 'checked', editors: ['u2'] }
+   * // `meta` still holds the entity: the result is a copy
    */
   followFields(
     input: EntityFields,
@@ -359,16 +364,8 @@ export class Normalizer implements EntityWalk<object, EntityId> {
   ): EntityFields {
     const result: EntityFields = { ...input };
 
-    for (const { field, node } of fields) {
-      // RECURSION: every field the schema names.
-      const value = this.follow(input[field], node);
-
-      if (value === undefined) {
-        delete result[field];
-      } else {
-        result[field] = value;
-      }
-    }
+    // RECURSION: every field the schema names and the object has.
+    walkFields(this, result, fields);
 
     return result;
   }

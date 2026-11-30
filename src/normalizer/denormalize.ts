@@ -10,7 +10,7 @@ import type {
 } from './types';
 
 import { isFreeOfIds } from './conformance';
-import { walkEntity } from './entity-walk';
+import { walkEntity, walkFields } from './entity-walk';
 import type { EntityWalk, OpenedEntity } from './entity-walk';
 import { prepareRoot } from './schema-plan';
 import type { PlanField, PlanNode } from './schema-plan';
@@ -300,15 +300,24 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
    * 1. A value that is not an object is left as it is.
    * 2. The object that comes back is a copy. The stored data is not
    *    written to.
+   * 3. A field is walked when the object has it, and no key is added or
+   *    removed. It is the rule of the entity step, and the same function
+   *    (`walkFields`).
    *
    * @param input The value declared to be a plain object.
    * @param fields The fields the schema names, each with its plan node.
    * @returns The copy, with the ids in those fields replaced by entities.
    *
    * @example
-   * // meta: { editors: [user] }, stored: users.u2 = { id: 'u2' }
-   * followFields({ text: 'checked', editors: ['u2'] }, fieldsOfMeta);
-   * // { text: 'checked', editors: [{ id: 'u2' }] }
+   * type User = { id: string; name: string };
+   *
+   * const user = schema<User>().entity('users');
+   *
+   * const stored = { users: { u2: { id: 'u2', name: 'Bob' } } };
+   * const meta = { text: 'checked', editors: ['u2'] };
+   *
+   * denormalize(meta, { editors: [user] }, stored);
+   * // { text: 'checked', editors: [{ id: 'u2', name: 'Bob' }] }
    */
   followFields(input: unknown, fields: readonly PlanField[]): unknown {
     // RECURSION ENDS: a value that is not an object has nothing inside to
@@ -319,14 +328,8 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
 
     const result: EntityFields = { ...input };
 
-    for (const { field, node } of fields) {
-      // RECURSION ENDS for a field that is `null` or missing: it is left
-      // as it is.
-      if (result[field] != null) {
-        // RECURSION: every field the schema names.
-        result[field] = this.follow(result[field], node);
-      }
-    }
+    // RECURSION: every field the schema names and the object has.
+    walkFields(this, result, fields);
 
     return result;
   }

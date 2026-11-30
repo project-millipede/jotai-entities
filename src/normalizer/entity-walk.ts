@@ -1,4 +1,4 @@
-import type { PlanNode } from './schema-plan';
+import type { PlanField, PlanNode } from './schema-plan';
 import type { EntityFields, EntitySchemaNode } from './types';
 import { readVisit, rememberVisit } from './visit-cache';
 import type { VisitCache } from './visit-cache';
@@ -18,6 +18,9 @@ import type { VisitCache } from './visit-cache';
 // Steps 1, 3 and 4 are the recursion. They are written once, in
 // `walkEntity`. Steps 2 and 5 are what makes a walk `normalize` or
 // `denormalize`; each walk supplies them (`EntityWalk`).
+//
+// Step 4 is a function of its own, `walkFields`: a plain object with
+// relations inside goes deeper the same way, and uses it too.
 
 /**
  * OpenedEntity<Remembered>
@@ -46,6 +49,33 @@ export type OpenedEntity<Remembered> = {
 };
 
 /**
+ * Walk
+ * ----
+ * What `walkFields` needs from a walk: its way of going one level deeper.
+ *
+ * 1. What `follow` puts in place of a value is what makes a walk
+ *    `normalize` or `denormalize`.
+ * 2. The walk looks at the value itself before it hands it back.
+ *
+ * @example
+ * // normalize:   `follow` puts an id in place of an entity,
+ * //              and looks that no entity is left
+ * // denormalize: `follow` puts an entity in place of an id,
+ * //              and looks that no id is left
+ */
+export interface Walk {
+  /**
+   * Goes one level deeper: follows the plan into the value of a field.
+   * The walk looks at the value itself before it hands it back.
+   *
+   * @param value The value of a field the definition names.
+   * @param node The plan node of the schema declared for that field.
+   * @returns What the walk puts in place of the value.
+   */
+  follow(value: unknown, node: PlanNode): unknown;
+}
+
+/**
  * EntityWalk<Item, Remembered>
  * ----------------------------
  * What a walk has to supply so that `walkEntity` can do the entity step
@@ -55,7 +85,8 @@ export type OpenedEntity<Remembered> = {
  *    the walks: what an entity is on the way in, and what is done with it
  *    on the way out.
  * 2. `cache` and `follow` are what the shared recursion needs from the
- *    walk: its memory, and its way of going one level deeper.
+ *    walk: its memory, and its way of going one level deeper. `follow`
+ *    comes with `Walk`.
  *
  * Type parameters:
  * - `Item`: what stands for an entity before it is opened. The input
@@ -67,19 +98,9 @@ export type OpenedEntity<Remembered> = {
  * // normalize:   EntityWalk<object, EntityId>
  * // denormalize: EntityWalk<EntityId, EntityFields>
  */
-export interface EntityWalk<Item, Remembered> {
+export interface EntityWalk<Item, Remembered> extends Walk {
   /** The visits of the running walk, by schema and item. */
   cache: VisitCache<Item, Remembered>;
-
-  /**
-   * Goes one level deeper: follows the plan into the value of a field.
-   * The walk looks at the value itself before it hands it back.
-   *
-   * @param value The value of a field the definition names.
-   * @param node The plan node of the schema declared for that field.
-   * @returns What the walk puts in place of the value.
-   */
-  follow(value: unknown, node: PlanNode): unknown;
 
   /**
    * Step 2: opens an entity. `undefined` means there is none, and the
@@ -109,6 +130,56 @@ export interface EntityWalk<Item, Remembered> {
 }
 
 /**
+ * Goes one level deeper, once per relation field: the one place where a
+ * walk goes from an object into the relations it holds.
+ *
+ * 1. THE RULE: a field is walked when the object has it, whatever it
+ *    holds, and is not touched when the object does not have it. No key
+ *    is added and no key is removed.
+ * 2. The rule is the same for an entity and for a plain object, in
+ *    `normalize` and in `denormalize`: all of them call this function.
+ * 3. The object handed in is written to. The caller hands in a copy.
+ * 4. Each value is looked at before it is put into its place. `follow`
+ *    does that itself; nothing is left to do here.
+ *
+ * @param walk The walk that reached the object.
+ * @param copy The working copy whose relation fields are replaced.
+ * @param fields The relation fields the plan names, each with its node.
+ *
+ * @example
+ * type User = { id: string; name: string };
+ * type Post = { id: string; author?: User; reviewer?: User };
+ *
+ * const user = schema<User>().entity('users');
+ * const post = schema<Post>().entity('posts', {
+ *   author: user,
+ *   reviewer: user
+ * });
+ *
+ * // This post has `author` and does not have `reviewer`.
+ * const input: Post = { id: 'p1', author: { id: 'u1', name: 'Ada' } };
+ *
+ * const { entities } = normalize(input, post);
+ * // entities.posts: { p1: { id: 'p1', author: 'u1' } }
+ * // `author` was walked, and no key `reviewer` was added
+ */
+export const walkFields = (
+  walk: Walk,
+  copy: EntityFields,
+  fields: readonly PlanField[]
+): void => {
+  // RECURSION ENDS here for an object without relations: the loop has no
+  // entries.
+  for (const { field, node } of fields) {
+    // RECURSION ENDS for a relation field the object does not have.
+    if (Object.hasOwn(copy, field)) {
+      // RECURSION: one level deeper, into the value of the relation.
+      copy[field] = walk.follow(copy[field], node);
+    }
+  }
+};
+
+/**
  * The entity step of a walk, and the one place where a walk goes from an
  * entity into its relations.
  *
@@ -118,9 +189,9 @@ export interface EntityWalk<Item, Remembered> {
  * 2. The entity is remembered BEFORE its relations are walked. A relation
  *    that leads back to it then ends at point 1. Remembered after the
  *    loop, the walk would never return.
- * 3. Every relation field the copy has is walked, one level deeper. Which
- *    fields those are is read from the plan the schema carries
- *    (`schema.plan`), not worked out here.
+ * 3. Every relation field the copy has is walked, one level deeper
+ *    (`walkFields`). Which fields those are is read from the plan the
+ *    schema carries (`schema.plan`), not worked out here.
  * 4. Nothing ends the walk by depth: a chain of a few thousand entities,
  *    each inside the one before, exhausts the call stack.
  *
@@ -187,15 +258,8 @@ export const walkEntity = <Item, Remembered>(
   // depends on it.
   rememberVisit(walk.cache, schema, item, remembered);
 
-  // RECURSION ENDS here for an entity without relations: the loop has no
-  // entries.
-  for (const { field, node } of schema.plan.fields) {
-    // RECURSION ENDS for a relation field the entity does not have.
-    if (Object.hasOwn(copy, field)) {
-      // RECURSION: one level deeper, into the value of the relation.
-      copy[field] = walk.follow(copy[field], node);
-    }
-  }
+  // RECURSION: one level deeper, into every relation field the copy has.
+  walkFields(walk, copy, schema.plan.fields);
 
   walk.closeEntity(copy, remembered, schema);
 
