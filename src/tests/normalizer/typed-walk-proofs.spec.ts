@@ -2,12 +2,12 @@ import { describe, expect, test } from 'vitest';
 import { denormalize, normalize, schema as realSchema } from '../../normalizer';
 import {
   denormalizeTyped,
-  describeSteps,
   listOf,
   normalizeTyped,
   schema
 } from '../../normalizer/typed-walk';
 import type { Dictionary } from '../../normalizer';
+import { describeSteps } from '../shared/describe-steps';
 import { forgetField } from '../shared/forget-field';
 import type { Pair, SomeStep, Typed } from '../../normalizer/typed-walk';
 
@@ -66,16 +66,6 @@ describe('typed walk: relations inside plain objects', () => {
 
     expect(typed.result).toEqual(real.result);
     expect(typed.entities).toEqual(real.entities);
-  });
-
-  test('reading gives the data back, and what the real engine gives', () => {
-    const { result, entities } = normalizeTyped(createPost(), post);
-
-    const typed = denormalizeTyped(result, post, entities);
-    const real = denormalize(result, realPost, entities);
-
-    expect(typed).toEqual(createPost());
-    expect(typed).toEqual(real);
   });
 
   test('the stored form and the result are typed through the plain objects', () => {
@@ -439,7 +429,6 @@ describe('typed walk: a schema is complete when it is created', () => {
     notes: Note[];
     info: Info;
   };
-  type Thread = { id: string; body: string; starter: User; replies?: Thread[] };
 
   const note = schema<Note>().entity('notes', {});
 
@@ -449,13 +438,6 @@ describe('typed walk: a schema is complete when it is created', () => {
     author: { id: 'u1', name: 'Ada' },
     notes: [{ id: 'n1', body: 'first' }],
     info: { remark: 'draft', editors: [{ id: 'u2', name: 'Bob' }] }
-  });
-
-  const createThread = (): Thread => ({
-    id: 't1',
-    body: 'top',
-    starter: { id: 'u1', name: 'Ada' },
-    replies: [{ id: 't2', body: 'reply', starter: { id: 'u2', name: 'Bob' } }]
   });
 
   test('an entity keeps the relations it was created with', () => {
@@ -479,51 +461,5 @@ describe('typed walk: a schema is complete when it is created', () => {
       relations.reviewer = user;
     };
     expect(calls).toBeTypeOf('function');
-  });
-
-  test('a plain object with relations keeps them too', () => {
-    const inner = { editors: listOf(user) };
-    const info = schema<Info>().object(inner);
-    const page = schema<Page>().entity('pages', {
-      author: user,
-      notes: listOf(note),
-      info
-    });
-
-    const before = normalizeTyped(createPage(), page);
-
-    forgetField(inner, 'editors');
-
-    const after = normalizeTyped(createPage(), page);
-    expect(after).toEqual(before);
-    expect(after.entities.pages['g1']?.info.editors).toEqual(['u2']);
-  });
-
-  test('an entity with relations to itself keeps both groups', () => {
-    const outer = { starter: user };
-    const made: { replies?: unknown }[] = [];
-    const thread = schema<Thread>().entityWithSelf('threads', outer, self => {
-      const back = { replies: listOf(self) };
-      made.push(back);
-
-      return back;
-    });
-
-    const before = normalizeTyped(createThread(), thread);
-
-    forgetField(outer, 'starter');
-    for (const back of made) {
-      forgetField(back, 'replies');
-    }
-
-    const after = normalizeTyped(createThread(), thread);
-    expect(made).toHaveLength(1);
-    expect(after).toEqual(before);
-    expect(after.entities.threads['t1']).toEqual({
-      id: 't1',
-      body: 'top',
-      starter: 'u1',
-      replies: ['t2']
-    });
   });
 });

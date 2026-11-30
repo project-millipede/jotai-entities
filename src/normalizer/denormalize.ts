@@ -9,6 +9,7 @@ import type {
   SchemaNode
 } from './types';
 
+import { isFreeOfIds } from './conformance';
 import { walkEntity } from './entity-walk';
 import type { EntityWalk, OpenedEntity } from './entity-walk';
 import { prepareRoot } from './schema-plan';
@@ -141,6 +142,34 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
   closeEntity(): void {}
 
   /**
+   * Whether every place this walk filled holds what the plan says.
+   *
+   * 1. It starts as `true` and is set to `false` by `checkPlace`, never
+   *    back.
+   * 2. `denormalize` hands its result on only while it is `true`.
+   */
+  sound = true;
+
+  /**
+   * Looks at a value in the moment the walk puts it into its place.
+   *
+   * 1. It is called where a value is put in: by the shared entity step, by
+   *    the step for a plain object, by the step for a list that is gone
+   *    through, and once for the result.
+   * 2. `follow` works the value out; this looks at what came back. The two
+   *    are separate, so a `follow` that leaves an id where an entity belongs
+   *    is noticed.
+   *
+   * @param value - What the walk is about to leave at the place.
+   * @param node - What the plan says about the place.
+   */
+  checkPlace(value: unknown, node: PlanNode): void {
+    if (!isFreeOfIds(value, node)) {
+      this.sound = false;
+    }
+  }
+
+  /**
    * Follows one plan node into the value at that place. The kind of the
    * node says what the value is declared to be.
    *
@@ -240,7 +269,12 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
     }
 
     // RECURSION: every element of the list.
-    return input.map(value => this.follow(value, element));
+    return input.map(value => {
+      const followed = this.follow(value, element);
+      this.checkPlace(followed, element);
+
+      return followed;
+    });
   }
 
   /**
@@ -274,6 +308,7 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
       if (result[field] != null) {
         // RECURSION: every field the schema names.
         result[field] = this.follow(result[field], node);
+        this.checkPlace(result[field], node);
       }
     }
 
@@ -286,26 +321,95 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
 // ============================================================================
 
 /**
- * The public denormalize function remains generic `<S>` to provide perfect
- * autocomplete and strict type-safety for the developer using your library.
+ * Whether what the walk handed back is the data the caller is promised.
  *
- * THE BOUNDARY:
- * Same construction as `normalize`. The overload carries the types computed
- * from the schema; the implementation signature describes the runtime values
- * the traversal works on. Nothing can prove the two agree for every `S`, so
- * they are stated side by side instead of forced together with a cast.
+ * 1. `ExtractInputType<S>` is worked out from the type of the schema. The
+ *    walk works on run-time values, so the compiler cannot see that the two
+ *    agree.
+ * 2. What can be seen at run time is checked: the walk looks at every
+ *    value in the moment it puts it into its place (`checkPlace`), and
+ *    says whether no id was left where the plan says an entity stands.
+ * 3. The compiler takes this guard at its word. The word is backed by that
+ *    check, on every call.
+ *
+ * @param output - What the walk handed back.
+ * @param sound - Whether every place the walk filled held what the plan
+ *   says.
+ * @returns Whether the output is what the plan says.
+ */
+const isDenormalizedData = <S extends SchemaNode>(
+  output: unknown,
+  sound: boolean
+): output is ExtractInputType<S> => sound;
+
+/**
+ * Denormalizes a result along a schema: every id is exchanged for its
+ * entity, read from the buckets.
+ *
+ * 1. The caller gets the type worked out from the schema.
+ * 2. The function has one signature. What the walk hands back is given the
+ *    caller's type by a check the walk makes as it goes
+ *    (`isDenormalizedData`), not by an overload and not by a cast.
+ * 3. `entities` is handed to the walk as it is: `NormalizedEntities` states
+ *    that it is `Entities`.
+ *
+ * @param input - The result of `normalize`: an id, a list of ids, or a
+ *   plain object that holds them.
+ * @param schema - The schema that describes it.
+ * @param entities - The buckets to read from.
+ * @returns The nested data, typed from the schema.
+ * @throws {TypeError} When the walk handed back data its plan does not
+ *   describe.
+ *
+ * @example
+ * const back = denormalize('p1', post, entities);
+ * // back.author.name => 'Ada'
  */
 export function denormalize<S extends SchemaNode>(
   input: NormalizedResult<ExtractInputType<S>, S>,
   schema: S,
-  entities: NormalizedEntities<S> // <-- The developer sees perfect autocomplete here
-): ExtractInputType<S>;
-export function denormalize(
-  input: unknown,
-  schema: SchemaNode,
-  entities: Entities
-): unknown {
+  entities: NormalizedEntities<S>
+): ExtractInputType<S> {
   // The root is prepared at its first use and found again afterwards:
   // nothing is compiled from the second call on.
-  return new Denormalizer(entities).follow(input, prepareRoot(schema));
+  const root = prepareRoot(schema);
+  const walked = denormalizeFrom(input, root, entities);
+  const output: unknown = walked.output;
+
+  if (!isDenormalizedData<S>(output, walked.sound)) {
+    throw new TypeError(
+      'denormalize: the walk handed back data that its plan does not describe.'
+    );
+  }
+
+  return output;
+}
+
+/**
+ * Runs one walk over a result, from a compiled root.
+ *
+ * 1. Every call has a walk of its own: its own memory of visits.
+ * 2. The result is looked at like every other place the walk fills.
+ *
+ * @param input The result to read: an id, a list of ids, or a plain
+ *   object that holds them.
+ * @param root The plan node of the root schema.
+ * @param entities The buckets to read from.
+ * @returns The nested data, and whether every place the walk filled held
+ *   what the plan says.
+ *
+ * @example
+ * denormalizeFrom('u1', { kind: 'single', target: user }, entities);
+ * // { output: { id: 'u1', name: 'Ada' }, sound: true }
+ */
+export function denormalizeFrom(
+  input: unknown,
+  root: PlanNode,
+  entities: Entities
+): { output: unknown; sound: boolean } {
+  const walker = new Denormalizer(entities);
+  const output: unknown = walker.follow(input, root);
+  walker.checkPlace(output, root);
+
+  return { output, sound: walker.sound };
 }

@@ -172,7 +172,7 @@ export interface EntitySchemaNode<
   readonly key: Key;
   readonly definition: Definition;
 
-  getId(input: Input): EntityId | undefined;
+  getId(input: Input): EntityId;
   fallback(id: EntityId): object | undefined;
   /**
    * Locks the definition and compiles its plan: `define` may repeat its

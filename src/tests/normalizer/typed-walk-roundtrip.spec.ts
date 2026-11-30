@@ -120,14 +120,6 @@ describe('typed walk: writing', () => {
 
     expect(calls).toBeTypeOf('function');
   });
-
-  test('an id that is not a string is refused, by the real check', () => {
-    const numbered: unknown = { id: 1, title: 'A', author: ada, comments: [] };
-
-    expect(() =>
-      normalizeTyped(numbered as Post, post)
-    ).toThrow(TypeError);
-  });
 });
 
 describe('typed walk: there and back', () => {

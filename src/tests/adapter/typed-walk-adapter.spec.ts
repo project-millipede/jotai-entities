@@ -5,8 +5,9 @@ import { createTypedGraphAdapter } from '../../adapter/core/typed-walk-bound';
 import { createRelationResolver } from '../../adapter/common/schema-relations';
 import { schema as realSchema } from '../../normalizer';
 import type { Dictionary } from '../../normalizer';
-import { describeSteps, listOf, schema } from '../../normalizer/typed-walk';
+import { listOf, schema } from '../../normalizer/typed-walk';
 import type { Pair, Typed } from '../../normalizer/typed-walk';
+import { describeSteps } from '../shared/describe-steps';
 
 /**
  * The adapter on top of typed steps, held against the adapter on top of

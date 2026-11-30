@@ -7,6 +7,7 @@ import type {
   SchemaNode
 } from './types';
 
+import { isFreeOfEntities } from './conformance';
 import { walkEntity } from './entity-walk';
 import type { EntityWalk, OpenedEntity } from './entity-walk';
 import { prepareRoot } from './schema-plan';
@@ -105,6 +106,34 @@ export class Normalizer implements EntityWalk<object, EntityId> {
   cache: NormalizeVisits = new Map();
 
   /**
+   * Whether every place this walk filled holds what the plan says.
+   *
+   * 1. It starts as `true` and is set to `false` by `checkPlace`, never
+   *    back.
+   * 2. `normalize` hands its result on only while it is `true`.
+   */
+  sound = true;
+
+  /**
+   * Looks at a value in the moment the walk puts it into its place.
+   *
+   * 1. It is called where a value is put in: by the shared entity step, by
+   *    the step for a plain object, by the step for a list that is gone
+   *    through, and once for the result.
+   * 2. `follow` works the value out; this looks at what came back. The two
+   *    are separate, so a `follow` that leaves an entity where an id belongs
+   *    is noticed.
+   *
+   * @param value - What the walk is about to leave at the place.
+   * @param node - What the plan says about the place.
+   */
+  checkPlace(value: unknown, node: PlanNode): void {
+    if (!isFreeOfEntities(value, node)) {
+      this.sound = false;
+    }
+  }
+
+  /**
    * Stores an entity in the bucket named by the schema's key.
    */
   addEntity(schema: EntitySchemaNode, id: EntityId, processedEntity: object) {
@@ -116,33 +145,26 @@ export class Normalizer implements EntityWalk<object, EntityId> {
    * Opens an entity of the input: reads its id and makes the copy whose
    * relations the walk replaces by ids.
    *
-   * 1. An object without an `id` is not an entity. The branch ends and
-   *    nothing is stored.
+   * 1. An entity has an id. An object without one is refused: the schema
+   *    says an entity belongs here, so the object is one.
    * 2. The copy is new, so that the input is not written to. It carries the
    *    checked id.
    * 3. What is remembered for the object is its id.
    *
    * @param input The entity as it appears in the input.
    * @param schema The entity schema it was reached through.
-   * @returns The copy and the id, or `undefined` for an object without an
-   *   `id`.
+   * @returns The copy and the id.
+   * @throws {TypeError} When the object has no id, or one that is not a
+   *   non-empty string.
    *
    * @example
    * openEntity({ id: 'c1', body: 'First' }, commentSchema);
    * // { copy: { id: 'c1', body: 'First' }, remembered: 'c1' }
    * openEntity({ body: 'no id' }, commentSchema);
-   * // undefined
+   * // TypeError: Entity "comments": the id must be a string, got undefined.
    */
-  openEntity(
-    input: object,
-    schema: EntitySchemaNode
-  ): OpenedEntity<EntityId> | undefined {
+  openEntity(input: object, schema: EntitySchemaNode): OpenedEntity<EntityId> {
     const id = schema.getId(input);
-
-    // RECURSION ENDS: an object without an `id` is not an entity.
-    if (id === undefined) {
-      return undefined;
-    }
 
     return { copy: { ...input, id }, remembered: id };
   }
@@ -284,7 +306,12 @@ export class Normalizer implements EntityWalk<object, EntityId> {
     }
 
     // RECURSION: every element of the list.
-    return values.map(value => this.follow(value, element));
+    return values.map(value => {
+      const followed = this.follow(value, element);
+      this.checkPlace(followed, element);
+
+      return followed;
+    });
   }
 
   /**
@@ -319,6 +346,7 @@ export class Normalizer implements EntityWalk<object, EntityId> {
     for (const { field, node } of fields) {
       // RECURSION: every field the schema names.
       const value = this.follow(input[field], node);
+      this.checkPlace(value, node);
 
       if (value === undefined) {
         delete result[field];
@@ -345,26 +373,77 @@ type NormalizedOutput = {
 };
 
 /**
- * The public normalize function remains fully generic to provide perfect
- * autocomplete and strict type-safety for the developer using your library.
+ * What one walk hands back: its output, and whether every place it filled
+ * held what the plan says.
+ */
+type WalkedOutput = {
+  output: NormalizedOutput;
+  sound: boolean;
+};
+
+/**
+ * Whether what the walk handed back is the data the caller is promised.
  *
- * THE BOUNDARY:
- * `NormalizedData<I, S>` is computed from the schema's type, while the
- * traversal below works on runtime values. No expression can prove that the
- * two agree for every `I` and `S`, so the function is declared twice: the
- * overload is what callers see, the implementation signature is what the body
- * is checked against. This is the one place where the normalizer's types are
- * asserted instead of derived, and it stops the compiler from trying to
- * calculate the recursive depth of `S` (`ts(2321)` / `ts(2589)`).
+ * 1. `NormalizedData<I, S>` is worked out from the type of the schema. The
+ *    walk works on run-time values, so the compiler cannot see that the two
+ *    agree.
+ * 2. What can be seen at run time is checked: the walk looks at every
+ *    value in the moment it puts it into its place (`checkPlace`), and
+ *    says whether all of them held what the plan says.
+ * 3. The compiler takes this guard at its word. The word is backed by that
+ *    check, on every call.
+ *
+ * @param output - What the walk handed back.
+ * @param sound - Whether every place the walk filled held what the plan
+ *   says.
+ * @returns Whether the output is what the plan says.
+ */
+const isNormalizedData = <I extends object, S extends SchemaNode>(
+  output: unknown,
+  sound: boolean
+): output is NormalizedData<I, S> => sound;
+
+/**
+ * Normalizes an input along a schema: every entity is stored once, in the
+ * bucket of its schema, and every relation holds an id.
+ *
+ * 1. The caller gets the type worked out from the schema.
+ * 2. The function has one signature. What the walk hands back is given the
+ *    caller's type by a check the walk makes as it goes
+ *    (`isNormalizedData`), not by an overload and not by a cast.
+ *
+ * @param input - The nested data.
+ * @param schema - The schema that describes it.
+ * @returns The result and the buckets, typed from the schema.
+ * @throws {TypeError} When the walk handed back data its plan does not
+ *   describe.
+ *
+ * @example
+ * const { result, entities } = normalize(
+ *   { id: 'p1', title: 'Hello', author: { id: 'u1', name: 'Ada' } },
+ *   post
+ * );
+ * // result                        => 'p1'
+ * // entities.posts['p1']?.author  => 'u1'
+ * // entities.users['u1']?.name    => 'Ada'
  */
 export function normalize<I extends object, S extends SchemaNode>(
   input: I,
   schema: S
-): NormalizedData<I, S>;
-export function normalize(input: object, schema: SchemaNode): NormalizedOutput {
+): NormalizedData<I, S> {
   // The root is prepared at its first use and found again afterwards:
   // nothing is compiled from the second call on.
-  return normalizeFrom(input, prepareRoot(schema));
+  const root = prepareRoot(schema);
+  const walked = normalizeFrom(input, root);
+  const output: unknown = walked.output;
+
+  if (!isNormalizedData<I, S>(output, walked.sound)) {
+    throw new TypeError(
+      'normalize: the walk handed back data that its plan does not describe.'
+    );
+  }
+
+  return output;
 }
 
 /**
@@ -374,15 +453,24 @@ export function normalize(input: object, schema: SchemaNode): NormalizedOutput {
  *    of visits.
  * 2. An input that is not an object is refused.
  *
+ * 3. The result is looked at like every other place the walk fills.
+ *
  * @param input The input to take apart.
  * @param root The plan node of the root schema.
- * @returns The buckets of entities and the normalized form of the input.
+ * @returns The buckets of entities and the normalized form of the input,
+ *   and whether every place the walk filled held what the plan says.
  *
  * @example
  * normalizeFrom({ id: 'u1', name: 'Ada' }, { kind: 'single', target: user });
- * // { result: 'u1', entities: { users: { u1: { id: 'u1', name: 'Ada' } } } }
+ * // {
+ * //   output: {
+ * //     result: 'u1',
+ * //     entities: { users: { u1: { id: 'u1', name: 'Ada' } } }
+ * //   },
+ * //   sound: true
+ * // }
  */
-function normalizeFrom(input: object, root: PlanNode): NormalizedOutput {
+export function normalizeFrom(input: unknown, root: PlanNode): WalkedOutput {
   if (!input || typeof input !== 'object') {
     throw new Error(
       `Unexpected input given to normalize. Expected type to be "object", found "${
@@ -393,9 +481,10 @@ function normalizeFrom(input: object, root: PlanNode): NormalizedOutput {
 
   const visitor = new Normalizer();
   const result = visitor.follow(input, root);
+  visitor.checkPlace(result, root);
 
   return {
-    entities: visitor.entities,
-    result
+    output: { entities: visitor.entities, result },
+    sound: visitor.sound
   };
 }

@@ -13,8 +13,7 @@ import {
   hasSlotChanges
 } from './schema-plan';
 import type { EntityPlan } from './schema-plan';
-import { assertEntityId } from './utils';
-import { isRecord } from '../utils/guards';
+import { readEntityId } from './utils';
 
 /**
  * The schema of one entity.
@@ -286,22 +285,15 @@ export class EntitySchema<
   /**
    * Extracts the entity's ID from the "id" property.
    *
-   * - No `id` property: `undefined`, and the entity is not stored.
+   * - No `id` property: throws a `TypeError`. An entity has an id.
    * - An `id` that is not a string: throws a `TypeError`. `schema<T>()`
    *   already rejects such a data type, so this catches data the compiler
    *   does not check, such as parsed JSON.
    * - An `id` that is the empty string: throws a `TypeError` as well. The
    *   check is `assertEntityId`.
    */
-  getId(input: Input): EntityId | undefined {
-    const id = isRecord(input) ? input['id'] : undefined;
-    if (id === undefined) {
-      return undefined;
-    }
-
-    assertEntityId(this.key, id);
-
-    return id;
+  getId(input: Input): EntityId {
+    return readEntityId(this.key, input);
   }
 
   /**

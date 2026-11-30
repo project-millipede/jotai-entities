@@ -4,14 +4,11 @@ import { createSchemaBoundGraphAdapter } from '../../adapter';
 import { createTypedGraphAdapter } from '../../adapter/core/typed-walk-bound';
 import { createRelationResolver } from '../../adapter/common/schema-relations';
 import { schema as realSchema } from '../../normalizer';
-import type {
-  PlanField,
-  PlanNode,
-  TargetBucket
-} from '../../normalizer/schema-plan';
-import { listOf, planSteps, schema } from '../../normalizer/typed-walk';
+import type { PlanField, PlanNode } from '../../normalizer/schema-plan';
+import { listOf, schema } from '../../normalizer/typed-walk';
 import type { Pair, Typed } from '../../normalizer/typed-walk';
 import { isArray, isPlainObject, isRecord } from '../../utils/guards';
+import { planSteps } from '../shared/describe-steps';
 
 /**
  * The linked read on the adapter of typed steps.
@@ -132,15 +129,12 @@ const createReal = () => {
  * that the plan of typed steps and the plan of real schemas can be held
  * against each other. A target is written by its bucket name.
  */
-const outline = (
-  fields: readonly PlanField<TargetBucket>[],
-  indent = ''
-): string =>
+const outline = (fields: readonly PlanField[], indent = ''): string =>
   fields
     .map(({ field, node }) => `${indent}${field} ${outlineNode(node, indent)}`)
     .join('\n');
 
-const outlineNode = (node: PlanNode<TargetBucket>, indent: string): string => {
+const outlineNode = (node: PlanNode, indent: string): string => {
   switch (node.kind) {
     case 'single':
       return `single -> ${node.target.key}`;

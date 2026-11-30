@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
+import { createPlanResolver } from '../../adapter/common/schema-relations';
 import { schema } from '../../normalizer';
-import { compileSchema } from '../../normalizer/schema-plan';
+import { prepareRoot } from '../../normalizer/schema-plan';
 import type { EntityPlan } from '../../normalizer/schema-plan';
 import type { EntitySchemaNode } from '../../normalizer/types';
 
@@ -10,8 +11,8 @@ import type { EntitySchemaNode } from '../../normalizer/types';
  *
  * 1. `schema.plan` is the plan of one entity schema: its relation slots.
  *    It is there once the schema is locked.
- * 2. `compileSchema` gives the plans of every bucket that can be reached
- *    from a root schema, by bucket name.
+ * 2. `createPlanResolver` gives the plan of every bucket that can be
+ *    reached from the roots, by bucket name.
  * 3. A plan belongs to one definition object: the one the schema had
  *    when it was locked (`plan-on-schema.spec.ts`).
  */
@@ -223,74 +224,76 @@ describe('plan: a plan belongs to one definition', () => {
   });
 });
 
-describe('compileSchema: the plans of every bucket a root reaches', () => {
+describe('createPlanResolver: the plans of every bucket a root reaches', () => {
   test('every bucket reachable from a list root is known', () => {
     const { user, comment, post } = createSchemas();
 
-    const plan = compileSchema([[post]]);
+    const resolver = createPlanResolver([prepareRoot([post])]);
 
-    expect(plan.entity('posts')).toBe(planOf(post));
-    expect(plan.entity('comments')).toBe(planOf(comment));
-    expect(plan.entity('users')).toBe(planOf(user));
+    expect(resolver('posts')).toBe(planOf(post));
+    expect(resolver('comments')).toBe(planOf(comment));
+    expect(resolver('users')).toBe(planOf(user));
   });
 
   test('a bucket no root reaches is not known', () => {
     const { post } = createSchemas();
 
-    const plan = compileSchema([post]);
+    const resolver = createPlanResolver([prepareRoot(post)]);
 
-    expect(plan.entity('tags')).toBeUndefined();
-    expect(plan.entity('not-a-bucket')).toBeUndefined();
+    expect(resolver('tags')).toBeUndefined();
+    expect(resolver('not-a-bucket')).toBeUndefined();
   });
 
   test('an entity root, an object root and several roots', () => {
     const { user, tag, post } = createSchemas();
 
-    expect(compileSchema([user]).entity('users')).toBe(planOf(user));
-    expect(compileSchema([{ feed: [post], me: user }]).entity('posts')).toBe(
-      planOf(post)
-    );
-    expect(compileSchema([user, tag]).entity('tags')).toBe(planOf(tag));
+    expect(createPlanResolver([prepareRoot(user)])('users')).toBe(planOf(user));
+    expect(
+      createPlanResolver([prepareRoot({ feed: [post], me: user })])('posts')
+    ).toBe(planOf(post));
+    expect(
+      createPlanResolver([prepareRoot(user), prepareRoot(tag)])('tags')
+    ).toBe(planOf(tag));
   });
 
   test('buckets behind a plain object and behind a list of objects are known', () => {
     const { product, user, tag, order } = createSchemas();
 
-    const plan = compileSchema([order]);
+    const resolver = createPlanResolver([prepareRoot(order)]);
 
-    expect(plan.entity('products')).toBe(planOf(product));
-    expect(plan.entity('users')).toBe(planOf(user));
-    expect(plan.entity('tags')).toBe(planOf(tag));
+    expect(resolver('products')).toBe(planOf(product));
+    expect(resolver('users')).toBe(planOf(user));
+    expect(resolver('tags')).toBe(planOf(tag));
   });
 
   test('schemas that point at each other end', () => {
     const user = schema<User>().entity('users');
     user.define(self => ({ friends: [self] }));
 
-    const plan = compileSchema([user]);
+    const resolver = createPlanResolver([prepareRoot(user)]);
 
-    expect(plan.entity('users')).toBe(planOf(user));
+    expect(resolver('users')).toBe(planOf(user));
   });
 
   test('of two schemas for one bucket, the one reached first is used', () => {
     const user = schema<User>().entity('users');
     const withFriends = schema<User>().entity('users', { friends: [user] });
 
-    expect(compileSchema([user, withFriends]).entity('users')).toBe(
-      planOf(user)
-    );
-    expect(compileSchema([withFriends, user]).entity('users')).toBe(
-      planOf(withFriends)
-    );
+    expect(
+      createPlanResolver([prepareRoot(user), prepareRoot(withFriends)])('users')
+    ).toBe(planOf(user));
+    expect(
+      createPlanResolver([prepareRoot(withFriends), prepareRoot(user)])('users')
+    ).toBe(planOf(withFriends));
   });
 });
 
-describe('compileSchema: it follows a define', () => {
+describe('createPlanResolver: it follows a define', () => {
   test('without a define the same plans are handed out again', () => {
     const { post } = createSchemas();
-    const plan = compileSchema([post]);
+    const resolver = createPlanResolver([prepareRoot(post)]);
 
-    expect(plan.entity('posts')).toBe(plan.entity('posts'));
-    expect(plan.entity('comments')).toBe(plan.entity('comments'));
+    expect(resolver('posts')).toBe(resolver('posts'));
+    expect(resolver('comments')).toBe(resolver('comments'));
   });
 });

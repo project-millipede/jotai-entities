@@ -1026,13 +1026,33 @@ export type NormalizedEntitiesUnion<S> =
  * - For a schema that is only known as `SchemaNode` the buckets are not known
  *   statically. The result is `Entities`: some buckets of some objects.
  *
+ * The bound (`extends infer Buckets extends Entities`):
+ * 1. Whatever the buckets work out to, they are `Entities`: buckets of
+ *    objects. The type states that itself.
+ * 2. It matters where `S` is a type parameter, in code that is generic over
+ *    a schema. There the buckets cannot be worked out, and the compiler
+ *    takes the stated bound when they are handed on as `Entities`.
+ * 3. Without the bound it looks into the type for every possible schema,
+ *    level after level, and gives up (TS2321, excessive stack depth).
+ * 4. For a known schema the result is the same with and without the bound.
+ *
  * Example outcomes:
  * - `NormalizedEntities<[typeof postEntity]>` ->
  *   `{ posts: ...; users: ...; comments: ... }`
  * - `NormalizedEntities<SchemaNode>` -> `Entities`
  * - `NormalizedEntities<{}>` -> `{}` (a schema that reaches no entity)
+ *
+ * @example
+ * // Generic over a schema: compiles because of the bound.
+ * const handOn = <S extends SchemaNode>(
+ *   buckets: NormalizedEntities<S>
+ * ): Entities => buckets;
  */
 export type NormalizedEntities<S> =
   IsWideSchema<S> extends true
     ? Entities
-    : MergeBucketCandidates<NormalizedEntitiesUnion<S>>;
+    : MergeBucketCandidates<
+          NormalizedEntitiesUnion<S>
+        > extends infer Buckets extends Entities
+      ? Buckets
+      : never;

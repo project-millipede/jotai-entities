@@ -174,16 +174,6 @@ describe('walkEntity: what the two walks add to it', () => {
     });
   });
 
-  test('normalize: an object without an id is not stored', () => {
-    const { post } = createSchemas();
-    const normalizer = new Normalizer();
-
-    const result = normalizer.follow({ title: 'No id' }, prepareRoot(post));
-
-    expect(result).toBeUndefined();
-    expect(normalizer.entities).toEqual({});
-  });
-
   test('denormalize: an id that is not stored gives undefined', () => {
     const { post } = createSchemas();
     const denormalizer = new Denormalizer({
