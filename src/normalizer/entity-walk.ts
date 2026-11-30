@@ -73,25 +73,13 @@ export interface EntityWalk<Item, Remembered> {
 
   /**
    * Goes one level deeper: follows the plan into the value of a field.
+   * The walk looks at the value itself before it hands it back.
    *
    * @param value The value of a field the definition names.
    * @param node The plan node of the schema declared for that field.
    * @returns What the walk puts in place of the value.
    */
   follow(value: unknown, node: PlanNode): unknown;
-
-  /**
-   * Looks at a value in the moment it is put into its place: is it what
-   * the plan says stands there?
-   *
-   * 1. `follow` works a value out; this looks at what came back.
-   * 2. A walk that does not look leaves it out. `normalize` and
-   *    `denormalize` both look.
-   *
-   * @param value What `follow` handed back for a field.
-   * @param node The plan node of the schema declared for that field.
-   */
-  checkPlace?(value: unknown, node: PlanNode): void;
 
   /**
    * Step 2: opens an entity. `undefined` means there is none, and the
@@ -206,7 +194,6 @@ export const walkEntity = <Item, Remembered>(
     if (Object.hasOwn(copy, field)) {
       // RECURSION: one level deeper, into the value of the relation.
       copy[field] = walk.follow(copy[field], node);
-      walk.checkPlace?.(copy[field], node);
     }
   }
 

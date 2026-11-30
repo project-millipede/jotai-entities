@@ -153,12 +153,13 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
   /**
    * Looks at a value in the moment the walk puts it into its place.
    *
-   * 1. It is called where a value is put in: by the shared entity step, by
-   *    the step for a plain object, by the step for a list that is gone
-   *    through, and once for the result.
-   * 2. `follow` works the value out; this looks at what came back. The two
-   *    are separate, so a `follow` that leaves an id where an entity belongs
-   *    is noticed.
+   * 1. It is called in one place, at the end of `follow`, for every value
+   *    `follow` hands back. So every place a walk fills is looked at: a
+   *    relation of an entity or of a plain object, an element of a list
+   *    that is gone through, and the result.
+   * 2. `follow` works the value out first and looks at it last. The look
+   *    does not rely on how the value was worked out, so a walk that
+   *    leaves an id where an entity belongs is noticed.
    *
    * @param value - What the walk is about to leave at the place.
    * @param node - What the plan says about the place.
@@ -179,42 +180,63 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
    * 3. `each`: a list that is gone through element by element
    *    (`followEach`).
    * 4. `fields`: a plain object (`followFields`).
+   * 5. THE LOOK: whatever comes out is looked at before it is handed back
+   *    (`checkPlace`). Every value this walk puts into a place leaves
+   *    through this function, so no caller has to remember to look.
    *
    * @param input The value at the place of the node.
    * @param node The plan node of that place.
    * @returns What is put in place of the value.
    *
    * @example
-   * // stored: users.u1 = { id: 'u1', name: 'Ada' }
-   * follow('u1', { kind: 'single', target: user });
+   * type User = { id: string; name: string };
+   *
+   * const user = schema<User>().entity('users');
+   *
+   * const walk = new Denormalizer({
+   *   users: { u1: { id: 'u1', name: 'Ada' } }
+   * });
+   *
+   * walk.follow('u1', prepareRoot(user));
    * // { id: 'u1', name: 'Ada' }
-   * follow(null, { kind: 'single', target: user });
-   * // null
-   * follow(['u1', 'gone'], { kind: 'list', target: user });
-   * // [{ id: 'u1', name: 'Ada' }, undefined]
+   * walk.follow('gone', prepareRoot(user));
+   * // undefined: nothing is stored under that id
+   * walk.sound;
+   * // true: no id is left where an entity belongs
    */
   follow(input: unknown, node: PlanNode): unknown {
+    let value: unknown = input;
+
     switch (node.kind) {
       case 'single':
         // RECURSION ENDS: the plan says "entity" but the value is not an
-        // id.
-        if (!isEntityId(input)) {
-          return input;
+        // id. It is handed back as it is.
+        if (isEntityId(input)) {
+          // RECURSION: an entity. The shared entity step, with
+          // `openEntity` and `closeEntity` of this class. It goes into
+          // the relations through `follow` again.
+          value = walkEntity(this, input, node.target);
         }
-        // RECURSION: an entity. The shared entity step, with `openEntity`
-        // and `closeEntity` of this class. It goes into the relations
-        // through `follow` again.
-        return walkEntity(this, input, node.target);
+        break;
 
       case 'list':
-        return this.followList(input, node.target);
+        value = this.followList(input, node.target);
+        break;
 
       case 'each':
-        return this.followEach(input, node.element);
+        value = this.followEach(input, node.element);
+        break;
 
       case 'fields':
-        return this.followFields(input, node.fields);
+        value = this.followFields(input, node.fields);
+        break;
     }
+
+    // THE LOOK: every value this walk puts into a place leaves through
+    // here.
+    this.checkPlace(value, node);
+
+    return value;
   }
 
   /**
@@ -269,12 +291,7 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
     }
 
     // RECURSION: every element of the list.
-    return input.map(value => {
-      const followed = this.follow(value, element);
-      this.checkPlace(followed, element);
-
-      return followed;
-    });
+    return input.map(value => this.follow(value, element));
   }
 
   /**
@@ -308,7 +325,6 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
       if (result[field] != null) {
         // RECURSION: every field the schema names.
         result[field] = this.follow(result[field], node);
-        this.checkPlace(result[field], node);
       }
     }
 
@@ -409,7 +425,6 @@ export function denormalizeFrom(
 ): { output: unknown; sound: boolean } {
   const walker = new Denormalizer(entities);
   const output: unknown = walker.follow(input, root);
-  walker.checkPlace(output, root);
 
   return { output, sound: walker.sound };
 }
