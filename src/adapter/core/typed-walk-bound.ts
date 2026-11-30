@@ -1,11 +1,7 @@
 import type { ValueOf } from 'type-fest';
-import {
-  denormalizeTyped,
-  normalizeTyped,
-  planSteps
-} from '../../normalizer/typed-walk';
-import type { Pair, SomeStep, Typed } from '../../normalizer/typed-walk';
-import type { RelationResolver } from '../common/schema-relations';
+import { denormalizeTyped, normalizeTyped } from '../../normalizer/typed-walk';
+import type { Pair, Typed } from '../../normalizer/typed-walk';
+import { createPlanResolver } from '../common/schema-relations';
 import type {
   AdapterStore,
   EntityRecord,
@@ -48,14 +44,6 @@ export type TypedBucketMap<Needs, Paths, Links> = {
 } & WithRelationPaths<Paths> &
   WithRelationLinks<Links>;
 
-// What the adapter's runtime asks a schema: is this a bucket, which of
-// its fields are relations, and where does each lead.
-const createStepResolver = (roots: readonly SomeStep[]): RelationResolver => {
-  const planned = planSteps(roots);
-
-  return bucketKey => planned.get(bucketKey);
-};
-
 /**
  * The adapter around one typed root step.
  *
@@ -90,7 +78,8 @@ export const createTypedGraphAdapter = <
   >({
     store: input.store,
     options: input.options,
-    relationResolver: createStepResolver([root])
+    // What the runtime asks of a schema, read off the plan the root states.
+    relationResolver: createPlanResolver([root.node()])
   });
 
   const { resultAtom } = graph.selectors;

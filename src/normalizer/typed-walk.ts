@@ -1,12 +1,7 @@
 import { denormalizeFrom } from './denormalize';
 import { normalizeFrom } from './normalize';
 import { indexBuckets, planFromFields } from './schema-plan';
-import type {
-  BucketPlan,
-  EntityPlan,
-  PlanField,
-  PlanNode
-} from './schema-plan';
+import type { EntityPlan, PlanField, PlanNode } from './schema-plan';
 import type {
   Dictionary,
   Entities,
@@ -890,7 +885,7 @@ const bucketNamesOf = (root: SomeStep): readonly string[] => {
     return known;
   }
 
-  const names = [...planSteps([root]).keys()];
+  const names = [...indexBuckets([root.node()]).keys()];
   namedBuckets.set(root, names);
 
   return names;
@@ -1016,46 +1011,3 @@ type NeedsOfSelf<
   Key extends string,
   ChildNeeds
 > = OwnBucket<Input, All, Key> & ChildNeeds;
-
-/**
- * Plans one or more schemas without knowing their types: every bucket
- * they reach, with all its relations.
- *
- * 1. `fields` are the relations of a bucket as a tree: single relations
- *    and list relations, also inside plain objects and inside lists, each
- *    with the bucket it leads to.
- * 2. `listPaths` are the paths of the list relations that are reached
- *    through fields only.
- * 3. It is read off the plan the walk follows: from the plan nodes of
- *    the roots to every entity they reach, as the plan walk finds the
- *    buckets of its own schemas (`indexBuckets`). So the adapter is told
- *    what the walk goes along, and nothing beside it.
- * 4. Where a relation leads, there is the entity it leads to, which has a
- *    `key` and a plan of its own.
- *
- * @param roots - The schemas to start from.
- * @returns The plan of every bucket, by bucket name.
- *
- * @example
- * const planned = planSteps([listOf(post)]);
- * planned.get('posts');
- * // { fields: [
- * //     { field: 'author',
- * //       node: { kind: 'single', target: the entity of `users` } },
- * //     { field: 'comments',
- * //       node: { kind: 'list', target: the entity of `comments` } }
- * //   ],
- * //   listPaths: ['comments'] }
- * planned.get('drafts'); // undefined
- */
-export const planSteps = (
-  roots: readonly SomeStep[]
-): Map<string, BucketPlan> => {
-  const into = new Map<string, BucketPlan>();
-  for (const [bucket, { fields, listPaths }] of indexBuckets(
-    roots.map(root => root.node())
-  )) {
-    into.set(bucket, { fields, listPaths });
-  }
-  return into;
-};

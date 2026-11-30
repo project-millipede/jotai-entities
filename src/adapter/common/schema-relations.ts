@@ -1,5 +1,6 @@
 import type { SchemaNode } from '../../normalizer';
-import { compileSchema, type BucketPlan } from '../../normalizer/schema-plan';
+import { indexBuckets, prepareRoot } from '../../normalizer/schema-plan';
+import type { BucketPlan, PlanNode } from '../../normalizer/schema-plan';
 
 /**
  * Schema-derived relations
@@ -48,33 +49,89 @@ import { compileSchema, type BucketPlan } from '../../normalizer/schema-plan';
 export type RelationResolver = (bucketKey: string) => BucketPlan | undefined;
 
 /**
+ * Creates a resolver over every entity the plan nodes of the roots reach.
+ *
+ * 1. It is the one place a resolver is made. Both notations of a schema
+ *    come here: a compiled schema through `createRelationResolver`, a
+ *    schema written with calls with the plan node it states.
+ * 2. The roots are gone through once, here: every bucket they reach is
+ *    noted with its plan (`indexBuckets`). A look-up afterwards is a
+ *    look-up by name and nothing else.
+ * 3. It reads the plan the walks go along. So the adapter is told what
+ *    `normalize` and `denormalize` follow, and nothing beside it.
+ *
+ * @param roots - The plan nodes of the roots the adapter is bound to.
+ * @returns The look-up by bucket name.
+ *
+ * @example
+ * type User = { id: string; name: string };
+ * type Comment = { id: string; body: string };
+ * type Post = { id: string; author: User; comments: Comment[] };
+ *
+ * const user = schema<User>().entity('users');
+ * const comment = schema<Comment>().entity('comments');
+ * const post = schema<Post>().entity('posts', {
+ *   author: user,
+ *   comments: [comment]
+ * });
+ *
+ * // The root is a list of posts; `prepareRoot` gives its plan node.
+ * const resolver = createPlanResolver([prepareRoot([post])]);
+ *
+ * resolver('posts')?.listPaths;
+ * // ['comments']
+ * resolver('comments')?.listPaths;
+ * // []: reached through `post`, and it has no list relation
+ * resolver('drafts');
+ * // undefined: the roots reach no such bucket
+ */
+export const createPlanResolver = (
+  roots: readonly PlanNode[]
+): RelationResolver => {
+  const plans = indexBuckets(roots);
+
+  return bucketKey => plans.get(bucketKey);
+};
+
+/**
  * Creates a resolver over every entity schema reachable from `roots`.
  *
- * 1. The roots are gone through once, here: every bucket they reach is
- *    noted with the plan of its schema (`compileSchema`). A look-up
- *    afterwards is a look-up by name and nothing else.
- * 2. Going through the roots locks the schemas. From here on no `define`
- *    can change a relation of them, so what was noted stays right and is
- *    never checked again.
- * 3. All relations therefore have to be defined before the adapter is
+ * 1. Every root is prepared (`prepareRoot`), which compiles it and locks
+ *    its schemas. From here on no `define` can change a relation of them,
+ *    so what is noted stays right and is never checked again.
+ * 2. All relations therefore have to be defined before the adapter is
  *    created.
+ * 3. The resolver itself is made by `createPlanResolver`, from the plan
+ *    nodes of the prepared roots.
  *
  * @param roots - The root schemas the adapter is bound to.
  * @returns The look-up by bucket name.
  *
  * @example
+ * type User = { id: string; name: string };
+ * type Comment = { id: string; body: string };
+ * type Post = { id: string; author: User; comments: Comment[] };
+ *
+ * const user = schema<User>().entity('users');
+ * const comment = schema<Comment>().entity('comments');
+ * const post = schema<Post>().entity('posts', {
+ *   author: user,
+ *   comments: [comment]
+ * });
+ *
+ * // The root is a list of posts.
  * const resolver = createRelationResolver([[post]]);
- * resolver('posts')?.listPaths;    // ['comments']
- * resolver('comments')?.listPaths; // []: reached through `post`
- * resolver('drafts');              // undefined
+ *
+ * resolver('posts')?.listPaths;
+ * // ['comments']
+ * resolver('comments')?.listPaths;
+ * // []: reached through `post`, and it has no list relation
+ * resolver('drafts');
+ * // undefined: the roots reach no such bucket
  */
 export const createRelationResolver = (
   roots: readonly SchemaNode[]
-): RelationResolver => {
-  const schemaPlan = compileSchema(roots);
-
-  return bucketKey => schemaPlan.entity(bucketKey);
-};
+): RelationResolver => createPlanResolver(roots.map(prepareRoot));
 
 /**
  * The list-relation paths declared for a bucket.

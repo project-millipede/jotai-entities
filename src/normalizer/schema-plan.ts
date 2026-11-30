@@ -123,26 +123,6 @@ export type RelationSlot = {
 };
 
 /**
- * TargetBucket
- * ------------
- * The least a relation has to say about where it leads: the name of the
- * bucket.
- *
- * 1. The plan of a schema names the schema itself as the target of a
- *    relation, so that a walk needs no look-up. A schema has a `key`, so
- *    it is a target bucket as well.
- * 2. Code that knows buckets by name only, as the adapter does, asks for
- *    no more than this. So it can be told about relations by anything
- *    that names buckets, and not only by a schema.
- *
- * @example
- * // customer: user
- * // { kind: 'single', target: user }              in the plan of a schema
- * // { kind: 'single', target: { key: 'users' } }  the least that is asked
- */
-export type TargetBucket = { readonly key: string };
-
-/**
  * SingleNode
  * ----------
  * The plan node of an entity schema: the value at this place is one
@@ -156,9 +136,9 @@ export type TargetBucket = { readonly key: string };
  * // customer: user
  * // { kind: 'single', target: user }
  */
-export type SingleNode<Target extends TargetBucket = EntitySchemaNode> = {
+export type SingleNode = {
   kind: 'single';
-  target: Target;
+  target: EntitySchemaNode;
 };
 
 /**
@@ -174,9 +154,9 @@ export type SingleNode<Target extends TargetBucket = EntitySchemaNode> = {
  * // tags: [tag]
  * // { kind: 'list', target: tag }
  */
-export type ListNode<Target extends TargetBucket = EntitySchemaNode> = {
+export type ListNode = {
   kind: 'list';
-  target: Target;
+  target: EntitySchemaNode;
 };
 
 /**
@@ -202,9 +182,9 @@ export type ListNode<Target extends TargetBucket = EntitySchemaNode> = {
  * // notes: []
  * // { kind: 'each', element: undefined }
  */
-export type EachNode<Target extends TargetBucket = EntitySchemaNode> = {
+export type EachNode = {
   kind: 'each';
-  element: PlanNode<Target> | undefined;
+  element: PlanNode | undefined;
 };
 
 /**
@@ -217,9 +197,9 @@ export type EachNode<Target extends TargetBucket = EntitySchemaNode> = {
  * // meta: { editors: [user] }, the field `editors` inside `meta`:
  * // { field: 'editors', node: { kind: 'list', target: user } }
  */
-export type PlanField<Target extends TargetBucket = EntitySchemaNode> = {
+export type PlanField = {
   field: string;
-  node: PlanNode<Target>;
+  node: PlanNode;
 };
 
 /**
@@ -239,9 +219,9 @@ export type PlanField<Target extends TargetBucket = EntitySchemaNode> = {
  * //   { field: 'reviewer', node: { kind: 'single', target: user } }
  * // ] }
  */
-export type FieldsNode<Target extends TargetBucket = EntitySchemaNode> = {
+export type FieldsNode = {
   kind: 'fields';
-  fields: readonly PlanField<Target>[];
+  fields: readonly PlanField[];
 };
 
 /**
@@ -260,9 +240,6 @@ export type FieldsNode<Target extends TargetBucket = EntitySchemaNode> = {
  *    plain objects.
  * 4. The tree holds everything the schema declares, also a branch that
  *    has no relation in it.
- * 5. `Target` is what a relation names as the place it leads to. In the
- *    plan of a schema it is the schema. See `TargetBucket` for the least
- *    it can be.
  *
  * @example
  * // order = { customer: user, tags: [tag], items: [{ product }] }
@@ -274,11 +251,7 @@ export type FieldsNode<Target extends TargetBucket = EntitySchemaNode> = {
  * //               └─ fields
  * //                  └─ product   single -> product
  */
-export type PlanNode<Target extends TargetBucket = EntitySchemaNode> =
-  | SingleNode<Target>
-  | ListNode<Target>
-  | EachNode<Target>
-  | FieldsNode<Target>;
+export type PlanNode = SingleNode | ListNode | EachNode | FieldsNode;
 
 /**
  * EntityPlan
@@ -318,11 +291,10 @@ export type EntityPlan = {
  * What code that knows buckets by name is told about one bucket.
  *
  * 1. `fields` are the relations of the bucket as a tree. Every relation
- *    names the bucket it leads to.
+ *    leads to an entity, which names its bucket in `key`.
  * 2. `listPaths` are the paths of the list relations that are reached
  *    through fields only, as in `EntityPlan`.
- * 3. An `EntityPlan` is a bucket plan: it has both, and its targets are
- *    schemas, which have a `key`.
+ * 3. An `EntityPlan` is a bucket plan: it has both.
  *
  * @example
  * // posts
@@ -330,32 +302,8 @@ export type EntityPlan = {
  * //   listPaths: ['comments'] }
  */
 export type BucketPlan = {
-  fields: readonly PlanField<TargetBucket>[];
+  fields: readonly PlanField[];
   listPaths: readonly string[];
-};
-
-/**
- * SchemaPlan
- * ----------
- * The plans of every bucket that can be reached from one or more root
- * schemas, found by bucket name. It is what an adapter asks, which knows
- * buckets by name and not by schema.
- *
- * @example
- * const plan = compileSchema([[order]]);
- * plan.entity('orders');   // the plan of `order`
- * plan.entity('products'); // the plan of `product`, reached through items
- * plan.entity('drafts');   // undefined: no root reaches such a bucket
- */
-export type SchemaPlan = {
-  /**
-   * The plan of one bucket.
-   *
-   * @param bucketKey The name of the bucket.
-   * @returns The plan of the entity schema stored in that bucket, or
-   *   `undefined` when no root reaches such a bucket.
-   */
-  entity(bucketKey: string): EntityPlan | undefined;
 };
 
 /** The one each step there is; it carries nothing to tell two apart. */
@@ -768,8 +716,8 @@ export const describeSlotChanges = (changes: SlotChanges): string => {
  *    before, when the roots were prepared (`prepareRoot`). A schema
  *    written with calls has its plan from the start.
  * 4. It starts from plan nodes, not from schemas. So it serves whoever
- *    has roots as plan nodes: `compileSchema`, and the schemas written
- *    with calls (`planSteps`).
+ *    has roots as plan nodes: a compiled schema, and a schema written
+ *    with calls (`createPlanResolver`).
  *
  * @param roots The plan nodes of the root schemas.
  * @returns The plans, by bucket name.
@@ -947,32 +895,4 @@ export const prepareRoot = (schema: SchemaNode): PlanNode => {
   preparedRoots.set(schema, node);
 
   return node;
-};
-
-/**
- * The plans of every bucket reachable from the roots, by bucket name.
- *
- * 1. Every root is prepared here (`prepareRoot`). Every answer afterwards
- *    is a look-up in what was found.
- * 2. Nothing has to be checked again later. Preparing the roots locked
- *    the schemas: no `define` can change a relation of them or make
- *    another bucket reachable.
- * 3. All relations therefore have to be defined before this is called.
- *
- * @param roots The root schemas, for example the schema an adapter is bound
- *   to.
- * @returns The plans by bucket name.
- *
- * @example
- * const plan = compileSchema([[post]]);
- * plan.entity('posts')?.slots.map(slot => slot.path); // ['author', 'comments']
- * plan.entity('drafts');                              // undefined
- * post.define({ tags: [tag] });                       // TypeError: locked
- */
-export const compileSchema = (roots: readonly SchemaNode[]): SchemaPlan => {
-  const plans = indexBuckets(roots.map(prepareRoot));
-
-  return {
-    entity: bucketKey => plans.get(bucketKey)
-  };
 };
