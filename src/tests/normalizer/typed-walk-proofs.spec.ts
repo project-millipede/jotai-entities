@@ -2,12 +2,12 @@ import { describe, expect, test } from 'vitest';
 import { denormalize, normalize, schema as realSchema } from '../../normalizer';
 import {
   denormalizeTyped,
-  describeSteps,
   listOf,
   normalizeTyped,
   schema
 } from '../../normalizer/typed-walk';
 import type { Dictionary } from '../../normalizer';
+import { describeSteps } from '../shared/describe-steps';
 import { forgetField } from '../shared/forget-field';
 import type { Pair, SomeStep, Typed } from '../../normalizer/typed-walk';
 
@@ -525,5 +525,45 @@ describe('typed walk: a schema is complete when it is created', () => {
       starter: 'u1',
       replies: ['t2']
     });
+  });
+
+  test('a change before the first use does not reach a schema either', () => {
+    // A schema makes its plan at its first use and keeps it. The tests
+    // above use a schema once before they change the caller's object, so
+    // only this order shows the copy: created, changed, then used.
+    const inner = { editors: listOf(user) };
+    const relations = {
+      author: user,
+      notes: listOf(note),
+      info: schema<Info>().object(inner)
+    };
+    const page = schema<Page>().entity('pages', relations);
+
+    const outer = { starter: user };
+    const made: { replies?: unknown }[] = [];
+    const thread = schema<Thread>().entityWithSelf('threads', outer, self => {
+      const back = { replies: listOf(self) };
+      made.push(back);
+
+      return back;
+    });
+
+    forgetField(relations, 'notes');
+    forgetField(inner, 'editors');
+    forgetField(outer, 'starter');
+    for (const back of made) {
+      forgetField(back, 'replies');
+    }
+
+    expect(normalizeTyped(createPage(), page).entities.pages['g1']).toEqual({
+      id: 'g1',
+      title: 'Page',
+      author: 'u1',
+      notes: ['n1'],
+      info: { remark: 'draft', editors: ['u2'] }
+    });
+    expect(
+      normalizeTyped(createThread(), thread).entities.threads['t1']
+    ).toEqual({ id: 't1', body: 'top', starter: 'u1', replies: ['t2'] });
   });
 });

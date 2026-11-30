@@ -56,16 +56,16 @@ export interface Typed<
   Links = unknown
 > extends SomeStep {
   /**
-   * A mark that exists in the types only: the buckets this step creates
-   * when it is written through, apart from anything it reaches through
-   * "self". Nothing sets it and nothing reads it.
+   * A mark that exists in the types only: the buckets that are there
+   * after data was written along this step, apart from anything it
+   * reaches through "self". Nothing sets it and nothing reads it.
    *
    * 1. It stands where a step hands something out. So a step can be seen
-   *    as creating fewer buckets than it does, never as creating more.
+   *    as leaving fewer buckets than it does, never as leaving more.
    * 2. `Needs` is the other way round: a step can be seen as needing
    *    more buckets than it does, never fewer.
-   * 3. A step can be written through only where the two meet: it creates
-   *    everything it needs. See `normalizeTyped`.
+   * 3. Data can be written along a step only where the two meet: every
+   *    bucket it needs is there afterwards. See `normalizeTyped`.
    */
   readonly BUCKETS_TYPE_ANCHOR?: () => Buckets;
   /**
@@ -363,6 +363,46 @@ const createTarget = (
   return target;
 };
 
+/**
+ * The step of an entity, as far as it exists at run time: a plan node
+ * that leads to the entity.
+ *
+ * 1. Everything else a step of an entity says is in its types. So every
+ *    way to create an entity ends here, whatever its types are.
+ *
+ * @param key - The bucket of the entity.
+ * @param fields - The relations of the entity as a tree, read when the
+ *   plan is first asked for.
+ * @returns The step: where this entity stands, there is a relation to it.
+ *
+ * @example
+ * type User = { id: string; name: string };
+ * // The entity is a post: { id: string; author: User }
+ *
+ * const user = schema<User>().entity('users', {});
+ * // The relations of a post, as `entity` is handed them:
+ * const steps = { author: user };
+ *
+ * const step = entityStep('posts', () => fieldsOf(steps));
+ *
+ * step.node();
+ * // { kind: 'single', target: the entity of `posts` }
+ * // and that entity has: key 'posts', and the plan
+ * // { fields: [
+ * //     { field: 'author',
+ * //       node: { kind: 'single', target: the entity of `users` } }
+ * //   ],
+ * //   listPaths: [] }
+ */
+const entityStep = (
+  key: string,
+  fields: () => readonly PlanField[]
+): SomeStep => {
+  const target = createTarget(key, fields);
+
+  return { node: () => ({ kind: 'single', target }) };
+};
+
 // ---------------------------------------------------------------------
 // A list of something.
 // ---------------------------------------------------------------------
@@ -441,20 +481,7 @@ const createEntity = <
   Buckets,
   Paths,
   Links
-> => {
-  type Nested = NestedOf<Input, Pairs>;
-  type Needs = Record<Key, Dictionary<StoredOf<Input, Pairs>>> & ChildNeeds;
-
-  // What a plan node of this entity leads to.
-  const target = createTarget(key, () => fieldsOf(steps));
-
-  const self: Typed<EntityPair<Nested, Key>, Needs, Buckets, Paths, Links> = {
-    // Where this entity stands, there is a relation to it.
-    node: () => ({ kind: 'single', target })
-  };
-
-  return self;
-};
+> => entityStep(key, () => fieldsOf(steps));
 
 // ---------------------------------------------------------------------
 // A plain object with relations inside: `meta: { editors: [user] }`.
@@ -487,10 +514,11 @@ const createObject = <
  * Copies a relations object. A schema keeps the copy, never the object it
  * was given.
  *
- * 1. Why: a schema reads its relations at every walk. If it kept the
- *    caller's object, a field taken away or replaced in that object later
- *    would change what the schema does, without a word: the same data
- *    would be stored in another shape than before.
+ * 1. Why: a schema reads its relations when it is first used, to make
+ *    its plan. If it kept the caller's object, a field taken away or
+ *    replaced in that object before then would change what the schema
+ *    does, without a word: the data would be stored in another shape
+ *    than the schema was written for.
  * 2. With the copy a schema is complete when it is created. Nothing that
  *    is done to the caller's object afterwards reaches it.
  * 3. The compiler already refuses a relation that is added to the object.
@@ -614,7 +642,7 @@ export class SchemaBuilder<Input extends object> {
    * @param createSelfSteps - The second group: a function that is handed
    *   the entity itself and hands back the relations that lead back to
    *   it. It is called once, while the entity is being created. Inside
-   *   it the entity can be put into a relation; it cannot be walked yet.
+   *   it the entity can be put into a relation; it cannot be used yet.
    * @returns The typed step of the entity, with both groups.
    *
    * @example
@@ -827,6 +855,47 @@ const isStoredAs = <P extends Pair, Buckets>(
   sound: boolean
 ): output is { result: P['in']; entities: Buckets } => sound;
 
+const namedBuckets = new WeakMap<SomeStep, readonly string[]>();
+
+/**
+ * The names of every bucket a schema reaches.
+ *
+ * 1. They are worked out at the first call for a schema and found again
+ *    afterwards. A schema cannot change after it is created, so the names
+ *    cannot either.
+ * 2. They are kept by the schema object. A schema that is made anew for
+ *    every call (`listOf(post)` written in the call) is worked out anew.
+ *
+ * @param root - The schema to start from.
+ * @returns The bucket names, in the order the schema reaches them.
+ *
+ * @example
+ * type User = { id: string; name: string };
+ * type Comment = { id: string; body: string };
+ * type Post = { id: string; author: User; comments: Comment[] };
+ *
+ * const user = schema<User>().entity('users', {});
+ * const comment = schema<Comment>().entity('comments', {});
+ * const post = schema<Post>().entity('posts', {
+ *   author: user,
+ *   comments: listOf(comment)
+ * });
+ *
+ * bucketNamesOf(post);
+ * // ['posts', 'users', 'comments']
+ */
+const bucketNamesOf = (root: SomeStep): readonly string[] => {
+  const known = namedBuckets.get(root);
+  if (known !== undefined) {
+    return known;
+  }
+
+  const names = [...planSteps([root]).keys()];
+  namedBuckets.set(root, names);
+
+  return names;
+};
+
 /**
  * Takes nested data apart, along a schema written with calls.
  *
@@ -844,9 +913,22 @@ const isStoredAs = <P extends Pair, Buckets>(
  *   back data its plan does not describe.
  *
  * @example
+ * type User = { id: string; name: string };
+ * type Post = { id: string; title: string; author: User };
+ *
+ * const user = schema<User>().entity('users', {});
+ * const post = schema<Post>().entity('posts', { author: user });
+ *
+ * // The nested data:
+ * const posts: Post[] = [
+ *   { id: 'p1', title: 'Hello', author: { id: 'u1', name: 'Ada' } }
+ * ];
+ *
  * const { result, entities } = normalizeTyped(posts, listOf(post));
- * // result                        => ['p1']
- * // entities.posts['p1']?.author  => 'u1'
+ * // result   => ['p1']
+ * // entities => {
+ * //   posts: { p1: { id: 'p1', title: 'Hello', author: 'u1' } },
+ * //   users: { u1: { id: 'u1', name: 'Ada' } } }
  */
 export const normalizeTyped = <
   P extends Pair,
@@ -859,7 +941,7 @@ export const normalizeTyped = <
   const walked = normalizeFrom(input, root.node());
 
   // Every bucket the schema names is there, also one no entity went into.
-  for (const name of planSteps([root]).keys()) {
+  for (const name of bucketNamesOf(root)) {
     walked.output.entities[name] ??= {};
   }
 
@@ -907,21 +989,7 @@ const createEntityOfTwo = <
   Buckets,
   Paths,
   Links
-> => {
-  type Nested = NestedOf<Input, First & Second>;
-
-  // What a plan node of this entity leads to. See `createEntity`.
-  const target = createTarget(key, () => [
-    ...fieldsOf(first),
-    ...fieldsOf(second)
-  ]);
-
-  const self: Typed<EntityPair<Nested, Key>, Needs, Buckets, Paths, Links> = {
-    node: () => ({ kind: 'single', target })
-  };
-
-  return self;
-};
+> => entityStep(key, () => [...fieldsOf(first), ...fieldsOf(second)]);
 
 type DeclaredStep<Input, Needs, Key extends string> = Typed<
   EntityPair<Input, Key>,
@@ -950,30 +1018,6 @@ type NeedsOfSelf<
 > = OwnBucket<Input, All, Key> & ChildNeeds;
 
 /**
- * Describes one or more schemas without knowing their types: every bucket
- * they reach, with the paths of its list relations.
- *
- * 1. It is the list paths of `planSteps`, and nothing more.
- *
- * @param roots - The schemas to start from.
- * @returns The list relation paths by bucket name.
- *
- * @example
- * describeSteps([listOf(post)]).get('posts'); // ['comments', 'meta.editors']
- * describeSteps([listOf(post)]).get('users'); // []
- * describeSteps([listOf(post)]).get('drafts'); // undefined
- */
-export const describeSteps = (
-  roots: readonly SomeStep[]
-): Map<string, readonly string[]> => {
-  const into = new Map<string, readonly string[]>();
-  for (const [bucket, { listPaths }] of planSteps(roots)) {
-    into.set(bucket, listPaths);
-  }
-  return into;
-};
-
-/**
  * Plans one or more schemas without knowing their types: every bucket
  * they reach, with all its relations.
  *
@@ -981,7 +1025,7 @@ export const describeSteps = (
  *    and list relations, also inside plain objects and inside lists, each
  *    with the bucket it leads to.
  * 2. `listPaths` are the paths of the list relations that are reached
- *    through fields only. They are what `describeSteps` hands out.
+ *    through fields only.
  * 3. It is read off the plan the walk follows: from the plan nodes of
  *    the roots to every entity they reach, as the plan walk finds the
  *    buckets of its own schemas (`indexBuckets`). So the adapter is told
