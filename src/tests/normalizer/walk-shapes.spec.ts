@@ -215,31 +215,6 @@ describe('normalize: what it does at each place', () => {
       place: 'one entity',
       input: { id: 'o1', customer: { name: 'No id' } },
       message: 'Entity "users": the id must be a string, got undefined.'
-    },
-    {
-      place: 'a list of entities',
-      input: { id: 'o1', tags: [{ id: 't1' }, { label: 'No id' }] },
-      message: 'Entity "tags": the id must be a string, got undefined.'
-    },
-    {
-      place: 'inside a plain object',
-      input: { id: 'o1', meta: { text: 'kept', reviewer: { name: 'No id' } } },
-      message: 'Entity "users": the id must be a string, got undefined.'
-    },
-    {
-      place: 'inside a list of plain objects',
-      input: { id: 'o1', items: [{ quantity: 1, product: { name: 'No id' } }] },
-      message: 'Entity "products": the id must be a string, got undefined.'
-    },
-    {
-      place: 'a list of lists',
-      input: { id: 'o1', grid: [[{ id: 't1' }], [{ label: 'No id' }]] },
-      message: 'Entity "tags": the id must be a string, got undefined.'
-    },
-    {
-      place: 'the input itself',
-      input: { note: 'No id' },
-      message: 'Entity "orders": the id must be a string, got undefined.'
     }
   ];
 

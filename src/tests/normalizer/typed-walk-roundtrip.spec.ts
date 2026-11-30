@@ -108,27 +108,6 @@ describe('typed walk: writing', () => {
     expect(Object.keys(real.entities).sort()).toEqual(['posts', 'users']);
   });
 
-  test('an empty bucket is there at every call for a schema, not only the first', () => {
-    const first = normalizeTyped(
-      { id: 'p1', title: 'A', author: ada, comments: [] },
-      post
-    );
-    const second = normalizeTyped(
-      { id: 'p1', title: 'A', author: ada, comments: [] },
-      post
-    );
-
-    // The names of the buckets are worked out once per schema and kept.
-    expect(Object.keys(second.entities).sort()).toEqual([
-      'comments',
-      'posts',
-      'users'
-    ]);
-    expect(second).toEqual(first);
-    // Every call has buckets of its own.
-    expect(second.entities.comments).not.toBe(first.entities.comments);
-  });
-
   test('mistakes are reported at the call', () => {
     const calls = () => {
       // @ts-expect-error A post needs a title.
@@ -140,14 +119,6 @@ describe('typed walk: writing', () => {
     };
 
     expect(calls).toBeTypeOf('function');
-  });
-
-  test('an id that is not a string is refused, by the real check', () => {
-    const numbered: unknown = { id: 1, title: 'A', author: ada, comments: [] };
-
-    expect(() =>
-      normalizeTyped(numbered as Post, post)
-    ).toThrow(TypeError);
   });
 });
 

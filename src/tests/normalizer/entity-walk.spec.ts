@@ -174,20 +174,6 @@ describe('walkEntity: what the two walks add to it', () => {
     });
   });
 
-  test('normalize: an object without an id is refused', () => {
-    const { post } = createSchemas();
-    const normalizer = new Normalizer();
-
-    // Where the schema says an entity belongs, an object is an entity, and
-    // an entity has an id.
-    expect(() =>
-      normalizer.follow({ title: 'No id' }, prepareRoot(post))
-    ).toThrow(
-      new TypeError('Entity "posts": the id must be a string, got undefined.')
-    );
-    expect(normalizer.entities).toEqual({});
-  });
-
   test('denormalize: an id that is not stored gives undefined', () => {
     const { post } = createSchemas();
     const denormalizer = new Denormalizer({

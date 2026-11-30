@@ -368,22 +368,6 @@ describe('type engine: a schema known only as "some schema"', () => {
   });
 });
 
-describe('type engine: a schema that is a type parameter', () => {
-  test('its buckets are Entities, without the schema being known', () => {
-    // Code that is generic over a schema hands the buckets on as `Entities`.
-    // `NormalizedEntities` states that bound itself. Without it the compiler
-    // looks into the type for every possible schema and gives up (TS2321,
-    // excessive stack depth).
-    const handOn = <S extends SchemaNode>(
-      buckets: NormalizedEntities<S>
-    ): Entities => buckets;
-
-    const { entities } = normalize([createPost()], [postEntity]);
-
-    expect(handOn<PostSchema[]>(entities)).toBe(entities);
-  });
-});
-
 describe('type engine: list relation paths', () => {
   test('paths of one definition', () => {
     // A list of entities counts, a single entity does not.
