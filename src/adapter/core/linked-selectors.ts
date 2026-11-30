@@ -1,4 +1,5 @@
 import { atom, type Atom } from 'jotai/vanilla';
+import { PlanKind } from '../../normalizer/schema-plan';
 import type { PlanField, PlanNode } from '../../normalizer/schema-plan';
 import { isArray, isPlainObject } from '../../utils/guards';
 import type { RelationResolver } from '../common/schema-relations';
@@ -120,13 +121,13 @@ export const createLinkedSelectors = (
   /**
    * Exchanges the relations in one value, as its plan node says.
    *
-   * 1. `single`: an id becomes the atom of that entity.
-   * 2. `list`: a list of ids that is stored with its object becomes a list
-   *    of atoms. A list that is a slice of its own is not handled here; see
-   *    `linkRecord`.
-   * 3. `fields`: a plain object is linked field by field.
-   * 4. `each`: every element of a list is looked at with the element's
-   *    node.
+   * 1. `entity`: an id becomes the atom of that entity.
+   * 2. `entityList`: a list of ids that is stored with its object becomes
+   *    a list of atoms. A list that is a slice of its own is not handled
+   *    here; see `linkRecord`.
+   * 3. `plainObject`: a plain object is linked field by field.
+   * 4. `plainList`: every element of a list is looked at with the
+   *    element's node.
    * 5. A value that is not what the node expects is handed back as it is.
    *
    * @param value - The stored value.
@@ -136,17 +137,17 @@ export const createLinkedSelectors = (
    *   when it holds none.
    *
    * @example
-   * linkValue('u1', { kind: 'single', target: user }, place);
+   * linkValue('u1', { kind: 'entity', target: user }, place);
    * // => linkedEntityAtom('users', 'u1')
    */
   const linkValue = (value: unknown, node: PlanNode, place: Place): unknown => {
     switch (node.kind) {
-      case 'single':
+      case PlanKind.ENTITY:
         return typeof value === 'string'
           ? linkedEntityAtom(node.target.key, value)
           : value;
 
-      case 'list':
+      case PlanKind.ENTITY_LIST:
         return isArray(value)
           ? value.map(relatedId =>
               typeof relatedId === 'string'
@@ -155,12 +156,12 @@ export const createLinkedSelectors = (
             )
           : value;
 
-      case 'fields':
+      case PlanKind.PLAIN_OBJECT:
         return isPlainObject(value)
           ? linkRecord(value, node.fields, place)
           : value;
 
-      case 'each': {
+      case PlanKind.PLAIN_LIST: {
         const { element } = node;
         if (element === undefined || !isArray(value)) {
           return value;
@@ -223,14 +224,14 @@ export const createLinkedSelectors = (
       const path = place.path === '' ? field : `${place.path}.${field}`;
       const here: Place = { ...place, path };
 
-      if (node.kind === 'list' && place.ownLists.includes(path)) {
+      if (node.kind === PlanKind.ENTITY_LIST && place.ownLists.includes(path)) {
         put(field, linkedListAtom(here, node.target.key));
         continue;
       }
 
       const stored = record[field];
       const value =
-        node.kind === 'fields' &&
+        node.kind === PlanKind.PLAIN_OBJECT &&
         !isPlainObject(stored) &&
         hasOwnListBelow(place.ownLists, path)
           ? {}

@@ -38,9 +38,9 @@ import type { SomeStep } from '../../normalizer/typed-walk';
  * planned.get('posts');
  * // { fields: [
  * //     { field: 'author',
- * //       node: { kind: 'single', target: the entity of `users` } },
+ * //       node: { kind: 'entity', target: the entity of `users` } },
  * //     { field: 'comments',
- * //       node: { kind: 'list', target: the entity of `comments` } }
+ * //       node: { kind: 'entityList', target: the entity of `comments` } }
  * //   ],
  * //   listPaths: ['comments'] }
  * planned.get('drafts');

@@ -1,6 +1,6 @@
 import { denormalizeFrom } from './denormalize';
 import { normalizeFrom } from './normalize';
-import { indexBuckets, planFromFields } from './schema-plan';
+import { indexBuckets, PlanKind, planFromFields } from './schema-plan';
 import type { EntityPlan, PlanField, PlanNode } from './schema-plan';
 import type {
   Dictionary,
@@ -381,11 +381,11 @@ const createTarget = (
  * const step = entityStep('posts', () => fieldsOf(steps));
  *
  * step.node();
- * // { kind: 'single', target: the entity of `posts` }
+ * // { kind: 'entity', target: the entity of `posts` }
  * // and that entity has: key 'posts', and the plan
  * // { fields: [
  * //     { field: 'author',
- * //       node: { kind: 'single', target: the entity of `users` } }
+ * //       node: { kind: 'entity', target: the entity of `users` } }
  * //   ],
  * //   listPaths: [] }
  */
@@ -395,7 +395,7 @@ const entityStep = (
 ): SomeStep => {
   const target = createTarget(key, fields);
 
-  return { node: () => ({ kind: 'single', target }) };
+  return { node: () => ({ kind: PlanKind.ENTITY, target }) };
 };
 
 // ---------------------------------------------------------------------
@@ -420,9 +420,9 @@ export const listOf = <P extends Pair, Needs, Buckets, Paths, Links>(
   node: () => {
     const below = element.node();
 
-    return below.kind === 'single'
-      ? { kind: 'list', target: below.target }
-      : { kind: 'each', element: below };
+    return below.kind === PlanKind.ENTITY
+      ? { kind: PlanKind.ENTITY_LIST, target: below.target }
+      : { kind: PlanKind.PLAIN_LIST, element: below };
   }
 });
 
@@ -502,7 +502,7 @@ const createObject = <
   Paths,
   Links
 > => ({
-  node: () => ({ kind: 'fields', fields: fieldsOf(steps) })
+  node: () => ({ kind: PlanKind.PLAIN_OBJECT, fields: fieldsOf(steps) })
 });
 
 /**

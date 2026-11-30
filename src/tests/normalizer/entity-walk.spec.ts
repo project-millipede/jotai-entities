@@ -51,7 +51,7 @@ const createNotingWalk = (stored: Record<string, EntityFields>) => {
     follow(value, node) {
       steps.push(`visit ${String(value)}`);
 
-      return node.kind === 'single' && isEntityId(value)
+      return node.kind === 'entity' && isEntityId(value)
         ? walkEntity(walk, value, node.target)
         : value;
     },

@@ -1,3 +1,4 @@
+import { PlanKind } from './schema-plan';
 import type { PlanNode } from './schema-plan';
 import { isEntityId } from './utils';
 import { isArray, isRecord } from '../utils/guards';
@@ -49,8 +50,8 @@ type LeftBehind = (value: unknown) => boolean;
  * @returns `false` when something is left that the walk had to exchange.
  *
  * @example
- * const one: PlanNode = { kind: 'single', target: user };
- * const many: PlanNode = { kind: 'list', target: comment };
+ * const one: PlanNode = { kind: 'entity', target: user };
+ * const many: PlanNode = { kind: 'entityList', target: comment };
  *
  * // After `normalize` no entity may be left: the test is `isRecord`.
  * isFreeOf('u1', one, isRecord);                     // true
@@ -68,10 +69,10 @@ const isFreeOf = (
   isLeftBehind: LeftBehind
 ): boolean => {
   switch (node.kind) {
-    case 'single':
+    case PlanKind.ENTITY:
       return !isLeftBehind(value);
 
-    case 'list':
+    case PlanKind.ENTITY_LIST:
       if (!isArray(value)) {
         return !(isRecord(value) && isLeftBehind(value));
       }
@@ -82,8 +83,8 @@ const isFreeOf = (
       }
       return true;
 
-    case 'each':
-    case 'fields':
+    case PlanKind.PLAIN_LIST:
+    case PlanKind.PLAIN_OBJECT:
       return true;
   }
 };
@@ -104,7 +105,7 @@ const isFreeOf = (
  * const comment = schema<Comment>().entity('comments', { author: user });
  *
  * // Where one entity belongs, like the author of a comment.
- * const author: PlanNode = { kind: 'single', target: user };
+ * const author: PlanNode = { kind: 'entity', target: user };
  *
  * isFreeOfEntities('u1', author);
  * // true: the id stands there
@@ -114,7 +115,7 @@ const isFreeOf = (
  * // false: the entity is left where its id belongs
  *
  * // Where a list of entities belongs, like the comments of a post.
- * const comments: PlanNode = { kind: 'list', target: comment };
+ * const comments: PlanNode = { kind: 'entityList', target: comment };
  *
  * isFreeOfEntities(['c1', 'c2'], comments);
  * // true: a list of ids
@@ -126,7 +127,7 @@ const isFreeOf = (
  * // Where a plain object belongs, like `meta: { owner: user }`. It
  * // passes: its own places were looked at when they were filled.
  * const meta: PlanNode = {
- *   kind: 'fields',
+ *   kind: 'plainObject',
  *   fields: [{ field: 'owner', node: author }]
  * };
  *
@@ -152,7 +153,7 @@ export const isFreeOfEntities = (value: unknown, node: PlanNode): boolean =>
  * const comment = schema<Comment>().entity('comments', { author: user });
  *
  * // Where one entity belongs, like the author of a comment.
- * const author: PlanNode = { kind: 'single', target: user };
+ * const author: PlanNode = { kind: 'entity', target: user };
  *
  * isFreeOfIds({ id: 'u1', name: 'Ada' }, author);
  * // true: the entity stands there
@@ -162,7 +163,7 @@ export const isFreeOfEntities = (value: unknown, node: PlanNode): boolean =>
  * // false: the id is left where its entity belongs
  *
  * // Where a list of entities belongs, like the comments of a post.
- * const comments: PlanNode = { kind: 'list', target: comment };
+ * const comments: PlanNode = { kind: 'entityList', target: comment };
  *
  * isFreeOfIds([{ id: 'c1', body: 'Nice' }], comments);
  * // true: a list of entities
@@ -176,7 +177,7 @@ export const isFreeOfEntities = (value: unknown, node: PlanNode): boolean =>
  * // Where a plain object belongs, like `meta: { owner: user }`. It
  * // passes: its own places were looked at when they were filled.
  * const meta: PlanNode = {
- *   kind: 'fields',
+ *   kind: 'plainObject',
  *   fields: [{ field: 'owner', node: author }]
  * };
  *
