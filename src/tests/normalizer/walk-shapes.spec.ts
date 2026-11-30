@@ -210,31 +210,52 @@ describe('normalize: what it does at each place', () => {
     });
   });
 
-  test('an object without an id: undefined in the entity, removed from a plain object', () => {
-    const { order } = createSchemas();
-    const normalizer = new Normalizer();
+  const withoutId: { place: string; input: object; message: string }[] = [
+    {
+      place: 'one entity',
+      input: { id: 'o1', customer: { name: 'No id' } },
+      message: 'Entity "users": the id must be a string, got undefined.'
+    },
+    {
+      place: 'a list of entities',
+      input: { id: 'o1', tags: [{ id: 't1' }, { label: 'No id' }] },
+      message: 'Entity "tags": the id must be a string, got undefined.'
+    },
+    {
+      place: 'inside a plain object',
+      input: { id: 'o1', meta: { text: 'kept', reviewer: { name: 'No id' } } },
+      message: 'Entity "users": the id must be a string, got undefined.'
+    },
+    {
+      place: 'inside a list of plain objects',
+      input: { id: 'o1', items: [{ quantity: 1, product: { name: 'No id' } }] },
+      message: 'Entity "products": the id must be a string, got undefined.'
+    },
+    {
+      place: 'a list of lists',
+      input: { id: 'o1', grid: [[{ id: 't1' }], [{ label: 'No id' }]] },
+      message: 'Entity "tags": the id must be a string, got undefined.'
+    },
+    {
+      place: 'the input itself',
+      input: { note: 'No id' },
+      message: 'Entity "orders": the id must be a string, got undefined.'
+    }
+  ];
 
-    normalizer.follow(
-      {
-        id: 'o1',
-        customer: { name: 'No id' },
-        meta: { text: 'kept', reviewer: { name: 'No id' } },
-        items: [{ quantity: 1, product: { name: 'No id' } }]
-      },
-      prepareRoot(order)
-    );
+  test.for(withoutId)(
+    'an object without an id is refused: $place',
+    ({ input, message }) => {
+      const { order } = createSchemas();
+      const normalizer = new Normalizer();
 
-    // Strict: in the entity the field stays and holds `undefined`; in the
-    // plain objects it is gone.
-    expect(normalizer.entities['orders']?.['o1']).toStrictEqual({
-      id: 'o1',
-      customer: undefined,
-      meta: { text: 'kept' },
-      items: [{ quantity: 1 }]
-    });
-    expect(normalizer.entities['users']).toBeUndefined();
-    expect(normalizer.entities['products']).toBeUndefined();
-  });
+      // Where the schema says an entity belongs, an object is an entity,
+      // and an entity has an id. The bucket of that entity is named.
+      expect(() => normalizer.follow(input, prepareRoot(order))).toThrow(
+        new TypeError(message)
+      );
+    }
+  );
 
   test('null, and a value of another shape than declared, are left as they are', () => {
     const { order } = createSchemas();

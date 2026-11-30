@@ -121,28 +121,25 @@ export const nonNullable = <T>(item: T): item is NonNullable<T> => {
 /**
  * Reads the id of an entity from its `id` property.
  *
- * 1. No `id` property: `undefined`, and the entity is not stored.
- * 2. An `id` that is not a string, or the empty string: a `TypeError` that
- *    names the bucket (`assertEntityId`).
+ * 1. An entity has an id. Where a schema says an entity belongs, an object
+ *    is that entity, so an object without an `id` is refused.
+ * 2. It is refused like an `id` that is not a string, or the empty string:
+ *    with a `TypeError` that names the bucket (`assertEntityId`).
  *
  * @param entityKey - The bucket of the entity, for the message.
  * @param input - The entity as it was handed in.
- * @returns The id, or `undefined` when there is none.
- * @throws {TypeError} When the id is not a non-empty string.
+ * @returns The id.
+ * @throws {TypeError} When there is no id, or it is not a non-empty string.
  *
  * @example
  * readEntityId('users', { id: 'u1', name: 'Ada' }); // 'u1'
- * readEntityId('users', { name: 'Ada' });           // undefined
- * readEntityId('users', { id: 7 });                 // TypeError
+ * readEntityId('users', { name: 'Ada' });
+ * // TypeError: Entity "users": the id must be a string, got undefined.
+ * readEntityId('users', { id: 7 });
+ * // TypeError: Entity "users": the id must be a string, got number.
  */
-export const readEntityId = (
-  entityKey: string,
-  input: unknown
-): EntityId | undefined => {
+export const readEntityId = (entityKey: string, input: unknown): EntityId => {
   const id = isRecord(input) ? input['id'] : undefined;
-  if (id === undefined) {
-    return undefined;
-  }
 
   assertEntityId(entityKey, id);
 

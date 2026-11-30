@@ -145,33 +145,26 @@ export class Normalizer implements EntityWalk<object, EntityId> {
    * Opens an entity of the input: reads its id and makes the copy whose
    * relations the walk replaces by ids.
    *
-   * 1. An object without an `id` is not an entity. The branch ends and
-   *    nothing is stored.
+   * 1. An entity has an id. An object without one is refused: the schema
+   *    says an entity belongs here, so the object is one.
    * 2. The copy is new, so that the input is not written to. It carries the
    *    checked id.
    * 3. What is remembered for the object is its id.
    *
    * @param input The entity as it appears in the input.
    * @param schema The entity schema it was reached through.
-   * @returns The copy and the id, or `undefined` for an object without an
-   *   `id`.
+   * @returns The copy and the id.
+   * @throws {TypeError} When the object has no id, or one that is not a
+   *   non-empty string.
    *
    * @example
    * openEntity({ id: 'c1', body: 'First' }, commentSchema);
    * // { copy: { id: 'c1', body: 'First' }, remembered: 'c1' }
    * openEntity({ body: 'no id' }, commentSchema);
-   * // undefined
+   * // TypeError: Entity "comments": the id must be a string, got undefined.
    */
-  openEntity(
-    input: object,
-    schema: EntitySchemaNode
-  ): OpenedEntity<EntityId> | undefined {
+  openEntity(input: object, schema: EntitySchemaNode): OpenedEntity<EntityId> {
     const id = schema.getId(input);
-
-    // RECURSION ENDS: an object without an `id` is not an entity.
-    if (id === undefined) {
-      return undefined;
-    }
 
     return { copy: { ...input, id }, remembered: id };
   }

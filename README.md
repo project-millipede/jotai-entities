@@ -663,6 +663,7 @@ Input that cannot be right is not repaired and not ignored. The call throws a
 | --- | --- | --- |
 | an id that is not a string | `ingest`, `normalize`, `crud`, `relationOps` | `Entity "posts": the id must be a string, got number.` |
 | the empty string as an id | same | `Entity "posts": the id must not be an empty string.` |
+| an object without an `id` where the schema says an entity belongs | `ingest`, `normalize` | `Entity "users": the id must be a string, got undefined.` |
 | a bucket the schema does not describe | `ingest.normalized`, `crud`, `relationOps` | `Bucket "drafts": the schema does not describe this bucket.` |
 | an entry of `ids` that is not a string with content | `relationOps` | `Entity "posts": the list "comments" must hold string ids, got number at index 1.` |
 | a list relation that is not a list of string ids | `ingest.normalized`, `crud` | same, or `Entity "posts": the list "comments" must be a list of string ids, got string.` |

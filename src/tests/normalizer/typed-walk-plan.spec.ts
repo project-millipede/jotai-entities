@@ -129,7 +129,7 @@ describe('typed walk: a schema states its plan', () => {
     expect(() => target.getId({ id: 7 })).toThrow(
       new TypeError('Entity "users": the id must be a string, got number.')
     );
-    // Stricter than a compiled schema, which leaves such an entity out.
+    // As with a compiled schema: an entity has an id.
     expect(() => target.getId({ name: 'Ada' })).toThrow(
       new TypeError('Entity "users": the id must be a string, got undefined.')
     );

@@ -14,7 +14,7 @@ import type {
   EntitySchemaNode,
   RelationLink
 } from './types';
-import { assertEntityId, readEntityId } from './utils';
+import { readEntityId } from './utils';
 import { isRecord } from '../utils/guards';
 
 // ---------------------------------------------------------------------
@@ -318,12 +318,12 @@ const fieldsOf = <Pairs extends PairsShape<Pairs>, Needs>(
  *    definition, so there is nothing to compile.
  * 4. Nothing can change such an entity after it is created. Its lock does
  *    nothing, and its definition in the other notation is empty.
- * 5. It is stricter than a compiled schema in two answers, because the
- *    types of a schema written with calls say more:
- *    a. An entity has an id. One without is an error, where a compiled
- *       schema leaves it out.
- *    b. A relation leads to an entity. An id that is not stored is an
- *       error on reading, where a compiled schema gives `undefined`.
+ * 5. An id is read as a compiled schema reads it (`readEntityId`): an
+ *    entity has an id, and one without is an error.
+ * 6. It is stricter than a compiled schema in one answer, because the
+ *    types of a schema written with calls say more: a relation leads to an
+ *    entity. An id that is not stored is an error on reading, where a
+ *    compiled schema gives `undefined`.
  *
  * @param key - The bucket of the entity.
  * @param fields - The relations of the entity as a tree, read when the
@@ -348,13 +348,7 @@ const createTarget = (
   const target: EntitySchemaNode = {
     key,
     definition: {},
-    getId: input => {
-      const id = readEntityId(key, input);
-      // A schema written with calls says the id is there.
-      assertEntityId(key, id);
-
-      return id;
-    },
+    getId: input => readEntityId(key, input),
     fallback: id => {
       throw new TypeError(`Bucket "${key}": no entity is stored under "${id}".`);
     },
