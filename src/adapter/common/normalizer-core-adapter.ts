@@ -203,7 +203,7 @@ const startingSlices = (
  * 2. `write`: what to hand to the store, or `undefined` when nothing has to
  *    be stored.
  */
-type PlannedEntityWrite = {
+type PreparedEntityWrite = {
   changed: boolean;
   write: EntityWrite | undefined;
 };
@@ -215,13 +215,13 @@ type PlannedEntityWrite = {
  * 1. The record is taken apart into its fields and its lists
  *    (`splitEntityRecord`). This is the one place where a write that carries
  *    both is split.
- * 2. Fields equal to the stored ones, compared in depth, are planned with
+ * 2. Fields equal to the stored ones, compared in depth, are prepared with
  *    the stored reference. So is every list whose ids are equal. The store
  *    replaces nothing it gets the same reference for, so nobody reading an
  *    unchanged slice is notified.
- * 3. Nothing is planned at all when no slice changed, unless the entity is
+ * 3. Nothing is prepared at all when no slice changed, unless the entity is
  *    new: a new entity is always created.
- * 4. Nothing is stored here. The caller hands the planned write to the
+ * 4. Nothing is stored here. The caller hands the prepared write to the
  *    store, together with those of other entities of the same bucket where
  *    there are any.
  *
@@ -236,7 +236,7 @@ type PlannedEntityWrite = {
  *
  * @example
  * // stored: fields { id: 'p1', title: 'Post 1' }, lists { comments: ['c1'] }
- * planEntityWrite(
+ * prepareEntityWrite(
  *   'p1', stored,
  *   { id: 'p1', title: 'New', comments: ['c1'] },
  *   ['comments']
@@ -244,19 +244,19 @@ type PlannedEntityWrite = {
  * // => { changed: true, write: { id: 'p1', fields: <new>, lists: <stored array> } }
  * //    Readers of the list will not be notified.
  *
- * planEntityWrite(
+ * prepareEntityWrite(
  *   'p1', stored,
  *   { id: 'p1', title: 'Post 1', comments: ['c1'] },
  *   ['comments']
  * );
  * // => { changed: false, write: undefined }
  */
-const planEntityWrite = (
+const prepareEntityWrite = (
   id: string,
   stored: StoredEntity | undefined,
   record: EntityRecord,
   declaredPaths: readonly string[]
-): PlannedEntityWrite => {
+): PreparedEntityWrite => {
   const start = startingSlices(stored, id);
   const next = splitEntityRecord(record, declaredPaths);
 
@@ -271,7 +271,7 @@ const planEntityWrite = (
     const startIds = start.lists.get(relationPath);
 
     if (startIds !== undefined && areStringArraysEqual(startIds, ids)) {
-      // Unchanged: plan the stored array, not the equal new one.
+      // Unchanged: keep the stored array, not the equal new one.
       lists.set(relationPath, startIds);
       continue;
     }
@@ -299,7 +299,7 @@ const planEntityWrite = (
  *    it leaves out is kept. This is the merge `crud` applies, and the one
  *    `normalize` applies to copies inside one input.
  * 3. The merged entity is stored as its slices: its fields, and one list of
- *    ids per list relation the schema declares (`planEntityWrite`). A
+ *    ids per list relation the schema declares (`prepareEntityWrite`). A
  *    slice equal to the stored one, compared by content, keeps its
  *    reference, so nobody reading it is notified. An entity whose merge
  *    changes nothing is not written at all.
@@ -385,7 +385,12 @@ export const ingestNormalizedPayload = (
       const start = startingSlices(stored, id);
       const existingEntity = overlayRelations(start.fields, [...start.lists]);
       const mergedEntity = mergeEntityRecord(existingEntity, candidate);
-      const { write } = planEntityWrite(id, stored, mergedEntity, declaredPaths);
+      const { write } = prepareEntityWrite(
+        id,
+        stored,
+        mergedEntity,
+        declaredPaths
+      );
 
       if (write) {
         writes.push(write);
@@ -410,7 +415,7 @@ export const ingestNormalizedPayload = (
  *    is stored?". The runtime builds its mutation event from it and does
  *    not read the entity before and after the write.
  * 2. The merged entity is stored as its slices: its fields, and one list of
- *    ids per list relation (`planEntityWrite`). A slice equal to the
+ *    ids per list relation (`prepareEntityWrite`). A slice equal to the
  *    stored one, compared by content, keeps its reference. So a partial
  *    whose values are already stored, a list with the same ids included,
  *    writes nothing and notifies nobody.
@@ -487,7 +492,7 @@ export const applyEntityMergePatch = (
   const mergedEntity = mergeEntityRecord(existingEntity, patch.partial);
   assertDeclaredLists(patch.bucketKey, mergedEntity, declaredPaths);
 
-  const { changed, write } = planEntityWrite(
+  const { changed, write } = prepareEntityWrite(
     patch.id,
     stored,
     mergedEntity,
