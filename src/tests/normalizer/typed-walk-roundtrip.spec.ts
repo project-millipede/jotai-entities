@@ -94,20 +94,6 @@ describe('typed walk: writing', () => {
     expect(entities.users).toEqual({ u1: { id: 'u1', name: 'Ada L.' } });
   });
 
-  test('every bucket the schema names is there, also an empty one', () => {
-    const typed = normalizeTyped(
-      { id: 'p1', title: 'A', author: ada, comments: [] },
-      post
-    );
-    const real = normalize(
-      { id: 'p1', title: 'A', author: ada, comments: [] },
-      realPost
-    );
-
-    expect(Object.keys(typed.entities).sort()).toEqual(['comments', 'posts', 'users']);
-    expect(Object.keys(real.entities).sort()).toEqual(['posts', 'users']);
-  });
-
   test('mistakes are reported at the call', () => {
     const calls = () => {
       // @ts-expect-error A post needs a title.

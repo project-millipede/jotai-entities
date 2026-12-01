@@ -1,6 +1,6 @@
 import { denormalizeFrom } from './denormalize';
 import { normalizeFrom } from './normalize';
-import { indexBuckets, PlanKind, planFromFields } from './schema-plan';
+import { PlanKind, planFromFields } from './schema-plan';
 import type { EntityPlan, PlanField, PlanNode, SlotKind } from './schema-plan';
 import type {
   Dictionary,
@@ -51,16 +51,16 @@ export interface Typed<
   Links = unknown
 > extends SomeStep {
   /**
-   * A mark that exists in the types only: the buckets that are there
-   * after data was written along this step, apart from anything it
-   * reaches through "self". Nothing sets it and nothing reads it.
+   * A mark that exists in the types only: the buckets data is written
+   * into along this step, apart from anything it reaches through "self".
+   * Nothing sets it and nothing reads it.
    *
    * 1. It stands where a step hands something out. So a step can be seen
    *    as leaving fewer buckets than it does, never as leaving more.
    * 2. `Needs` is the other way round: a step can be seen as needing
    *    more buckets than it does, never fewer.
    * 3. Data can be written along a step only where the two meet: every
-   *    bucket it needs is there afterwards. See `normalizeTyped`.
+   *    bucket it needs is one it writes into. See `normalizeTyped`.
    */
   readonly BUCKETS_TYPE_ANCHOR?: () => Buckets;
   /**
@@ -850,55 +850,14 @@ const isStoredAs = <P extends Pair, Buckets>(
   sound: boolean
 ): output is { result: P['in']; entities: Buckets } => sound;
 
-const namedBuckets = new WeakMap<SomeStep, readonly string[]>();
-
-/**
- * The names of every bucket a schema reaches.
- *
- * 1. They are worked out at the first call for a schema and found again
- *    afterwards. A schema cannot change after it is created, so the names
- *    cannot either.
- * 2. They are kept by the schema object. A schema that is made anew for
- *    every call (`listOf(post)` written in the call) is worked out anew.
- *
- * @param root - The schema to start from.
- * @returns The bucket names, in the order the schema reaches them.
- *
- * @example
- * type User = { id: string; name: string };
- * type Comment = { id: string; body: string };
- * type Post = { id: string; author: User; comments: Comment[] };
- *
- * const user = schema<User>().entity('users', {});
- * const comment = schema<Comment>().entity('comments', {});
- * const post = schema<Post>().entity('posts', {
- *   author: user,
- *   comments: listOf(comment)
- * });
- *
- * bucketNamesOf(post);
- * // ['posts', 'users', 'comments']
- */
-const bucketNamesOf = (root: SomeStep): readonly string[] => {
-  const known = namedBuckets.get(root);
-  if (known !== undefined) {
-    return known;
-  }
-
-  const names = [...indexBuckets([root.node()]).keys()];
-  namedBuckets.set(root, names);
-
-  return names;
-};
-
 /**
  * Takes nested data apart, along a schema written with calls.
  *
  * 1. The walking is the plan walk's (`normalizeFrom`), along the plan the
  *    schema states.
- * 2. Every bucket the schema names is there afterwards, also one no
- *    entity went into. The type says so, and a compiled schema leaves
- *    such a bucket out.
+ * 2. A bucket is there when an entity went into it. A bucket the schema
+ *    names and no entity went into is left out, as with a compiled
+ *    schema.
  * 3. An entity without an id is an error. See `createTarget`.
  *
  * @param input - The nested data.
@@ -934,12 +893,6 @@ export const normalizeTyped = <
   root: Typed<P, Needs, Buckets>
 ): { result: P['in']; entities: Buckets } => {
   const walked = normalizeFrom(input, root.node());
-
-  // Every bucket the schema names is there, also one no entity went into.
-  for (const name of bucketNamesOf(root)) {
-    walked.output.entities[name] ??= {};
-  }
-
   const output: unknown = walked.output;
 
   if (!isStoredAs<P, Buckets>(output, walked.sound)) {
