@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { denormalize, normalize, schema } from '../../normalizer';
-import { prepareRoot } from '../../normalizer/schema-plan';
+import { prepareSchemasOf } from '../../normalizer/schema-plan';
 
 /**
  * A schema carries its plan. The plan is made when the schema is locked,
@@ -11,7 +11,7 @@ import { prepareRoot } from '../../normalizer/schema-plan';
  *    that only replaces the definition.
  * 2. `plan` only reads it. A locked schema is final: a `define` may repeat
  *    the relations, and may not change them.
- * 3. A root is prepared at its first use (`prepareRoot`): it is compiled,
+ * 3. A root is prepared at its first use (`prepareSchemasOf`): it is compiled,
  *    and every schema it reaches is locked. So the first `normalize` or
  *    `denormalize` with a root locks all those schemas, with or without an
  *    adapter.
@@ -250,9 +250,12 @@ describe('a root is prepared once', () => {
   test('preparing a root compiles it to the node a walk starts from', () => {
     const { user, post } = createSchemas();
 
-    expect(prepareRoot([post])).toEqual({ kind: 'entityList', target: post });
-    expect(prepareRoot(post)).toEqual({ kind: 'entity', target: post });
-    expect(prepareRoot({ feed: [post], me: user })).toEqual({
+    expect(prepareSchemasOf([post])).toEqual({
+      kind: 'entityList',
+      target: post
+    });
+    expect(prepareSchemasOf(post)).toEqual({ kind: 'entity', target: post });
+    expect(prepareSchemasOf({ feed: [post], me: user })).toEqual({
       kind: 'plainObject',
       fields: [
         { field: 'feed', node: { kind: 'entityList', target: post } },
@@ -265,15 +268,15 @@ describe('a root is prepared once', () => {
     const { post } = createSchemas();
     const root = [post];
 
-    expect(prepareRoot(root)).toBe(prepareRoot(root));
-    expect(prepareRoot(post)).toBe(prepareRoot(post));
+    expect(prepareSchemasOf(root)).toBe(prepareSchemasOf(root));
+    expect(prepareSchemasOf(post)).toBe(prepareSchemasOf(post));
   });
 
   test('a root written anew is another root, with the same content', () => {
     const { post } = createSchemas();
 
-    const first = prepareRoot([post]);
-    const second = prepareRoot([post]);
+    const first = prepareSchemasOf([post]);
+    const second = prepareSchemasOf([post]);
 
     expect(second).not.toBe(first);
     expect(second).toEqual(first);
@@ -282,7 +285,7 @@ describe('a root is prepared once', () => {
   test('preparing a root locks every schema it reaches', () => {
     const { user, tag, comment, post } = createSchemas();
 
-    prepareRoot([post]);
+    prepareSchemasOf([post]);
 
     expect(() => post.define({ tags: [tag] })).toThrow(TypeError);
     expect(() => user.define(self => ({ friends: [self] }))).toThrow(TypeError);
@@ -292,7 +295,7 @@ describe('a root is prepared once', () => {
 
   test('a root of any shape locks what it reaches', () => {
     const first = createSchemas();
-    prepareRoot({ feed: [first.post], extra: { owner: first.user } });
+    prepareSchemasOf({ feed: [first.post], extra: { owner: first.user } });
 
     expect(() => first.post.define({ tags: [first.tag] })).toThrow(TypeError);
     expect(() => first.comment.define({ author: undefined })).toThrow(
@@ -301,8 +304,8 @@ describe('a root is prepared once', () => {
 
     // A list of lists, and a list of plain objects.
     const second = createSchemas();
-    prepareRoot([[second.tag]]);
-    prepareRoot([{ item: second.post }]);
+    prepareSchemasOf([[second.tag]]);
+    prepareSchemasOf([{ item: second.post }]);
 
     expect(() => second.tag.define(self => ({ parent: self }))).toThrow(
       TypeError
@@ -315,13 +318,13 @@ describe('a root is prepared once', () => {
     const { user, tag, post } = createSchemas();
     const team = schema<Team>().entity('teams', { lead: user, tags: [tag] });
 
-    prepareRoot(post);
+    prepareSchemasOf(post);
 
     // `post` does not reach `tag`: it is still open, and takes a change.
     expect(() => tag.define(self => ({ parent: self }))).not.toThrow();
 
     // `team` reaches `user`, which the first root locked, and `tag`.
-    prepareRoot([team]);
+    prepareSchemasOf([team]);
 
     expect(() => tag.define({ parent: undefined })).toThrow(
       new TypeError(lockedMessage('tags', 'removed: "parent"'))

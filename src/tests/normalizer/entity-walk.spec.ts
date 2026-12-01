@@ -4,7 +4,7 @@ import { Denormalizer } from '../../normalizer/denormalize';
 import { walkEntity } from '../../normalizer/entity-walk';
 import type { EntityWalk } from '../../normalizer/entity-walk';
 import { Normalizer } from '../../normalizer/normalize';
-import { prepareRoot } from '../../normalizer/schema-plan';
+import { prepareSchemasOf } from '../../normalizer/schema-plan';
 import type { Dictionary, EntityFields } from '../../normalizer/types';
 import { isEntityId } from '../../normalizer/utils';
 
@@ -164,7 +164,7 @@ describe('walkEntity: what the two walks add to it', () => {
 
     const result = normalizer.follow(
       { id: 'p1', title: 'Hello', author: 'u1' },
-      prepareRoot(post)
+      prepareSchemasOf(post)
     );
 
     expect(result).toBe('p1');
@@ -180,7 +180,7 @@ describe('walkEntity: what the two walks add to it', () => {
       posts: { p1: { id: 'p1', title: 'Hello', author: 'gone' } }
     });
 
-    const result = denormalizer.follow('p1', prepareRoot(post));
+    const result = denormalizer.follow('p1', prepareSchemasOf(post));
 
     expect(result).toEqual({ id: 'p1', title: 'Hello', author: undefined });
   });
@@ -193,7 +193,9 @@ describe('walkEntity: what the two walks add to it', () => {
     };
     const denormalizer = new Denormalizer({ users });
 
-    expect(denormalizer.follow('nulled', prepareRoot(user))).toBeUndefined();
+    expect(
+      denormalizer.follow('nulled', prepareSchemasOf(user))
+    ).toBeUndefined();
   });
 
   test('denormalize: the stored entity is not written to', () => {
@@ -204,7 +206,7 @@ describe('walkEntity: what the two walks add to it', () => {
       users: { u1: { id: 'u1', name: 'Ada' } }
     });
 
-    const result = denormalizer.follow('p1', prepareRoot(post));
+    const result = denormalizer.follow('p1', prepareSchemasOf(post));
 
     expect(result).toEqual({
       id: 'p1',

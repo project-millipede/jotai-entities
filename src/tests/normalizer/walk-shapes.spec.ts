@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { denormalize, normalize, schema } from '../../normalizer';
 import { Denormalizer } from '../../normalizer/denormalize';
 import { Normalizer } from '../../normalizer/normalize';
-import { prepareRoot } from '../../normalizer/schema-plan';
+import { prepareSchemasOf } from '../../normalizer/schema-plan';
 import { isArray, isRecord } from '../../utils/guards';
 
 /**
@@ -146,7 +146,7 @@ describe('normalize: what it does at each place', () => {
           { product: { id: 'p1', name: 'c' } }
         ]
       },
-      prepareRoot(order)
+      prepareSchemasOf(order)
     );
 
     expect(normalizer.entities['products']).toEqual({
@@ -167,7 +167,7 @@ describe('normalize: what it does at each place', () => {
         items: [{ product: 'p1' }],
         grid: [['t3']]
       },
-      prepareRoot(order)
+      prepareSchemasOf(order)
     );
 
     expect(normalizer.entities).toEqual({
@@ -196,7 +196,7 @@ describe('normalize: what it does at each place', () => {
         items: { only: { product: { id: 'p1', name: 'Pen' } } },
         notes: { first: { id: 'n1' } }
       },
-      prepareRoot(order)
+      prepareSchemasOf(order)
     );
 
     expect(normalizer.entities['orders']).toEqual({
@@ -226,7 +226,7 @@ describe('normalize: what it does at each place', () => {
 
       // Where the schema says an entity belongs, an object is an entity,
       // and an entity has an id. The bucket of that entity is named.
-      expect(() => normalizer.follow(input, prepareRoot(order))).toThrow(
+      expect(() => normalizer.follow(input, prepareSchemasOf(order))).toThrow(
         new TypeError(message)
       );
     }
@@ -245,7 +245,7 @@ describe('normalize: what it does at each place', () => {
         items: [null, 'text', { product: null }],
         grid: [null, 'text']
       },
-      prepareRoot(order)
+      prepareSchemasOf(order)
     );
 
     expect(normalizer.entities).toEqual({
@@ -293,7 +293,7 @@ describe('denormalize: what it does at each place', () => {
   test('an id that is not stored gives undefined, at every place', () => {
     const { order } = createSchemas();
 
-    const result = new Denormalizer(createStored()).follow('o1', prepareRoot(order));
+    const result = new Denormalizer(createStored()).follow('o1', prepareSchemasOf(order));
 
     expect(result).toEqual({
       id: 'o1',
@@ -339,16 +339,19 @@ describe('denormalize: what it does at each place', () => {
 
     const denormalizer = new Denormalizer(stored);
 
-    expect(denormalizer.follow('o1', prepareRoot(order))).toStrictEqual(stored.orders.o1);
-    expect(denormalizer.follow('o2', prepareRoot(order))).toStrictEqual(stored.orders.o2);
-    expect(denormalizer.follow('o3', prepareRoot(order))).toStrictEqual(stored.orders.o3);
+    expect(denormalizer.follow('o1', prepareSchemasOf(order))).toStrictEqual(stored.orders.o1);
+    expect(denormalizer.follow('o2', prepareSchemasOf(order))).toStrictEqual(stored.orders.o2);
+    expect(denormalizer.follow('o3', prepareSchemasOf(order))).toStrictEqual(stored.orders.o3);
   });
 
   test('the stored data is not written to, at any level', () => {
     const { order } = createSchemas();
     const stored = createStored();
 
-    const result = new Denormalizer(stored).follow('o1', prepareRoot(order));
+    const result = new Denormalizer(stored).follow(
+      'o1',
+      prepareSchemasOf(order)
+    );
 
     expect(stored).toEqual(createStored());
     // The plain objects on the way to a relation are copies as well.

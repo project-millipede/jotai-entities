@@ -12,7 +12,7 @@ import type {
 import { isFreeOfIds } from './conformance';
 import { walkEntity } from './entity-walk';
 import type { EntityWalk, OpenedEntity } from './entity-walk';
-import { PlanKind, prepareRoot } from './schema-plan';
+import { PlanKind, prepareSchemasOf } from './schema-plan';
 import type { PlanField, PlanNode } from './schema-plan';
 import { isEntityId } from './utils';
 import type { DenormalizeVisits } from './visit-cache';
@@ -372,7 +372,7 @@ export function denormalize<S extends SchemaNode>(
 ): ExtractInputType<S> {
   // The root is prepared at its first use and found again afterwards:
   // nothing is compiled from the second call on.
-  const root = prepareRoot(schema);
+  const root = prepareSchemasOf(schema);
   const walked = denormalizeFrom(input, root, entities);
   const output: unknown = walked.output;
 

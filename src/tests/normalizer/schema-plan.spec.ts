@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { createPlanResolver } from '../../adapter/common/schema-relations';
 import { schema } from '../../normalizer';
-import { prepareRoot } from '../../normalizer/schema-plan';
+import { prepareSchemasOf } from '../../normalizer/schema-plan';
 import type { EntityPlan } from '../../normalizer/schema-plan';
 import type { EntitySchemaNode } from '../../normalizer/types';
 
@@ -228,7 +228,7 @@ describe('createPlanResolver: the plans of every bucket a root reaches', () => {
   test('every bucket reachable from a list root is known', () => {
     const { user, comment, post } = createSchemas();
 
-    const resolver = createPlanResolver([prepareRoot([post])]);
+    const resolver = createPlanResolver([prepareSchemasOf([post])]);
 
     expect(resolver('posts')).toBe(planOf(post));
     expect(resolver('comments')).toBe(planOf(comment));
@@ -238,7 +238,7 @@ describe('createPlanResolver: the plans of every bucket a root reaches', () => {
   test('a bucket no root reaches is not known', () => {
     const { post } = createSchemas();
 
-    const resolver = createPlanResolver([prepareRoot(post)]);
+    const resolver = createPlanResolver([prepareSchemasOf(post)]);
 
     expect(resolver('tags')).toBeUndefined();
     expect(resolver('not-a-bucket')).toBeUndefined();
@@ -247,19 +247,25 @@ describe('createPlanResolver: the plans of every bucket a root reaches', () => {
   test('an entity root, an object root and several roots', () => {
     const { user, tag, post } = createSchemas();
 
-    expect(createPlanResolver([prepareRoot(user)])('users')).toBe(planOf(user));
+    expect(createPlanResolver([prepareSchemasOf(user)])('users')).toBe(
+      planOf(user)
+    );
     expect(
-      createPlanResolver([prepareRoot({ feed: [post], me: user })])('posts')
+      createPlanResolver([prepareSchemasOf({ feed: [post], me: user })])(
+        'posts'
+      )
     ).toBe(planOf(post));
     expect(
-      createPlanResolver([prepareRoot(user), prepareRoot(tag)])('tags')
+      createPlanResolver([prepareSchemasOf(user), prepareSchemasOf(tag)])(
+        'tags'
+      )
     ).toBe(planOf(tag));
   });
 
   test('buckets behind a plain object and behind a list of objects are known', () => {
     const { product, user, tag, order } = createSchemas();
 
-    const resolver = createPlanResolver([prepareRoot(order)]);
+    const resolver = createPlanResolver([prepareSchemasOf(order)]);
 
     expect(resolver('products')).toBe(planOf(product));
     expect(resolver('users')).toBe(planOf(user));
@@ -270,7 +276,7 @@ describe('createPlanResolver: the plans of every bucket a root reaches', () => {
     const user = schema<User>().entity('users');
     user.define(self => ({ friends: [self] }));
 
-    const resolver = createPlanResolver([prepareRoot(user)]);
+    const resolver = createPlanResolver([prepareSchemasOf(user)]);
 
     expect(resolver('users')).toBe(planOf(user));
   });
@@ -280,10 +286,16 @@ describe('createPlanResolver: the plans of every bucket a root reaches', () => {
     const withFriends = schema<User>().entity('users', { friends: [user] });
 
     expect(
-      createPlanResolver([prepareRoot(user), prepareRoot(withFriends)])('users')
+      createPlanResolver([
+        prepareSchemasOf(user),
+        prepareSchemasOf(withFriends)
+      ])('users')
     ).toBe(planOf(user));
     expect(
-      createPlanResolver([prepareRoot(withFriends), prepareRoot(user)])('users')
+      createPlanResolver([
+        prepareSchemasOf(withFriends),
+        prepareSchemasOf(user)
+      ])('users')
     ).toBe(planOf(withFriends));
   });
 });
@@ -291,7 +303,7 @@ describe('createPlanResolver: the plans of every bucket a root reaches', () => {
 describe('createPlanResolver: it follows a define', () => {
   test('without a define the same plans are handed out again', () => {
     const { post } = createSchemas();
-    const resolver = createPlanResolver([prepareRoot(post)]);
+    const resolver = createPlanResolver([prepareSchemasOf(post)]);
 
     expect(resolver('posts')).toBe(resolver('posts'));
     expect(resolver('comments')).toBe(resolver('comments'));

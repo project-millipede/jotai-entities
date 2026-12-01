@@ -10,7 +10,7 @@ import type {
 import { isFreeOfEntities } from './conformance';
 import { walkEntity } from './entity-walk';
 import type { EntityWalk, OpenedEntity } from './entity-walk';
-import { PlanKind, prepareRoot } from './schema-plan';
+import { PlanKind, prepareSchemasOf } from './schema-plan';
 import type { PlanField, PlanNode } from './schema-plan';
 import type { NormalizeVisits } from './visit-cache';
 import { mergeEntityRecord } from '../merge-v2';
@@ -436,7 +436,7 @@ export function normalize<I extends object, S extends SchemaNode>(
 ): NormalizedData<I, S> {
   // The root is prepared at its first use and found again afterwards:
   // nothing is compiled from the second call on.
-  const root = prepareRoot(schema);
+  const root = prepareSchemasOf(schema);
   const walked = normalizeFrom(input, root);
   const output: unknown = walked.output;
 
