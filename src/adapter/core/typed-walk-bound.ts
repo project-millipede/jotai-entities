@@ -31,8 +31,8 @@ type EnsureEntityRecord<T> = T extends EntityRecord ? T : EntityRecord;
  * @example
  * // Needs: { posts: Dictionary<StoredPost>; users: Dictionary<User> }
  * // Paths: { posts: 'comments'; users: never }
- * // Links: { posts: RelationLink<'author', 'single', 'users'>
- * //                | RelationLink<'comments', 'list', 'comments'>;
+ * // Links: { posts: RelationLink<'author', 'entity', 'users'>
+ * //                | RelationLink<'comments', 'entityList', 'comments'>;
  * //          users: never }
  * // => { posts: StoredPost; users: User }, tagged with the paths and
  * //    the links

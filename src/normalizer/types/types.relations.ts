@@ -45,6 +45,7 @@ import {
 import type { MergeBuckets } from './types.buckets';
 import type { IsWideSchema } from './types.common';
 import type { EntitySchemaShape } from './types.shape';
+import type { PlanKind, SlotKind } from '../schema-plan';
 
 // ============================================================================
 // PART 1: the paths inside ONE definition
@@ -393,8 +394,8 @@ export type ListRelationPathsByBucket<S> =
 // list, and which bucket it leads to.
 //
 // It is the type-level twin of a plan's relation slots
-// (`RelationSlot` in `../schema-plan`): same paths, same kinds, and the
-// target named by its bucket.
+// (`RelationSlot` in `../schema-plan`): same paths, same kinds (`SlotKind`,
+// used by both), and the target named by its bucket.
 // ============================================================================
 
 /**
@@ -408,14 +409,14 @@ export type ListRelationPathsByBucket<S> =
  * 3. `target` is the bucket of the entities the relation holds.
  *
  * Example outcomes:
- * - `customer: user`       -> `{ path: 'customer'; kind: 'single'; target: 'users' }`
- * - `tags: [tag]`          -> `{ path: 'tags'; kind: 'list'; target: 'tags' }`
- * - `meta: { owner: user }`-> `{ path: 'meta.owner'; kind: 'single'; target: 'users' }`
- * - `items: [{ product }]` -> `{ path: 'items[].product'; kind: 'single'; target: 'products' }`
+ * - `customer: user`       -> `{ path: 'customer'; kind: 'entity'; target: 'users' }`
+ * - `tags: [tag]`          -> `{ path: 'tags'; kind: 'entityList'; target: 'tags' }`
+ * - `meta: { owner: user }`-> `{ path: 'meta.owner'; kind: 'entity'; target: 'users' }`
+ * - `items: [{ product }]` -> `{ path: 'items[].product'; kind: 'entity'; target: 'products' }`
  */
 export type RelationLink<
   Path extends string = string,
-  Kind extends 'single' | 'list' = 'single' | 'list',
+  Kind extends SlotKind = SlotKind,
   Target extends string = string
 > = { path: Path; kind: Kind; target: Target };
 
@@ -429,7 +430,7 @@ export type RelationLink<
 type LinkToEntity<
   FieldSchema,
   Path extends string,
-  Kind extends 'single' | 'list'
+  Kind extends SlotKind
 > = FieldSchema extends EntitySchemaShape
   ? RelationLink<Path, Kind, FieldSchema['key']>
   : never;
@@ -439,7 +440,7 @@ type LinkToEntity<
  * ----------------------------------
  * A list schema at one place.
  *
- * 1. `[entity]`: one link of kind `list`, at this path.
+ * 1. `[entity]`: one link of kind `entityList`, at this path.
  * 2. Any other element: the list is gone through element by element, so the
  *    links inside continue below `Path[]`.
  *
@@ -453,7 +454,7 @@ type LinkHandleArray<
   Path extends string
 > = FieldSchema extends readonly (infer Element)[]
   ? Element extends EntitySchemaShape
-    ? LinkToEntity<Element, Path, 'list'>
+    ? LinkToEntity<Element, Path, typeof PlanKind.ENTITY_LIST>
     : LinkOfField<NonNullable<Element>, `${Path}[]`>
   : never;
 
@@ -481,7 +482,7 @@ type LinkOfField<FieldSchema, Path extends string> =
   FieldSchema extends unknown
     ? RouteSchema<
         FieldSchema,
-        LinkToEntity<FieldSchema, Path, 'single'>,
+        LinkToEntity<FieldSchema, Path, typeof PlanKind.ENTITY>,
         LinkHandleArray<FieldSchema, Path>,
         LinkHandleObject<FieldSchema, Path>
       >
@@ -500,8 +501,8 @@ type LinkOfField<FieldSchema, Path extends string> =
  *
  * Example outcomes:
  * - `{ author: user; comments: [comment] }` ->
- *   the link `author` (single, `users`) | the link `comments` (list,
- *   `comments`)
+ *   the link `author` (entity, `users`) | the link `comments`
+ *   (entityList, `comments`)
  * - `{}` -> `never`
  */
 export type RelationLinksOf<

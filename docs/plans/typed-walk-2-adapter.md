@@ -299,10 +299,10 @@ A third mark on every step, `Links`. For the `post` above it says:
 ```ts
 {
   posts:
-    | RelationLink<'author', 'single', 'users'>
-    | RelationLink<'comments', 'list', 'comments'>
-    | RelationLink<'meta.editors', 'list', 'users'>;
-  comments: RelationLink<'author', 'single', 'users'>;
+    | RelationLink<'author', 'entity', 'users'>
+    | RelationLink<'comments', 'entityList', 'comments'>
+    | RelationLink<'meta.editors', 'entityList', 'users'>;
+  comments: RelationLink<'author', 'entity', 'users'>;
   users: never;
 }
 ```
@@ -333,7 +333,7 @@ The adapter's bucket map is then made of the three things a step states:
 ```ts
 // Needs: { posts: Dictionary<StoredPost>; users: Dictionary<User>; … }
 // Paths: { posts: 'comments' | 'meta.editors'; users: never; … }
-// Links: { posts: RelationLink<'author', 'single', 'users'> | …; … }
+// Links: { posts: RelationLink<'author', 'entity', 'users'> | …; … }
 export type TypedBucketMap<Needs, Paths, Links> = {
   [Key in keyof Needs & string]: EnsureEntityRecord<
     NonNullable<ValueOf<Needs[Key]>>
@@ -342,7 +342,7 @@ export type TypedBucketMap<Needs, Paths, Links> = {
   WithRelationLinks<Links>;
 ```
 
-`Paths` and `Links` overlap: a list path is a link of the kind `list`
+`Paths` and `Links` overlap: a list path is a link of the kind `entityList`
 whose path has no `[]` in it. Both marks are kept for now.
 
 One difference to the real schemas: an entity without relations has the
