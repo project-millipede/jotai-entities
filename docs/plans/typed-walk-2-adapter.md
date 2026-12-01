@@ -210,29 +210,29 @@ nodes. A step now states the node of its own place:
 ```
  a step                          its node
 
- user                            single -> users
- listOf(user)                    list   -> users
- schema<Meta>().object({ … })    fields, one per relation inside
- listOf(schema<Item>().object…)  each, with the node of the element
- listOf(listOf(product))         each, with list -> products inside
+ user                            entity -> users
+ listOf(user)                    entityList -> users
+ schema<Meta>().object({ … })    plainObject, one field per relation inside
+ listOf(schema<Item>().object…)  plainList, with the node of the element
+ listOf(listOf(product))         plainList, with entityList -> products inside
 ```
 
 ```ts
 // an entity
-node: () => ({ kind: 'single', target: { key } })
+node: () => ({ kind: 'entity', target: { key } })
 
 // a list: a list of entities is one relation, any other list is gone
 // through element by element
 node: () => {
   const below = element.node();
 
-  return below.kind === 'single'
-    ? { kind: 'list', target: below.target }
-    : { kind: 'each', element: below };
+  return below.kind === 'entity'
+    ? { kind: 'entityList', target: below.target }
+    : { kind: 'plainList', element: below };
 }
 
 // a plain object
-node: () => ({ kind: 'fields', fields: fieldsOf(steps) })
+node: () => ({ kind: 'plainObject', fields: fieldsOf(steps) })
 ```
 
 `describe` notes both halves for every bucket, and one function reads
@@ -244,13 +244,13 @@ const planned = planSteps([listOf(post)]);
 planned.get('posts');
 // { fields: [
 //     { field: 'author',
-//       node: { kind: 'single', target: { key: 'users' } } },
+//       node: { kind: 'entity', target: { key: 'users' } } },
 //     { field: 'comments',
-//       node: { kind: 'list', target: { key: 'comments' } } },
+//       node: { kind: 'entityList', target: { key: 'comments' } } },
 //     { field: 'meta',
-//       node: { kind: 'fields', fields: [
+//       node: { kind: 'plainObject', fields: [
 //         { field: 'editors',
-//           node: { kind: 'list', target: { key: 'users' } } } ] } }
+//           node: { kind: 'entityList', target: { key: 'users' } } } ] } }
 //   ],
 //   listPaths: ['comments', 'meta.editors'] }
 planned.get('users');  // { fields: [], listPaths: [] }
@@ -299,10 +299,10 @@ A third mark on every step, `Links`. For the `post` above it says:
 ```ts
 {
   posts:
-    | RelationLink<'author', 'single', 'users'>
-    | RelationLink<'comments', 'list', 'comments'>
-    | RelationLink<'meta.editors', 'list', 'users'>;
-  comments: RelationLink<'author', 'single', 'users'>;
+    | RelationLink<'author', 'entity', 'users'>
+    | RelationLink<'comments', 'entityList', 'comments'>
+    | RelationLink<'meta.editors', 'entityList', 'users'>;
+  comments: RelationLink<'author', 'entity', 'users'>;
   users: never;
 }
 ```
@@ -333,7 +333,7 @@ The adapter's bucket map is then made of the three things a step states:
 ```ts
 // Needs: { posts: Dictionary<StoredPost>; users: Dictionary<User>; … }
 // Paths: { posts: 'comments' | 'meta.editors'; users: never; … }
-// Links: { posts: RelationLink<'author', 'single', 'users'> | …; … }
+// Links: { posts: RelationLink<'author', 'entity', 'users'> | …; … }
 export type TypedBucketMap<Needs, Paths, Links> = {
   [Key in keyof Needs & string]: EnsureEntityRecord<
     NonNullable<ValueOf<Needs[Key]>>
@@ -342,7 +342,7 @@ export type TypedBucketMap<Needs, Paths, Links> = {
   WithRelationLinks<Links>;
 ```
 
-`Paths` and `Links` overlap: a list path is a link of the kind `list`
+`Paths` and `Links` overlap: a list path is a link of the kind `entityList`
 whose path has no `[]` in it. Both marks are kept for now.
 
 One difference to the real schemas: an entity without relations has the
@@ -442,7 +442,7 @@ Checked on the last stage:
 1. Ten wrong expectations were planted in the type tests, one at a time.
    Both compilers reported each.
 2. Six faults were put into the walk, one at a time: a list that never
-   says `list`, a wrong target in each of the two kinds of entity, a
+   says `entityList`, a wrong target in each of the two kinds of entity, a
    plain object without fields, an entity without fields, and the
    relations that lead back left out. The tests caught each.
 

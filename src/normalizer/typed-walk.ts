@@ -1,7 +1,7 @@
 import { denormalizeFrom } from './denormalize';
 import { normalizeFrom } from './normalize';
-import { indexBuckets, planFromFields } from './schema-plan';
-import type { EntityPlan, PlanField, PlanNode } from './schema-plan';
+import { indexBuckets, PlanKind, planFromFields } from './schema-plan';
+import type { EntityPlan, PlanField, PlanNode, SlotKind } from './schema-plan';
 import type {
   Dictionary,
   Entities,
@@ -171,10 +171,10 @@ export type ListPathsOf<Pairs> = {
  *
  * @example
  * // The path a step adds, each time to a relation that leads to `users`:
- * // user                             ''          single
- * // listOf(user)                     ''          list
- * // object({ owner: user })          '.owner'    single
- * // listOf(object({ owner: user }))  '[].owner'  single
+ * // user                             ''          entity
+ * // listOf(user)                     ''          entityList
+ * // object({ owner: user })          '.owner'    entity
+ * // listOf(object({ owner: user }))  '[].owner'  entity
  */
 type LinksAt<P> = P extends { links: infer Link extends RelationLink }
   ? Link
@@ -183,23 +183,23 @@ type LinksAt<P> = P extends { links: infer Link extends RelationLink }
 /**
  * The relations of a list, from the relations of its element.
  *
- * 1. A list of entities is one relation, of the kind `list`.
+ * 1. A list of entities is one relation, of the kind `entityList`.
  * 2. Any other list hands the relations of its element on, behind `[]`.
  *
  * @example
- * // The element adds     The list adds
- * // ''        single  -> ''          list    listOf(user)
- * // '.owner'  single  -> '[].owner'  single  listOf(object({ owner: user }))
- * // ''        list    -> '[]'        list    listOf(listOf(user))
+ * // The element adds    The list adds
+ * // '' entity        -> '' entityList      listOf(user)
+ * // '.owner' entity  -> '[].owner' entity  listOf(object({ owner: user }))
+ * // '' entityList    -> '[]' entityList    listOf(listOf(user))
  */
 type ListLinksOf<Link extends RelationLink> =
   Link extends RelationLink<
     infer Path extends string,
-    infer Kind extends 'single' | 'list',
+    infer Kind extends SlotKind,
     infer Target extends string
   >
-    ? [Path, Kind] extends ['', 'single']
-      ? RelationLink<'', 'list', Target>
+    ? [Path, Kind] extends ['', typeof PlanKind.ENTITY]
+      ? RelationLink<'', typeof PlanKind.ENTITY_LIST, Target>
       : RelationLink<`[]${Path}`, Kind, Target>
     : never;
 
@@ -207,7 +207,7 @@ type ListLinksOf<Link extends RelationLink> =
 type LinkBehind<Link extends RelationLink, Front extends string> =
   Link extends RelationLink<
     infer Path extends string,
-    infer Kind extends 'single' | 'list',
+    infer Kind extends SlotKind,
     infer Target extends string
   >
     ? RelationLink<`${Front}${Path}`, Kind, Target>
@@ -221,8 +221,8 @@ type LinkBehind<Link extends RelationLink, Front extends string> =
  *
  * @example
  * // { author: user, meta: object({ owner: user }) }, Lead ''
- * // -> RelationLink<'author', 'single', 'users'>
- * //  | RelationLink<'meta.owner', 'single', 'users'>
+ * // -> RelationLink<'author', 'entity', 'users'>
+ * //  | RelationLink<'meta.owner', 'entity', 'users'>
  */
 export type FieldLinksOf<Pairs, Lead extends string> = {
   [Field in keyof Pairs & string]: LinkBehind<
@@ -381,11 +381,11 @@ const createTarget = (
  * const step = entityStep('posts', () => fieldsOf(steps));
  *
  * step.node();
- * // { kind: 'single', target: the entity of `posts` }
+ * // { kind: 'entity', target: the entity of `posts` }
  * // and that entity has: key 'posts', and the plan
  * // { fields: [
  * //     { field: 'author',
- * //       node: { kind: 'single', target: the entity of `users` } }
+ * //       node: { kind: 'entity', target: the entity of `users` } }
  * //   ],
  * //   listPaths: [] }
  */
@@ -395,7 +395,7 @@ const entityStep = (
 ): SomeStep => {
   const target = createTarget(key, fields);
 
-  return { node: () => ({ kind: 'single', target }) };
+  return { node: () => ({ kind: PlanKind.ENTITY, target }) };
 };
 
 // ---------------------------------------------------------------------
@@ -420,9 +420,9 @@ export const listOf = <P extends Pair, Needs, Buckets, Paths, Links>(
   node: () => {
     const below = element.node();
 
-    return below.kind === 'single'
-      ? { kind: 'list', target: below.target }
-      : { kind: 'each', element: below };
+    return below.kind === PlanKind.ENTITY
+      ? { kind: PlanKind.ENTITY_LIST, target: below.target }
+      : { kind: PlanKind.PLAIN_LIST, element: below };
   }
 });
 
@@ -456,7 +456,7 @@ type EntityPair<Out, Key extends string> = {
   in: EntityId;
   out: Out;
   asElement: '';
-  links: RelationLink<'', 'single', Key>;
+  links: RelationLink<'', typeof PlanKind.ENTITY, Key>;
 };
 
 const createEntity = <
@@ -502,7 +502,7 @@ const createObject = <
   Paths,
   Links
 > => ({
-  node: () => ({ kind: 'fields', fields: fieldsOf(steps) })
+  node: () => ({ kind: PlanKind.PLAIN_OBJECT, fields: fieldsOf(steps) })
 });
 
 /**

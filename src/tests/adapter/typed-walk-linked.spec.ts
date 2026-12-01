@@ -136,16 +136,16 @@ const outline = (fields: readonly PlanField[], indent = ''): string =>
 
 const outlineNode = (node: PlanNode, indent: string): string => {
   switch (node.kind) {
-    case 'single':
-      return `single -> ${node.target.key}`;
-    case 'list':
-      return `list -> ${node.target.key}`;
-    case 'each':
+    case 'entity':
+      return `entity -> ${node.target.key}`;
+    case 'entityList':
+      return `entityList -> ${node.target.key}`;
+    case 'plainList':
       return node.element === undefined
-        ? 'each'
-        : `each ${outlineNode(node.element, indent)}`;
-    case 'fields':
-      return `fields\n${outline(node.fields, `${indent}  `)}`;
+        ? 'plainList'
+        : `plainList ${outlineNode(node.element, indent)}`;
+    case 'plainObject':
+      return `plainObject\n${outline(node.fields, `${indent}  `)}`;
   }
 };
 
@@ -209,19 +209,19 @@ describe('typed walk: a step states all its relations', () => {
 
     expect(outline(planned.get('posts')?.fields ?? [])).toBe(
       [
-        'author single -> users',
-        'reviewer single -> users',
-        'comments list -> comments',
-        'meta fields',
-        '  owner single -> users',
-        '  editors list -> users',
-        'items each fields',
-        '  product single -> products',
-        '  spares list -> products'
+        'author entity -> users',
+        'reviewer entity -> users',
+        'comments entityList -> comments',
+        'meta plainObject',
+        '  owner entity -> users',
+        '  editors entityList -> users',
+        'items plainList plainObject',
+        '  product entity -> products',
+        '  spares entityList -> products'
       ].join('\n')
     );
     expect(outline(planned.get('comments')?.fields ?? [])).toBe(
-      'author single -> users'
+      'author entity -> users'
     );
     expect(planned.get('users')).toEqual({ listPaths: [], fields: [] });
     expect(planned.get('drafts')).toBeUndefined();
@@ -240,7 +240,7 @@ describe('typed walk: a step states all its relations', () => {
     const realPlan = createRelationResolver([realBoard])('boards');
 
     const outlined = outline(planned?.fields ?? []);
-    expect(outlined).toBe('grid each list -> products');
+    expect(outlined).toBe('grid plainList entityList -> products');
     expect(outlined).toBe(outline(realPlan?.fields ?? []));
     expect(planned?.listPaths).toEqual([]);
   });
@@ -253,7 +253,7 @@ describe('typed walk: a step states all its relations', () => {
 
     const planned = planSteps([reply]).get('replies');
 
-    expect(outline(planned?.fields ?? [])).toBe('replies list -> replies');
+    expect(outline(planned?.fields ?? [])).toBe('replies entityList -> replies');
     expect(planned?.listPaths).toEqual(['replies']);
   });
 });

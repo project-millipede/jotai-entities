@@ -608,7 +608,7 @@ trust, which is the cast or overload the typed walk set out to avoid.
 
 | Piece | What it does | Without it |
 | --- | --- | --- |
-| `listOf(x)` | goes through a list; the same work the walk's `followList` does today, placed in the schema | `[x]` can be told from `x` only by a conditional type, and then the body is refused |
+| `listOf(x)` | goes through a list; the same work the walk's `followEntityList` does today, placed in the schema | `[x]` can be told from `x` only by a conditional type, and then the body is refused |
 | `lazy(() => x)` | inside `entityWithSelf`: looks the entity up late for its own steps. Not handed out to callers | `define`, which needs a cast today |
 | `same` | hands back what it is given; carries the evidence of `entityWithSelf` | the statement that the worked-out type is the declared one, unchecked |
 | `copyRelations` | one copy of the relations object, when a schema is created | a change to the caller's object afterwards reaches the schema; the types do not see it |

@@ -10,7 +10,7 @@ import type {
 import { isFreeOfEntities } from './conformance';
 import { walkEntity } from './entity-walk';
 import type { EntityWalk, OpenedEntity } from './entity-walk';
-import { prepareRoot } from './schema-plan';
+import { PlanKind, prepareRoot } from './schema-plan';
 import type { PlanField, PlanNode } from './schema-plan';
 import type { NormalizeVisits } from './visit-cache';
 import { mergeEntityRecord } from '../merge-v2';
@@ -66,9 +66,9 @@ function mergeLaterCopy(
  * step for an entity is shared with the other walk (`walkEntity` in
  * `entity-walk.ts`):
  *
- *   follow ──► followEach   ──► follow
- *   follow ──► followFields ──► follow
- *   follow ──► followList   ──► walkEntity
+ *   follow ──► followPlainList   ──► follow
+ *   follow ──► followPlainObject ──► follow
+ *   follow ──► followEntityList   ──► walkEntity
  *   follow ──► walkEntity   ──► follow
  *
  * Every step deeper is a call of `follow` or of `walkEntity`, marked
@@ -206,12 +206,12 @@ export class Normalizer implements EntityWalk<object, EntityId> {
    * Follows one plan node into the value at that place. The kind of the
    * node says what the value is declared to be.
    *
-   * 1. `single`: one entity. The shared entity step takes it apart and
+   * 1. `entity`: one entity. The shared entity step takes it apart and
    *    gives its id.
-   * 2. `list`: a list of entities (`followList`).
-   * 3. `each`: a list that is gone through element by element
-   *    (`followEach`).
-   * 4. `fields`: a plain object (`followFields`).
+   * 2. `entityList`: a list of entities (`followEntityList`).
+   * 3. `plainList`: a list that is gone through element by element
+   *    (`followPlainList`).
+   * 4. `plainObject`: a plain object (`followPlainObject`).
    * 5. A value that is not an object is left as it is, whatever the node
    *    says: an id that is already an id, `null`, a number.
    *
@@ -220,11 +220,11 @@ export class Normalizer implements EntityWalk<object, EntityId> {
    * @returns What is put in place of the value.
    *
    * @example
-   * follow({ id: 'u1', name: 'Ada' }, { kind: 'single', target: user });
+   * follow({ id: 'u1', name: 'Ada' }, { kind: 'entity', target: user });
    * // 'u1'
-   * follow('u1', { kind: 'single', target: user });
+   * follow('u1', { kind: 'entity', target: user });
    * // 'u1'
-   * follow([{ id: 't1' }, 't2'], { kind: 'list', target: tag });
+   * follow([{ id: 't1' }, 't2'], { kind: 'entityList', target: tag });
    * // ['t1', 't2']
    */
   follow(input: unknown, node: PlanNode): unknown {
@@ -235,20 +235,20 @@ export class Normalizer implements EntityWalk<object, EntityId> {
     }
 
     switch (node.kind) {
-      case 'single':
+      case PlanKind.ENTITY:
         // RECURSION: an entity. The shared entity step, with `openEntity`
         // and `closeEntity` of this class. It goes into the relations
         // through `follow` again.
         return walkEntity(this, input, node.target);
 
-      case 'list':
-        return this.followList(input, node.target);
+      case PlanKind.ENTITY_LIST:
+        return this.followEntityList(input, node.target);
 
-      case 'each':
-        return this.followEach(input, node.element);
+      case PlanKind.PLAIN_LIST:
+        return this.followPlainList(input, node.element);
 
-      case 'fields':
-        return this.followFields(input, node.fields);
+      case PlanKind.PLAIN_OBJECT:
+        return this.followPlainObject(input, node.fields);
     }
   }
 
@@ -265,12 +265,12 @@ export class Normalizer implements EntityWalk<object, EntityId> {
    * @returns The ids, in the order of the values.
    *
    * @example
-   * followList([{ id: 't1' }, 't2'], tag);
+   * followEntityList([{ id: 't1' }, 't2'], tag);
    * // ['t1', 't2']
-   * followList({ first: { id: 't1' }, second: { id: 't2' } }, tag);
+   * followEntityList({ first: { id: 't1' }, second: { id: 't2' } }, tag);
    * // ['t1', 't2']
    */
-  followList(input: EntityFields, target: EntitySchemaNode): unknown[] {
+  followEntityList(input: EntityFields, target: EntitySchemaNode): unknown[] {
     // RECURSION: every entity of the list.
     return Object.values(input).map(value =>
       isRecord(value) ? walkEntity(this, value, target) : value
@@ -293,10 +293,13 @@ export class Normalizer implements EntityWalk<object, EntityId> {
    *
    * @example
    * // items: [{ product }]
-   * followEach([{ quantity: 2, product: { id: 'p1' } }], fieldsOfItem);
+   * followPlainList([{ quantity: 2, product: { id: 'p1' } }], fieldsOfItem);
    * // [{ quantity: 2, product: 'p1' }]
    */
-  followEach(input: EntityFields, element: PlanNode | undefined): unknown[] {
+  followPlainList(
+    input: EntityFields,
+    element: PlanNode | undefined
+  ): unknown[] {
     const values = Object.values(input);
 
     // RECURSION ENDS: `[]` declares no element schema, so there is
@@ -327,7 +330,7 @@ export class Normalizer implements EntityWalk<object, EntityId> {
    *
    * @example
    * // meta: { editors: [user], reviewer: user }
-   * followFields(
+   * followPlainObject(
    *   {
    *     text: 'checked',
    *     editors: [{ id: 'u2' }],
@@ -337,7 +340,7 @@ export class Normalizer implements EntityWalk<object, EntityId> {
    * );
    * // { text: 'checked', editors: ['u2'] }
    */
-  followFields(
+  followPlainObject(
     input: EntityFields,
     fields: readonly PlanField[]
   ): EntityFields {
@@ -461,7 +464,7 @@ export function normalize<I extends object, S extends SchemaNode>(
  *   and whether every place the walk filled held what the plan says.
  *
  * @example
- * normalizeFrom({ id: 'u1', name: 'Ada' }, { kind: 'single', target: user });
+ * normalizeFrom({ id: 'u1', name: 'Ada' }, { kind: 'entity', target: user });
  * // {
  * //   output: {
  * //     result: 'u1',

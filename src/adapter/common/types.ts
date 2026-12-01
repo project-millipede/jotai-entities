@@ -1,5 +1,6 @@
 import type { Atom, createStore } from 'jotai/vanilla';
 import type { RelationLink } from '../../normalizer';
+import type { PlanKind } from '../../normalizer/schema-plan';
 
 export type AdapterStore = Pick<
   ReturnType<typeof createStore>,
@@ -136,7 +137,7 @@ declare const RELATION_LINKS: unique symbol;
  *
  * @example
  * type Buckets = { posts: StoredPost; users: User } & WithRelationLinks<{
- *   posts: { path: 'author'; kind: 'single'; target: 'users' };
+ *   posts: { path: 'author'; kind: 'entity'; target: 'users' };
  *   users: never;
  * }>;
  */
@@ -195,12 +196,12 @@ export type LinkedAtomOf<
 /**
  * A stored relation, exchanged.
  *
- * 1. `single`: the id becomes the atom of the target.
- * 2. `list`, a slice of its own: the ids become one atom; its value is the
- *    list of the atoms of the targets, or `undefined` once the entity no
- *    longer keeps that list.
- * 3. `list`, stored with a plain object inside a list (`TInList`): the ids
- *    become a plain list of atoms.
+ * 1. `entity`: the id becomes the atom of the target.
+ * 2. `entityList`, a slice of its own: the ids become one atom; its value
+ *    is the list of the atoms of the targets, or `undefined` once the
+ *    entity no longer keeps that list.
+ * 3. `entityList`, stored with a plain object inside a list (`TInList`):
+ *    the ids become a plain list of atoms.
  * 4. What the stored type allows besides the relation (`undefined` of an
  *    optional field, `null`) stays.
  */
@@ -209,9 +210,13 @@ type LinkedRelation<
   TLink extends RelationLink,
   TBuckets extends EntityBucketMap,
   TInList extends boolean
-> = TLink extends RelationLink<string, 'single', infer TTarget>
+> = TLink extends RelationLink<string, typeof PlanKind.ENTITY, infer TTarget>
   ? LinkedAtomOf<TBuckets, TTarget> | Exclude<TStored, string>
-  : TLink extends RelationLink<string, 'list', infer TTarget>
+  : TLink extends RelationLink<
+        string,
+        typeof PlanKind.ENTITY_LIST,
+        infer TTarget
+      >
     ?
         | (TInList extends true
             ? LinkedAtomOf<TBuckets, TTarget>[]
@@ -321,7 +326,8 @@ type LinkedByLinks<
  *
  * @example
  * // posts: { id: string; title: string; author: string; comments: string[] }
- * // links of posts: 'author' (single, users) | 'comments' (list, comments)
+ * // links of posts: 'author' (entity, users)
+ * //                 | 'comments' (entityList, comments)
  * type LinkedPost = LinkedEntityOf<Buckets, 'posts'>;
  * // => { id: string; title: string;
  * //      author: Atom<LinkedUser | undefined>;

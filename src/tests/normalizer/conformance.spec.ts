@@ -21,36 +21,36 @@ const comment = schema<Comment>().entity('comments', { author: user });
 
 describe('conformance: one place, as the walks look at it', () => {
   test('after normalize: an id passes, an entity left in its place does not', () => {
-    expect(isFreeOfEntities('u1', { kind: 'single', target: user })).toBe(true);
-    expect(isFreeOfEntities(undefined, { kind: 'single', target: user })).toBe(true);
-    expect(isFreeOfEntities({ id: 'u1' }, { kind: 'single', target: user })).toBe(
+    expect(isFreeOfEntities('u1', { kind: 'entity', target: user })).toBe(true);
+    expect(isFreeOfEntities(undefined, { kind: 'entity', target: user })).toBe(true);
+    expect(isFreeOfEntities({ id: 'u1' }, { kind: 'entity', target: user })).toBe(
       false
     );
   });
 
   test('after normalize: a list of ids passes, one with an entity in it does not', () => {
-    expect(isFreeOfEntities(['c1', 'c2'], { kind: 'list', target: comment })).toBe(
+    expect(isFreeOfEntities(['c1', 'c2'], { kind: 'entityList', target: comment })).toBe(
       true
     );
     expect(
-      isFreeOfEntities(['c1', { id: 'c2' }], { kind: 'list', target: comment })
+      isFreeOfEntities(['c1', { id: 'c2' }], { kind: 'entityList', target: comment })
     ).toBe(false);
   });
 
   test('after denormalize: an entity passes, an id left in its place does not', () => {
     expect(
-      isFreeOfIds({ id: 'u1', name: 'Ada' }, { kind: 'single', target: user })
+      isFreeOfIds({ id: 'u1', name: 'Ada' }, { kind: 'entity', target: user })
     ).toBe(true);
-    expect(isFreeOfIds(undefined, { kind: 'single', target: user })).toBe(true);
-    expect(isFreeOfIds('u1', { kind: 'single', target: user })).toBe(false);
+    expect(isFreeOfIds(undefined, { kind: 'entity', target: user })).toBe(true);
+    expect(isFreeOfIds('u1', { kind: 'entity', target: user })).toBe(false);
   });
 
   test('after denormalize: a list of entities passes, one with an id in it does not', () => {
     expect(
-      isFreeOfIds([{ id: 'c1' }, undefined], { kind: 'list', target: comment })
+      isFreeOfIds([{ id: 'c1' }, undefined], { kind: 'entityList', target: comment })
     ).toBe(true);
     expect(
-      isFreeOfIds([{ id: 'c1' }, 'c2'], { kind: 'list', target: comment })
+      isFreeOfIds([{ id: 'c1' }, 'c2'], { kind: 'entityList', target: comment })
     ).toBe(false);
   });
 });

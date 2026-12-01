@@ -250,13 +250,13 @@ describe('a root is prepared once', () => {
   test('preparing a root compiles it to the node a walk starts from', () => {
     const { user, post } = createSchemas();
 
-    expect(prepareRoot([post])).toEqual({ kind: 'list', target: post });
-    expect(prepareRoot(post)).toEqual({ kind: 'single', target: post });
+    expect(prepareRoot([post])).toEqual({ kind: 'entityList', target: post });
+    expect(prepareRoot(post)).toEqual({ kind: 'entity', target: post });
     expect(prepareRoot({ feed: [post], me: user })).toEqual({
-      kind: 'fields',
+      kind: 'plainObject',
       fields: [
-        { field: 'feed', node: { kind: 'list', target: post } },
-        { field: 'me', node: { kind: 'single', target: user } }
+        { field: 'feed', node: { kind: 'entityList', target: post } },
+        { field: 'me', node: { kind: 'entity', target: user } }
       ]
     });
   });

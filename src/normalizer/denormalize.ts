@@ -12,7 +12,7 @@ import type {
 import { isFreeOfIds } from './conformance';
 import { walkEntity } from './entity-walk';
 import type { EntityWalk, OpenedEntity } from './entity-walk';
-import { prepareRoot } from './schema-plan';
+import { PlanKind, prepareRoot } from './schema-plan';
 import type { PlanField, PlanNode } from './schema-plan';
 import { isEntityId } from './utils';
 import type { DenormalizeVisits } from './visit-cache';
@@ -36,9 +36,9 @@ import { isArray, isRecord } from '../utils/guards';
  * step for an entity is shared with the other walk (`walkEntity` in
  * `entity-walk.ts`):
  *
- *   follow ──► followEach   ──► follow
- *   follow ──► followFields ──► follow
- *   follow ──► followList   ──► walkEntity
+ *   follow ──► followPlainList   ──► follow
+ *   follow ──► followPlainObject ──► follow
+ *   follow ──► followEntityList   ──► walkEntity
  *   follow ──► walkEntity   ──► follow
  *
  * Every step deeper is a call of `follow` or of `walkEntity`, marked
@@ -173,12 +173,12 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
    * Follows one plan node into the value at that place. The kind of the
    * node says what the value is declared to be.
    *
-   * 1. `single`: the id of one entity. The shared entity step fetches the
+   * 1. `entity`: the id of one entity. The shared entity step fetches the
    *    entity and puts its relations back.
-   * 2. `list`: a list of ids (`followList`).
-   * 3. `each`: a list that is gone through element by element
-   *    (`followEach`).
-   * 4. `fields`: a plain object (`followFields`).
+   * 2. `entityList`: a list of ids (`followEntityList`).
+   * 3. `plainList`: a list that is gone through element by element
+   *    (`followPlainList`).
+   * 4. `plainObject`: a plain object (`followPlainObject`).
    *
    * @param input The value at the place of the node.
    * @param node The plan node of that place.
@@ -186,16 +186,16 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
    *
    * @example
    * // stored: users.u1 = { id: 'u1', name: 'Ada' }
-   * follow('u1', { kind: 'single', target: user });
+   * follow('u1', { kind: 'entity', target: user });
    * // { id: 'u1', name: 'Ada' }
-   * follow(null, { kind: 'single', target: user });
+   * follow(null, { kind: 'entity', target: user });
    * // null
-   * follow(['u1', 'gone'], { kind: 'list', target: user });
+   * follow(['u1', 'gone'], { kind: 'entityList', target: user });
    * // [{ id: 'u1', name: 'Ada' }, undefined]
    */
   follow(input: unknown, node: PlanNode): unknown {
     switch (node.kind) {
-      case 'single':
+      case PlanKind.ENTITY:
         // RECURSION ENDS: the plan says "entity" but the value is not an
         // id.
         if (!isEntityId(input)) {
@@ -206,14 +206,14 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
         // through `follow` again.
         return walkEntity(this, input, node.target);
 
-      case 'list':
-        return this.followList(input, node.target);
+      case PlanKind.ENTITY_LIST:
+        return this.followEntityList(input, node.target);
 
-      case 'each':
-        return this.followEach(input, node.element);
+      case PlanKind.PLAIN_LIST:
+        return this.followPlainList(input, node.element);
 
-      case 'fields':
-        return this.followFields(input, node.fields);
+      case PlanKind.PLAIN_OBJECT:
+        return this.followPlainObject(input, node.fields);
     }
   }
 
@@ -230,12 +230,12 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
    *
    * @example
    * // stored: tags.t1 = { id: 't1' }
-   * followList(['t1', 'gone'], tag);
+   * followEntityList(['t1', 'gone'], tag);
    * // [{ id: 't1' }, undefined]
-   * followList(null, tag);
+   * followEntityList(null, tag);
    * // null
    */
-  followList(input: unknown, target: EntitySchemaNode): unknown {
+  followEntityList(input: unknown, target: EntitySchemaNode): unknown {
     // RECURSION ENDS: not a list.
     if (!isArray(input)) {
       return input;
@@ -258,10 +258,10 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
    *
    * @example
    * // items: [{ product }], stored: products.p1 = { id: 'p1' }
-   * followEach([{ quantity: 2, product: 'p1' }], fieldsOfItem);
+   * followPlainList([{ quantity: 2, product: 'p1' }], fieldsOfItem);
    * // [{ quantity: 2, product: { id: 'p1' } }]
    */
-  followEach(input: unknown, element: PlanNode | undefined): unknown {
+  followPlainList(input: unknown, element: PlanNode | undefined): unknown {
     // RECURSION ENDS: not a list, or `[]` declares no element schema, so
     // there is nothing to walk into.
     if (!isArray(input) || element === undefined) {
@@ -290,10 +290,10 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
    *
    * @example
    * // meta: { editors: [user] }, stored: users.u2 = { id: 'u2' }
-   * followFields({ text: 'checked', editors: ['u2'] }, fieldsOfMeta);
+   * followPlainObject({ text: 'checked', editors: ['u2'] }, fieldsOfMeta);
    * // { text: 'checked', editors: [{ id: 'u2' }] }
    */
-  followFields(input: unknown, fields: readonly PlanField[]): unknown {
+  followPlainObject(input: unknown, fields: readonly PlanField[]): unknown {
     // RECURSION ENDS: a value that is not an object has nothing inside to
     // walk into.
     if (!isRecord(input)) {
@@ -399,7 +399,7 @@ export function denormalize<S extends SchemaNode>(
  *   what the plan says.
  *
  * @example
- * denormalizeFrom('u1', { kind: 'single', target: user }, entities);
+ * denormalizeFrom('u1', { kind: 'entity', target: user }, entities);
  * // { output: { id: 'u1', name: 'Ada' }, sound: true }
  */
 export function denormalizeFrom(

@@ -55,7 +55,7 @@ export type FieldStep = { field: string };
  * 1. It appears where a list holds plain objects (or further lists) and
  *    the relation sits inside them.
  * 2. It does not appear for a list of entities. That list is the relation
- *    itself, a slot of kind `list`.
+ *    itself, a slot of kind `entityList`.
  *
  * @example
  * // the way to the product of each item, `items[].product`:
@@ -76,18 +76,122 @@ export type EachStep = { each: true };
 export type SlotStep = FieldStep | EachStep;
 
 /**
+ * The kinds of a plan node. A kind says what a schema declares at one
+ * spot; it is the same for the nested and for the stored form of the data.
+ */
+export const PlanKind = {
+  /**
+   * One entity.
+   *
+   * 1. In a schema: an entity schema, one made with `schema().entity(…)`.
+   * 2. In nested data: the entity, an object with an id.
+   * 3. In stored data: the id of that entity.
+   *
+   * @example
+   * type User = { id: string; name: string };
+   * type Order = { id: string; customer: User };
+   *
+   * const user = schema<User>().entity('users');
+   * const order = schema<Order>().entity('orders', {
+   *   customer: user // ENTITY
+   * });
+   *
+   * // nested: { id: 'o1', customer: { id: 'u1', name: 'Ada' } }
+   * // stored: { id: 'o1', customer: 'u1' }
+   */
+  ENTITY: 'entity',
+
+  /**
+   * A list of entities.
+   *
+   * 1. In a schema: a list with one element, and that element is an
+   *    entity schema.
+   * 2. In nested data: a list of entities.
+   * 3. In stored data: the list of their ids, in the same order.
+   *
+   * @example
+   * type Tag = { id: string };
+   * type Order = { id: string; tags: Tag[] };
+   *
+   * const tag = schema<Tag>().entity('tags');
+   * const order = schema<Order>().entity('orders', {
+   *   tags: [tag] // ENTITY_LIST
+   * });
+   *
+   * // nested: { id: 'o1', tags: [{ id: 't1' }, { id: 't2' }] }
+   * // stored: { id: 'o1', tags: ['t1', 't2'] }
+   */
+  ENTITY_LIST: 'entityList',
+
+  /**
+   * A list whose elements are not entities.
+   *
+   * 1. In a schema: a list whose element is a plain object or another
+   *    list, or a list without an element (`[]`).
+   * 2. In nested and in stored data: the same list. Nothing is put in
+   *    the place of the list or of one of its elements.
+   * 3. The two forms differ only inside the elements, where the kind of
+   *    the element says so.
+   *
+   * @example
+   * type Product = { id: string };
+   * type Item = { quantity: number; product: Product };
+   * type Order = { id: string; items: Item[] };
+   *
+   * const product = schema<Product>().entity('products');
+   * const order = schema<Order>().entity('orders', {
+   *   items: [{ product }] // PLAIN_LIST; its element is a PLAIN_OBJECT
+   * });
+   *
+   * // nested: { id: 'o1', items: [{ quantity: 2, product: { id: 'p1' } }] }
+   * // stored: { id: 'o1', items: [{ quantity: 2, product: 'p1' }] }
+   */
+  PLAIN_LIST: 'plainList',
+
+  /**
+   * An object that is not an entity: it has no id and no bucket.
+   *
+   * 1. In a schema: an object written out field by field, `{ … }`.
+   * 2. In nested and in stored data: the same object, with the same
+   *    fields.
+   * 3. The two forms differ only in its fields, where the kind of each
+   *    field says so.
+   *
+   * @example
+   * type User = { id: string; name: string };
+   * type Meta = { text: string; reviewer: User };
+   * type Order = { id: string; meta: Meta };
+   *
+   * const user = schema<User>().entity('users');
+   * const order = schema<Order>().entity('orders', {
+   *   meta: { reviewer: user } // PLAIN_OBJECT; `reviewer` is an ENTITY
+   * });
+   *
+   * // nested: { id: 'o1',
+   * //           meta: { text: 'checked', reviewer: { id: 'u2', name: 'Bob' } } }
+   * // stored: { id: 'o1', meta: { text: 'checked', reviewer: 'u2' } }
+   */
+  PLAIN_OBJECT: 'plainObject'
+} as const;
+
+/**
+ * The name of a kind, derived from `PlanKind`.
+ */
+export type PlanKindName = (typeof PlanKind)[keyof typeof PlanKind];
+
+/**
  * SlotKind
  * --------
  * What a relation slot holds.
  *
- * 1. `single`: one entity. In normalized data, one id.
- * 2. `list`: a list of entities. In normalized data, a list of ids.
+ * 1. `entity`: one entity. In normalized data, one id.
+ * 2. `entityList`: a list of entities. In normalized data, a list of ids.
  *
  * @example
- * // customer: user   -> 'single'
- * // tags: [tag]      -> 'list'
+ * // customer: user   -> 'entity'
+ * // tags: [tag]      -> 'entityList'
  */
-export type SlotKind = 'single' | 'list';
+export type SlotKind = typeof PlanKind.ENTITY | typeof PlanKind.ENTITY_LIST;
 
 /**
  * RelationSlot
@@ -107,13 +211,13 @@ export type SlotKind = 'single' | 'list';
  * @example
  * // customer: user
  * // { path: 'customer', steps: [{ field: 'customer' }],
- * //   kind: 'single', target: user }
+ * //   kind: 'entity', target: user }
  *
  * @example
  * // items: [{ product }]
  * // { path: 'items[].product',
  * //   steps: [{ field: 'items' }, { each: true }, { field: 'product' }],
- * //   kind: 'single', target: product }
+ * //   kind: 'entity', target: product }
  */
 export type RelationSlot = {
   path: string;
@@ -123,8 +227,8 @@ export type RelationSlot = {
 };
 
 /**
- * SingleNode
- * ----------
+ * EntityPlanNode
+ * --------------
  * The plan node of an entity schema: the value at this place is one
  * entity. In normalized data it is one id.
  *
@@ -134,16 +238,16 @@ export type RelationSlot = {
  *
  * @example
  * // customer: user
- * // { kind: 'single', target: user }
+ * // { kind: 'entity', target: user }
  */
-export type SingleNode = {
-  kind: 'single';
+export type EntityPlanNode = {
+  kind: typeof PlanKind.ENTITY;
   target: EntitySchemaNode;
 };
 
 /**
- * ListNode
- * --------
+ * EntityListPlanNode
+ * ------------------
  * The plan node of a list schema whose element is an entity schema: the
  * value at this place is a list of entities. In normalized data it is a
  * list of ids.
@@ -152,16 +256,16 @@ export type SingleNode = {
  *
  * @example
  * // tags: [tag]
- * // { kind: 'list', target: tag }
+ * // { kind: 'entityList', target: tag }
  */
-export type ListNode = {
-  kind: 'list';
+export type EntityListPlanNode = {
+  kind: typeof PlanKind.ENTITY_LIST;
   target: EntitySchemaNode;
 };
 
 /**
- * EachNode
- * --------
+ * PlainListPlanNode
+ * -----------------
  * The plan node of a list schema with any other element: the list is gone
  * through element by element.
  *
@@ -172,18 +276,18 @@ export type ListNode = {
  *
  * @example
  * // items: [{ product }]
- * // { kind: 'each', element: { kind: 'fields', fields: [product] } }
+ * // { kind: 'plainList', element: { kind: 'plainObject', fields: [product] } }
  *
  * @example
  * // grid: [[tag]]
- * // { kind: 'each', element: { kind: 'list', target: tag } }
+ * // { kind: 'plainList', element: { kind: 'entityList', target: tag } }
  *
  * @example
  * // notes: []
- * // { kind: 'each', element: undefined }
+ * // { kind: 'plainList', element: undefined }
  */
-export type EachNode = {
-  kind: 'each';
+export type PlainListPlanNode = {
+  kind: typeof PlanKind.PLAIN_LIST;
   element: PlanNode | undefined;
 };
 
@@ -195,7 +299,7 @@ export type EachNode = {
  *
  * @example
  * // meta: { editors: [user] }, the field `editors` inside `meta`:
- * // { field: 'editors', node: { kind: 'list', target: user } }
+ * // { field: 'editors', node: { kind: 'entityList', target: user } }
  */
 export type PlanField = {
   field: string;
@@ -203,8 +307,8 @@ export type PlanField = {
 };
 
 /**
- * FieldsNode
- * ----------
+ * PlainObjectPlanNode
+ * -------------------
  * The plan node of a plain object schema: the value at this place is a
  * plain object, and some of its fields have a schema.
  *
@@ -214,13 +318,13 @@ export type PlanField = {
  *
  * @example
  * // meta: { editors: [user], reviewer: user }
- * // { kind: 'fields', fields: [
- * //   { field: 'editors', node: { kind: 'list', target: user } },
- * //   { field: 'reviewer', node: { kind: 'single', target: user } }
+ * // { kind: 'plainObject', fields: [
+ * //   { field: 'editors', node: { kind: 'entityList', target: user } },
+ * //   { field: 'reviewer', node: { kind: 'entity', target: user } }
  * // ] }
  */
-export type FieldsNode = {
-  kind: 'fields';
+export type PlainObjectPlanNode = {
+  kind: typeof PlanKind.PLAIN_OBJECT;
   fields: readonly PlanField[];
 };
 
@@ -234,24 +338,28 @@ export type FieldsNode = {
  *    schema or a plain object schema. A walk that reads schema nodes has
  *    to find out which, for every value it meets. A plan node says it in
  *    `kind`, worked out once.
- * 2. `single` and `list` are the relations. They are the leaves of the
- *    tree: there a walk goes on into another entity.
- * 3. `each` and `fields` are the way to the relations, through lists and
- *    plain objects.
+ * 2. `entity` and `entityList` are the relations. They are the leaves of
+ *    the tree: there a walk goes on into another entity.
+ * 3. `plainList` and `plainObject` are the way to the relations, through
+ *    lists and plain objects.
  * 4. The tree holds everything the schema declares, also a branch that
  *    has no relation in it.
  *
  * @example
  * // order = { customer: user, tags: [tag], items: [{ product }] }
  * //
- * // fields
- * // ├─ customer   single -> user
- * // ├─ tags       list   -> tag
- * // └─ items      each
- * //               └─ fields
- * //                  └─ product   single -> product
+ * // plainObject
+ * // ├─ customer   entity     -> user
+ * // ├─ tags       entityList -> tag
+ * // └─ items      plainList
+ * //               └─ plainObject
+ * //                  └─ product   entity -> product
  */
-export type PlanNode = SingleNode | ListNode | EachNode | FieldsNode;
+export type PlanNode =
+  | EntityPlanNode
+  | EntityListPlanNode
+  | PlainListPlanNode
+  | PlainObjectPlanNode;
 
 /**
  * EntityPlan
@@ -274,7 +382,8 @@ export type PlanNode = SingleNode | ListNode | EachNode | FieldsNode;
  * // order.plan
  * // { schema: order, definition: order.definition,
  * //   slots: [customer, tags, meta.editors, items[].product],
- * //   fields: [customer single, tags list, meta fields, items each],
+ * //   fields: [customer entity, tags entityList, meta plainObject,
+ * //            items plainList],
  * //   listPaths: ['tags', 'meta.editors'] }
  */
 export type EntityPlan = {
@@ -298,7 +407,7 @@ export type EntityPlan = {
  *
  * @example
  * // posts
- * // { fields: [author single -> users, comments list -> comments],
+ * // { fields: [author entity -> users, comments entityList -> comments],
  * //   listPaths: ['comments'] }
  */
 export type BucketPlan = {
@@ -365,16 +474,16 @@ const pathOf = (steps: readonly SlotStep[]): string => {
  * 3. A definition is a plain object schema. This is what reads it.
  *
  * @param schema The plain object schema, or the definition of an entity.
- * @returns Its `fields` node.
+ * @returns Its `plainObject` node.
  *
  * @example
  * compileFields({ author: user, comments: [comment], draft: undefined });
- * // { kind: 'fields', fields: [
- * //   { field: 'author', node: { kind: 'single', target: user } },
- * //   { field: 'comments', node: { kind: 'list', target: comment } }
+ * // { kind: 'plainObject', fields: [
+ * //   { field: 'author', node: { kind: 'entity', target: user } },
+ * //   { field: 'comments', node: { kind: 'entityList', target: comment } }
  * // ] }
  */
-const compileFields = (schema: ObjectSchemaNode): FieldsNode => {
+const compileFields = (schema: ObjectSchemaNode): PlainObjectPlanNode => {
   const fields: PlanField[] = [];
 
   for (const field of stringKeysOf(schema)) {
@@ -385,21 +494,21 @@ const compileFields = (schema: ObjectSchemaNode): FieldsNode => {
     }
   }
 
-  return { kind: 'fields', fields };
+  return { kind: PlanKind.PLAIN_OBJECT, fields };
 };
 
 /**
  * The plan node of one schema node. This is the one place that decides
  * what a relation is.
  *
- * 1. An entity schema is a relation of kind `single`. The tree ends here:
+ * 1. An entity schema is a relation of kind `entity`. The tree ends here:
  *    the relations of that entity belong to its own plan.
  * 2. A list schema whose element is an entity schema is a relation of kind
- *    `list`.
- * 3. A list schema with any other element is an `each` node around the
- *    node of that element. A list schema without an element (`[]`) is an
- *    `each` node without one.
- * 4. A plain object schema is a `fields` node (`compileFields`).
+ *    `entityList`.
+ * 3. A list schema with any other element is a `plainList` node around
+ *    the node of that element. A list schema without an element (`[]`) is
+ *    a `plainList` node without one.
+ * 4. A plain object schema is a `plainObject` node (`compileFields`).
  * 5. Nothing is kept here. The tree of a definition is kept in the plan
  *    of its schema. The node of a root schema is kept with the prepared
  *    root (`prepareRoot`).
@@ -408,29 +517,30 @@ const compileFields = (schema: ObjectSchemaNode): FieldsNode => {
  * @returns Its plan node.
  *
  * @example
- * compileNode(user);          // { kind: 'single', target: user }
- * compileNode([tag]);         // { kind: 'list', target: tag }
- * compileNode([{ product }]); // { kind: 'each', element: fields node }
- * compileNode([]);            // { kind: 'each', element: undefined }
- * compileNode({ me: user });  // { kind: 'fields', fields: [me single] }
+ * compileNode(user);          // { kind: 'entity', target: user }
+ * compileNode([tag]);         // { kind: 'entityList', target: tag }
+ * compileNode([{ product }]);
+ * // { kind: 'plainList', element: plainObject node }
+ * compileNode([]);            // { kind: 'plainList', element: undefined }
+ * compileNode({ me: user });  // { kind: 'plainObject', fields: [me entity] }
  */
 export const compileNode = (schema: SchemaNode): PlanNode => {
   if (isEntitySchema(schema)) {
-    return { kind: 'single', target: schema };
+    return { kind: PlanKind.ENTITY, target: schema };
   }
 
   if (isArraySchema(schema)) {
     const [elementSchema] = schema;
 
     if (elementSchema === undefined) {
-      return { kind: 'each', element: undefined };
+      return { kind: PlanKind.PLAIN_LIST, element: undefined };
     }
 
     if (isEntitySchema(elementSchema)) {
-      return { kind: 'list', target: elementSchema };
+      return { kind: PlanKind.ENTITY_LIST, target: elementSchema };
     }
 
-    return { kind: 'each', element: compileNode(elementSchema) };
+    return { kind: PlanKind.PLAIN_LIST, element: compileNode(elementSchema) };
   }
 
   return compileFields(schema);
@@ -440,11 +550,11 @@ export const compileNode = (schema: SchemaNode): PlanNode => {
  * Collects the relation slots below one plan node: the relations of the
  * tree, each with the way to it.
  *
- * 1. A `single` or a `list` node is a slot. The way to it is the steps
- *    taken so far.
- * 2. An `each` node adds an each step and goes on with its element. An
- *    `each` node without an element has nothing below it.
- * 3. A `fields` node goes on field by field, with a field step each.
+ * 1. An `entity` or an `entityList` node is a slot. The way to it is the
+ *    steps taken so far.
+ * 2. A `plainList` node adds an each step and goes on with its element. A
+ *    `plainList` node without an element has nothing below it.
+ * 3. A `plainObject` node goes on field by field, with a field step each.
  *
  * @param node The plan node to look at.
  * @param steps The way from the entity to this node.
@@ -453,7 +563,7 @@ export const compileNode = (schema: SchemaNode): PlanNode => {
  *
  * @example
  * // node = fields of { tags: [tag], items: [{ product }] }, steps = []
- * // adds: tags (list -> tag), items[].product (single -> product)
+ * // adds: tags (entityList -> tag), items[].product (entity -> product)
  */
 const collectSlots = (
   node: PlanNode,
@@ -461,8 +571,8 @@ const collectSlots = (
   slots: RelationSlot[]
 ): void => {
   switch (node.kind) {
-    case 'single':
-    case 'list':
+    case PlanKind.ENTITY:
+    case PlanKind.ENTITY_LIST:
       slots.push({
         path: pathOf(steps),
         steps,
@@ -471,13 +581,13 @@ const collectSlots = (
       });
       return;
 
-    case 'each':
+    case PlanKind.PLAIN_LIST:
       if (node.element !== undefined) {
         collectSlots(node.element, [...steps, EACH_STEP], slots);
       }
       return;
 
-    case 'fields':
+    case PlanKind.PLAIN_OBJECT:
       for (const { field, node: fieldNode } of node.fields) {
         collectSlots(fieldNode, [...steps, { field }], slots);
       }
@@ -505,7 +615,7 @@ const collectSlots = (
  * hasListPath(groupMembers); // false: 'groups[].members'
  */
 const hasListPath = (slot: RelationSlot): boolean =>
-  slot.kind === 'list' && slot.steps.every(isFieldStep);
+  slot.kind === PlanKind.ENTITY_LIST && slot.steps.every(isFieldStep);
 
 /**
  * Makes the plan of one definition.
@@ -528,8 +638,8 @@ const hasListPath = (slot: RelationSlot): boolean =>
  * @example
  * compilePlan(post, { author: user, comments: [comment] });
  * // { schema: post, definition: { author, comments },
- * //   slots: [author single, comments list],
- * //   fields: [author single, comments list],
+ * //   slots: [author entity, comments entityList],
+ * //   fields: [author entity, comments entityList],
  * //   listPaths: ['comments'] }
  */
 export const compilePlan = (
@@ -557,12 +667,12 @@ export const compilePlan = (
  *
  * @example
  * planFromFields(post, definition, [
- *   { field: 'author', node: { kind: 'single', target: user } },
- *   { field: 'comments', node: { kind: 'list', target: comment } }
+ *   { field: 'author', node: { kind: 'entity', target: user } },
+ *   { field: 'comments', node: { kind: 'entityList', target: comment } }
  * ]);
  * // { schema: post, definition,
- * //   slots: [author single, comments list],
- * //   fields: [author single, comments list],
+ * //   slots: [author entity, comments entityList],
+ * //   fields: [author entity, comments entityList],
  * //   listPaths: ['comments'] }
  */
 export const planFromFields = (
@@ -571,7 +681,7 @@ export const planFromFields = (
   fields: readonly PlanField[]
 ): EntityPlan => {
   const slots: RelationSlot[] = [];
-  collectSlots({ kind: 'fields', fields }, [], slots);
+  collectSlots({ kind: PlanKind.PLAIN_OBJECT, fields }, [], slots);
 
   return {
     schema,
@@ -771,18 +881,18 @@ export const indexBuckets = (
  */
 const collectTargets = (node: PlanNode, targets: EntitySchemaNode[]): void => {
   switch (node.kind) {
-    case 'single':
-    case 'list':
+    case PlanKind.ENTITY:
+    case PlanKind.ENTITY_LIST:
       targets.push(node.target);
       return;
 
-    case 'each':
+    case PlanKind.PLAIN_LIST:
       if (node.element !== undefined) {
         collectTargets(node.element, targets);
       }
       return;
 
-    case 'fields':
+    case PlanKind.PLAIN_OBJECT:
       for (const { node: fieldNode } of node.fields) {
         collectTargets(fieldNode, targets);
       }
@@ -877,7 +987,7 @@ const preparedRoots = new WeakMap<SchemaNode, PlanNode>();
  *
  * @example
  * const feed = [post];
- * prepareRoot(feed);                   // { kind: 'list', target: post }
+ * prepareRoot(feed);                   // { kind: 'entityList', target: post }
  * prepareRoot(feed) === prepareRoot(feed); // true
  * post.define({ tags: [tag] });        // TypeError: locked
  */

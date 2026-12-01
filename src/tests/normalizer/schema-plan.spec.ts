@@ -92,13 +92,13 @@ describe('plan: the relation slots of one entity schema', () => {
     expect(author).toEqual({
       path: 'author',
       steps: [{ field: 'author' }],
-      kind: 'single',
+      kind: 'entity',
       target: user
     });
     expect(comments).toEqual({
       path: 'comments',
       steps: [{ field: 'comments' }],
-      kind: 'list',
+      kind: 'entityList',
       target: comment
     });
     expect(author?.target).toBe(user);
@@ -113,13 +113,13 @@ describe('plan: the relation slots of one entity schema', () => {
     expect(editors).toEqual({
       path: 'meta.editors',
       steps: [{ field: 'meta' }, { field: 'editors' }],
-      kind: 'list',
+      kind: 'entityList',
       target: user
     });
     expect(reviewer).toEqual({
       path: 'meta.reviewer',
       steps: [{ field: 'meta' }, { field: 'reviewer' }],
-      kind: 'single',
+      kind: 'entity',
       target: user
     });
   });
@@ -132,13 +132,13 @@ describe('plan: the relation slots of one entity schema', () => {
     expect(itemProduct).toEqual({
       path: 'items[].product',
       steps: [{ field: 'items' }, { each: true }, { field: 'product' }],
-      kind: 'single',
+      kind: 'entity',
       target: product
     });
     expect(groupMembers).toEqual({
       path: 'groups[].members',
       steps: [{ field: 'groups' }, { each: true }, { field: 'members' }],
-      kind: 'list',
+      kind: 'entityList',
       target: user
     });
   });
@@ -151,7 +151,7 @@ describe('plan: the relation slots of one entity schema', () => {
     expect(grid).toEqual({
       path: 'grid[]',
       steps: [{ field: 'grid' }, { each: true }],
-      kind: 'list',
+      kind: 'entityList',
       target: tag
     });
   });
@@ -179,7 +179,7 @@ describe('plan: the relation slots of one entity schema', () => {
     const [, replies] = planOf(comment).slots;
 
     expect(replies?.path).toBe('replies');
-    expect(replies?.kind).toBe('list');
+    expect(replies?.kind).toBe('entityList');
     expect(replies?.target).toBe(comment);
   });
 

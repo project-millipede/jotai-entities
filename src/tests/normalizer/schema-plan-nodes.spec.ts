@@ -13,7 +13,7 @@ import type { EntitySchemaNode } from '../../normalizer/types';
  * tree is what `normalize` and `denormalize` follow.
  *
  * 1. `compileNode` gives the plan node of any schema node. There are four
- *    kinds: `single`, `list`, `each` and `fields`.
+ *    kinds: `entity`, `entityList`, `plainList` and `plainObject`.
  * 2. The tree holds everything the schema declares, also a branch without
  *    a relation in it. The slots are the relations of that tree.
  * 3. `schema.plan.fields` are the fields of the definition, each
@@ -67,7 +67,8 @@ const createSchemas = () => {
 };
 
 /**
- * The node a list of field names leads to, going through `fields` nodes.
+ * The node a list of field names leads to, going through `plainObject`
+ * nodes.
  *
  * @param fields The fields to start from.
  * @param names The field names, outermost first.
@@ -75,7 +76,7 @@ const createSchemas = () => {
  *
  * @example
  * nodeAt(planOf(order).fields, ['meta', 'editors']);
- * // { kind: 'list', target: user }
+ * // { kind: 'entityList', target: user }
  */
 const nodeAt = (
   fields: readonly PlanField[],
@@ -88,55 +89,55 @@ const nodeAt = (
     return node;
   }
 
-  return node.kind === 'fields' ? nodeAt(node.fields, rest) : undefined;
+  return node.kind === 'plainObject' ? nodeAt(node.fields, rest) : undefined;
 };
 
 describe('compileNode: the plan node of a schema node', () => {
-  test('an entity schema is a single node', () => {
+  test('an entity schema is an entity node', () => {
     const { user } = createSchemas();
 
     const node = compileNode(user);
 
-    expect(node).toEqual({ kind: 'single', target: user });
-    expect(node.kind === 'single' && node.target).toBe(user);
+    expect(node).toEqual({ kind: 'entity', target: user });
+    expect(node.kind === 'entity' && node.target).toBe(user);
   });
 
-  test('a list of entities is a list node', () => {
+  test('a list of entities is an entityList node', () => {
     const { tag } = createSchemas();
 
-    expect(compileNode([tag])).toEqual({ kind: 'list', target: tag });
+    expect(compileNode([tag])).toEqual({ kind: 'entityList', target: tag });
   });
 
-  test('a list of anything else is an each node around the node of its element', () => {
+  test('a list of anything else is a plainList node around the node of its element', () => {
     const { tag, product } = createSchemas();
 
     expect(compileNode([{ product }])).toEqual({
-      kind: 'each',
+      kind: 'plainList',
       element: {
-        kind: 'fields',
+        kind: 'plainObject',
         fields: [
-          { field: 'product', node: { kind: 'single', target: product } }
+          { field: 'product', node: { kind: 'entity', target: product } }
         ]
       }
     });
     expect(compileNode([[tag]])).toEqual({
-      kind: 'each',
-      element: { kind: 'list', target: tag }
+      kind: 'plainList',
+      element: { kind: 'entityList', target: tag }
     });
   });
 
-  test('a list schema without an element is an each node without an element', () => {
-    expect(compileNode([])).toEqual({ kind: 'each', element: undefined });
+  test('a list schema without an element is a plainList node without an element', () => {
+    expect(compileNode([])).toEqual({ kind: 'plainList', element: undefined });
   });
 
-  test('a plain object is a fields node, in the order of the schema', () => {
+  test('a plain object is a plainObject node, in the order of the schema', () => {
     const { user, tag } = createSchemas();
 
     expect(compileNode({ me: user, tags: [tag] })).toEqual({
-      kind: 'fields',
+      kind: 'plainObject',
       fields: [
-        { field: 'me', node: { kind: 'single', target: user } },
-        { field: 'tags', node: { kind: 'list', target: tag } }
+        { field: 'me', node: { kind: 'entity', target: user } },
+        { field: 'tags', node: { kind: 'entityList', target: tag } }
       ]
     });
   });
@@ -145,20 +146,23 @@ describe('compileNode: the plan node of a schema node', () => {
     const { user } = createSchemas();
 
     expect(compileNode({ me: user, other: undefined })).toEqual({
-      kind: 'fields',
-      fields: [{ field: 'me', node: { kind: 'single', target: user } }]
+      kind: 'plainObject',
+      fields: [{ field: 'me', node: { kind: 'entity', target: user } }]
     });
   });
 
   test('a branch without a relation in it is in the tree all the same', () => {
     expect(compileNode({ info: {}, notes: [], rows: [{}] })).toEqual({
-      kind: 'fields',
+      kind: 'plainObject',
       fields: [
-        { field: 'info', node: { kind: 'fields', fields: [] } },
-        { field: 'notes', node: { kind: 'each', element: undefined } },
+        { field: 'info', node: { kind: 'plainObject', fields: [] } },
+        { field: 'notes', node: { kind: 'plainList', element: undefined } },
         {
           field: 'rows',
-          node: { kind: 'each', element: { kind: 'fields', fields: [] } }
+          node: {
+            kind: 'plainList',
+            element: { kind: 'plainObject', fields: [] }
+          }
         }
       ]
     });
@@ -179,11 +183,11 @@ describe('plan: the fields of a plan', () => {
       'grid'
     ]);
     expect(fields.map(entry => entry.node.kind)).toEqual([
-      'single',
-      'list',
-      'fields',
-      'each',
-      'each'
+      'entity',
+      'entityList',
+      'plainObject',
+      'plainList',
+      'plainList'
     ]);
   });
 
@@ -199,27 +203,30 @@ describe('plan: the fields of a plan', () => {
     const { fields, slots } = planOf(order);
 
     expect(nodeAt(fields, ['customer'])).toEqual({
-      kind: 'single',
+      kind: 'entity',
       target: user
     });
-    expect(nodeAt(fields, ['tags'])).toEqual({ kind: 'list', target: tag });
+    expect(nodeAt(fields, ['tags'])).toEqual({
+      kind: 'entityList',
+      target: tag
+    });
     expect(nodeAt(fields, ['meta', 'editors'])).toEqual({
-      kind: 'list',
+      kind: 'entityList',
       target: user
     });
     expect(nodeAt(fields, ['meta', 'reviewer'])).toEqual({
-      kind: 'single',
+      kind: 'entity',
       target: user
     });
     // The slots are the relations of the same tree, in the same order.
     expect(slots.map(slot => `${slot.path} ${slot.kind}`)).toEqual([
-      'customer single',
-      'tags list',
-      'meta.editors list',
-      'meta.reviewer single',
-      'items[].product single',
-      'items[].alt single',
-      'grid[] list'
+      'customer entity',
+      'tags entityList',
+      'meta.editors entityList',
+      'meta.reviewer entity',
+      'items[].product entity',
+      'items[].alt entity',
+      'grid[] entityList'
     ]);
   });
 });
