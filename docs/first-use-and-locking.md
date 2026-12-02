@@ -121,7 +121,7 @@ the root.
 ![Two sequences. With an adapter: creating the adapter prepares the root, which compiles it and locks the schemas; the later normalize and denormalize calls find the prepared root and only walk the data. Without an adapter: the first normalize call prepares the root, and the later denormalize call finds it.](images/root-prepared-once.svg)
 
 Every call that takes a schema first asks for its root to be prepared
-(`prepareRoot` in the picture). There are two answers:
+(`prepareSchemasOf` in the picture). There are two answers:
 
 | Answer | When | What happens |
 | --- | --- | --- |

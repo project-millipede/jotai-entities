@@ -6,7 +6,7 @@ import { createRelationResolver } from '../../adapter/common/schema-relations';
 import { schema as realSchema } from '../../normalizer';
 import type { PlanField, PlanNode } from '../../normalizer/schema-plan';
 import { listOf, schema } from '../../normalizer/typed-walk';
-import type { Pair, Typed } from '../../normalizer/typed-walk';
+import type { Forms, BuilderSchema } from '../../normalizer/typed-walk';
 import { isArray, isPlainObject, isRecord } from '../../utils/guards';
 import { planSteps } from '../shared/describe-steps';
 
@@ -461,10 +461,10 @@ describe('typed walk: the linked read on the adapter of typed steps', () => {
 describe('typed walk: the links a step states', () => {
   test('a step cannot be seen as having more links than it has', () => {
     const seenWithLinks =
-      <P extends Pair, Needs, Buckets, Paths, Links>(
-        step: Typed<P, Needs, Buckets, Paths, Links>
+      <P extends Forms, Needs, Buckets, Paths, Links>(
+        step: BuilderSchema<P, Needs, Buckets, Paths, Links>
       ) =>
-      <More>(): Typed<P, Needs, Buckets, Paths, Links & More> =>
+      <More>(): BuilderSchema<P, Needs, Buckets, Paths, Links & More> =>
         // @ts-expect-error The step does not have the links `More`.
         step;
     expect(seenWithLinks).toBeTypeOf('function');

@@ -1,5 +1,5 @@
 import type { SchemaNode } from '../../normalizer';
-import { indexBuckets, prepareRoot } from '../../normalizer/schema-plan';
+import { indexBuckets, prepareSchemasOf } from '../../normalizer/schema-plan';
 import type { BucketPlan, PlanNode } from '../../normalizer/schema-plan';
 
 /**
@@ -75,8 +75,8 @@ export type RelationResolver = (bucketKey: string) => BucketPlan | undefined;
  *   comments: [comment]
  * });
  *
- * // The root is a list of posts; `prepareRoot` gives its plan node.
- * const resolver = createPlanResolver([prepareRoot([post])]);
+ * // The root is a list of posts; `prepareSchemasOf` gives its plan node.
+ * const resolver = createPlanResolver([prepareSchemasOf([post])]);
  *
  * resolver('posts')?.listPaths;
  * // ['comments']
@@ -96,7 +96,7 @@ export const createPlanResolver = (
 /**
  * Creates a resolver over every entity schema reachable from `roots`.
  *
- * 1. Every root is prepared (`prepareRoot`), which compiles it and locks
+ * 1. Every root is prepared (`prepareSchemasOf`), which compiles it and locks
  *    its schemas. From here on no `define` can change a relation of them,
  *    so what is noted stays right and is never checked again.
  * 2. All relations therefore have to be defined before the adapter is
@@ -131,7 +131,7 @@ export const createPlanResolver = (
  */
 export const createRelationResolver = (
   roots: readonly SchemaNode[]
-): RelationResolver => createPlanResolver(roots.map(prepareRoot));
+): RelationResolver => createPlanResolver(roots.map(prepareSchemasOf));
 
 /**
  * The list-relation paths declared for a bucket.

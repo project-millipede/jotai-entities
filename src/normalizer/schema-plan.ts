@@ -511,7 +511,7 @@ const compileFields = (schema: ObjectSchemaNode): PlainObjectPlanNode => {
  * 4. A plain object schema is a `plainObject` node (`compileFields`).
  * 5. Nothing is kept here. The tree of a definition is kept in the plan
  *    of its schema. The node of a root schema is kept with the prepared
- *    root (`prepareRoot`).
+ *    root (`prepareSchemasOf`).
  *
  * @param schema The schema node.
  * @returns Its plan node.
@@ -823,7 +823,7 @@ export const describeSlotChanges = (changes: SlotChanges): string => {
  *    kept. Roots are gone through in the order given, and each level
  *    before the next.
  * 3. The plan of every schema met is read. Compiled schemas were locked
- *    before, when the roots were prepared (`prepareRoot`). A schema
+ *    before, when the roots were prepared (`prepareSchemasOf`). A schema
  *    written with calls has its plan from the start.
  * 4. It starts from plan nodes, not from schemas. So it serves whoever
  *    has roots as plan nodes: a compiled schema, and a schema written
@@ -987,11 +987,11 @@ const preparedRoots = new WeakMap<SchemaNode, PlanNode>();
  *
  * @example
  * const feed = [post];
- * prepareRoot(feed);                   // { kind: 'entityList', target: post }
- * prepareRoot(feed) === prepareRoot(feed); // true
+ * prepareSchemasOf(feed);              // { kind: 'entityList', target: post }
+ * prepareSchemasOf(feed) === prepareSchemasOf(feed); // true
  * post.define({ tags: [tag] });        // TypeError: locked
  */
-export const prepareRoot = (schema: SchemaNode): PlanNode => {
+export const prepareSchemasOf = (schema: SchemaNode): PlanNode => {
   const known = preparedRoots.get(schema);
 
   if (known !== undefined) {

@@ -7,11 +7,18 @@ import type {
   SchemaNode
 } from './types';
 
-import { isFreeOfEntities } from './conformance';
 import { walkEntity } from './entity-walk';
 import type { EntityWalk, OpenedEntity } from './entity-walk';
-import { PlanKind, prepareRoot } from './schema-plan';
+import { PlanKind, prepareSchemasOf } from './schema-plan';
 import type { PlanField, PlanNode } from './schema-plan';
+import { isBuilderSchema } from './typed-walk';
+import type {
+  BuilderSchema,
+  Forms,
+  IdForm,
+  NestedForm,
+  SomeBuilderSchema
+} from './typed-walk';
 import type { NormalizeVisits } from './visit-cache';
 import { mergeEntityRecord } from '../merge-v2';
 import { isRecord } from '../utils/guards';
@@ -104,34 +111,6 @@ export class Normalizer implements EntityWalk<object, EntityId> {
    * See `NormalizeVisits`.
    */
   cache: NormalizeVisits = new Map();
-
-  /**
-   * Whether every place this walk filled holds what the plan says.
-   *
-   * 1. It starts as `true` and is set to `false` by `checkPlace`, never
-   *    back.
-   * 2. `normalize` hands its result on only while it is `true`.
-   */
-  sound = true;
-
-  /**
-   * Looks at a value in the moment the walk puts it into its place.
-   *
-   * 1. It is called where a value is put in: by the shared entity step, by
-   *    the step for a plain object, by the step for a list that is gone
-   *    through, and once for the result.
-   * 2. `follow` works the value out; this looks at what came back. The two
-   *    are separate, so a `follow` that leaves an entity where an id belongs
-   *    is noticed.
-   *
-   * @param value - What the walk is about to leave at the place.
-   * @param node - What the plan says about the place.
-   */
-  checkPlace(value: unknown, node: PlanNode): void {
-    if (!isFreeOfEntities(value, node)) {
-      this.sound = false;
-    }
-  }
 
   /**
    * Stores an entity in the bucket named by the schema's key.
@@ -309,12 +288,7 @@ export class Normalizer implements EntityWalk<object, EntityId> {
     }
 
     // RECURSION: every element of the list.
-    return values.map(value => {
-      const followed = this.follow(value, element);
-      this.checkPlace(followed, element);
-
-      return followed;
-    });
+    return values.map(value => this.follow(value, element));
   }
 
   /**
@@ -349,7 +323,6 @@ export class Normalizer implements EntityWalk<object, EntityId> {
     for (const { field, node } of fields) {
       // RECURSION: every field the schema names.
       const value = this.follow(input[field], node);
-      this.checkPlace(value, node);
 
       if (value === undefined) {
         delete result[field];
@@ -367,8 +340,8 @@ export class Normalizer implements EntityWalk<object, EntityId> {
 // ============================================================================
 
 /**
- * What the traversal produces before the public signature gives it a precise
- * type: buckets of entities plus the normalized form of the input.
+ * What the walk produces: buckets of entities plus the normalized form of
+ * the input. It is the type the code of the walk really has.
  */
 type NormalizedOutput = {
   entities: Entities;
@@ -376,104 +349,234 @@ type NormalizedOutput = {
 };
 
 /**
- * What one walk hands back: its output, and whether every place it filled
- * held what the plan says.
+ * `normalize` is declared three times.
+ *
+ * 1. The first two declarations are what a caller sees, one for each
+ *    notation of a schema. Each has its own comment below.
+ *    a. Literal notation: `normalize(posts, [post])`.
+ *    b. Builder notation: `normalize(posts, listOf(post))`.
+ * 2. The third is what the body is checked against. It is one body and
+ *    one walk for both notations: a schema of either notation has a
+ *    plan, and the walk goes along that plan.
+ *
+ * THE UNCHECKED STATEMENT:
+ * Nothing holds the first two declarations against the third: that the
+ * result has the type they state is not checked by the compiler.
+ *
+ * 1. What is stated: what the walk hands back has the type worked out
+ *    from the schema.
+ * 2. Why the compiler cannot check it: those types are worked out from
+ *    types. The walk is one recursion over run-time values, which picks
+ *    its case by the kind of a plan node. Its own type is
+ *    `NormalizedOutput`: buckets of objects, and a result that is
+ *    `unknown`. The third declaration says that.
+ * 3. Nothing at run time checks it either. No test is made on the data
+ *    before it is handed back.
+ * 4. What holds the statement up is the tests: they hold the type a
+ *    caller gets against the value the walk gives, schema by schema.
+ * 5. What it does not cover: data that does not match its own type. A
+ *    value of another shape than the type of the input says is handed on
+ *    as it is, under the type the schema promises.
  */
-type WalkedOutput = {
-  output: NormalizedOutput;
-  sound: boolean;
-};
 
 /**
- * Whether what the walk handed back is the data the caller is promised.
+ * Normalizes an input along a schema of the literal notation: every
+ * entity is stored once, in the bucket of its schema, and every relation
+ * holds an id.
  *
- * 1. `NormalizedData<I, S>` is worked out from the type of the schema. The
- *    walk works on run-time values, so the compiler cannot see that the two
- *    agree.
- * 2. What can be seen at run time is checked: the walk looks at every
- *    value in the moment it puts it into its place (`checkPlace`), and
- *    says whether all of them held what the plan says.
- * 3. The compiler takes this guard at its word. The word is backed by that
- *    check, on every call.
+ * 1. The result is typed from the types of the input and of the schema:
+ *    `NormalizedData<I, S>`. That type is stated, and the compiler does
+ *    not check it. See the summary above the three declarations.
+ * 2. The schema is prepared at its first use (`prepareSchemasOf`): every
+ *    schema it reaches is locked, and nothing is compiled from the
+ *    second call on.
  *
- * @param output - What the walk handed back.
- * @param sound - Whether every place the walk filled held what the plan
- *   says.
- * @returns Whether the output is what the plan says.
- */
-const isNormalizedData = <I extends object, S extends SchemaNode>(
-  output: unknown,
-  sound: boolean
-): output is NormalizedData<I, S> => sound;
-
-/**
- * Normalizes an input along a schema: every entity is stored once, in the
- * bucket of its schema, and every relation holds an id.
- *
- * 1. The caller gets the type worked out from the schema.
- * 2. The function has one signature. What the walk hands back is given the
- *    caller's type by a check the walk makes as it goes
- *    (`isNormalizedData`), not by an overload and not by a cast.
+ * Type parameters:
+ * - `I`: the type of the nested data.
+ * - `S`: the type of the schema.
  *
  * @param input - The nested data.
- * @param schema - The schema that describes it.
- * @returns The result and the buckets, typed from the schema.
- * @throws {TypeError} When the walk handed back data its plan does not
- *   describe.
+ * @param schema - The schema that describes it, written as a literal: an
+ *   entity schema, a list `[post]`, or a plain object of schemas.
+ * @returns The result and the buckets, typed from the input and the
+ *   schema.
+ * @throws {Error} When the input is not an object.
+ * @throws {TypeError} When an entity has no id.
  *
  * @example
- * const { result, entities } = normalize(
- *   { id: 'p1', title: 'Hello', author: { id: 'u1', name: 'Ada' } },
- *   post
- * );
- * // result                        => 'p1'
- * // entities.posts['p1']?.author  => 'u1'
- * // entities.users['u1']?.name    => 'Ada'
+ * type User = { id: string; name: string };
+ * type Comment = { id: string; text: string };
+ * type Meta = { pinned: boolean; editors: User[] };
+ * type Post = {
+ *   id: string;
+ *   author: User;
+ *   comments: Comment[];
+ *   meta: Meta;
+ * };
+ *
+ * // The schema is written as a literal. Every place shows what it holds:
+ * //   entity(key, relations)   an entity, stored in its bucket
+ * //   [schema]                 a list
+ * //   { field: schema }        a plain object with relations inside
+ * const user = schema<User>().entity('users');
+ * const comment = schema<Comment>().entity('comments');
+ * const post = schema<Post>().entity('posts', {
+ *   author: user,
+ *   comments: [comment],
+ *   meta: { editors: [user] }
+ * });
+ *
+ * const ada: User = { id: 'u1', name: 'Ada' };
+ * const posts: Post[] = [
+ *   {
+ *     id: 'p1',
+ *     author: ada,
+ *     comments: [{ id: 'c1', text: 'Hi' }],
+ *     meta: { pinned: true, editors: [ada] }
+ *   }
+ * ];
+ *
+ * // The root is a list of posts: `[post]`.
+ * const { result, entities } = normalize(posts, [post]);
+ * // result   => ['p1']
+ * // entities => {
+ * //   posts: {
+ * //     p1: {
+ * //       id: 'p1',
+ * //       author: 'u1',
+ * //       comments: ['c1'],
+ * //       meta: { pinned: true, editors: ['u1'] }
+ * //     }
+ * //   },
+ * //   users: { u1: { id: 'u1', name: 'Ada' } },
+ * //   comments: { c1: { id: 'c1', text: 'Hi' } }
+ * // }
  */
 export function normalize<I extends object, S extends SchemaNode>(
   input: I,
   schema: S
-): NormalizedData<I, S> {
-  // The root is prepared at its first use and found again afterwards:
-  // nothing is compiled from the second call on.
-  const root = prepareRoot(schema);
-  const walked = normalizeFrom(input, root);
-  const output: unknown = walked.output;
-
-  if (!isNormalizedData<I, S>(output, walked.sound)) {
-    throw new TypeError(
-      'normalize: the walk handed back data that its plan does not describe.'
-    );
-  }
-
-  return output;
-}
-
+): NormalizedData<I, S>;
 /**
- * Runs one walk over an input, from a compiled root.
+ * Normalizes an input along a schema of the builder notation: every
+ * entity is stored once, in the bucket of its schema, and every relation
+ * holds an id.
  *
- * 1. Every call has a walk of its own: its own buckets and its own memory
- *    of visits.
- * 2. An input that is not an object is refused.
+ * 1. The result is typed by the calls of the builder: the id form of the
+ *    schema, and the buckets it writes. That type is stated, and the
+ *    compiler does not check it. See the summary above the three
+ *    declarations.
+ * 2. The input has to be the nested form of the schema. Any other input
+ *    is refused by the compiler.
+ * 3. The schema has to write every bucket it reaches. A schema that does
+ *    not is refused by the compiler.
+ * 4. The schema carries its plan (`node`). Nothing is prepared.
  *
- * 3. The result is looked at like every other place the walk fills.
+ * Type parameters:
+ * - `F`: the forms of the schema, its id form and its nested form.
+ * - `ReachedEntities`: the buckets the schema reaches.
+ * - `WrittenEntities`: the buckets the schema writes.
  *
- * @param input The input to take apart.
- * @param root The plan node of the root schema.
- * @returns The buckets of entities and the normalized form of the input,
- *   and whether every place the walk filled held what the plan says.
+ * @param input - The nested data, in the nested form of the schema.
+ * @param schema - The schema that describes it, written with the
+ *   builder: an entity schema, a list `listOf(post)`, or a plain object.
+ * @returns The result in the id form of the schema, and the buckets the
+ *   schema writes.
+ * @throws {Error} When the input is not an object.
+ * @throws {TypeError} When an entity has no id.
  *
  * @example
- * normalizeFrom({ id: 'u1', name: 'Ada' }, { kind: 'entity', target: user });
- * // {
- * //   output: {
- * //     result: 'u1',
- * //     entities: { users: { u1: { id: 'u1', name: 'Ada' } } }
+ * // `schema` and `listOf` are the ones of `typed-walk.ts`.
+ * type User = { id: string; name: string };
+ * type Comment = { id: string; text: string };
+ * type Meta = { pinned: boolean; editors: User[] };
+ * type Post = {
+ *   id: string;
+ *   author: User;
+ *   comments: Comment[];
+ *   meta: Meta;
+ * };
+ *
+ * // The schema is built with calls. Every place is a call that says what
+ * // it holds:
+ * //   entity(key, relations)   an entity, stored in its bucket
+ * //   listOf(schema)           a list
+ * //   object(relations)        a plain object with relations inside
+ * const user = schema<User>().entity('users', {});
+ * const comment = schema<Comment>().entity('comments', {});
+ * const post = schema<Post>().entity('posts', {
+ *   author: user,
+ *   comments: listOf(comment),
+ *   meta: schema<Meta>().object({ editors: listOf(user) })
+ * });
+ *
+ * const ada: User = { id: 'u1', name: 'Ada' };
+ * const posts: Post[] = [
+ *   {
+ *     id: 'p1',
+ *     author: ada,
+ *     comments: [{ id: 'c1', text: 'Hi' }],
+ *     meta: { pinned: true, editors: [ada] }
+ *   }
+ * ];
+ *
+ * // The root is a list of posts: `listOf(post)`.
+ * const { result, entities } = normalize(posts, listOf(post));
+ * // result   => ['p1']
+ * // entities => {
+ * //   posts: {
+ * //     p1: {
+ * //       id: 'p1',
+ * //       author: 'u1',
+ * //       comments: ['c1'],
+ * //       meta: { pinned: true, editors: ['u1'] }
+ * //     }
  * //   },
- * //   sound: true
+ * //   users: { u1: { id: 'u1', name: 'Ada' } },
+ * //   comments: { c1: { id: 'c1', text: 'Hi' } }
  * // }
  */
-export function normalizeFrom(input: unknown, root: PlanNode): WalkedOutput {
+export function normalize<
+  F extends Forms,
+  ReachedEntities extends object,
+  WrittenEntities extends ReachedEntities
+>(
+  input: NestedForm<F>,
+  schema: BuilderSchema<F, ReachedEntities, WrittenEntities>
+): { result: IdForm<F>; entities: WrittenEntities };
+/**
+ * The body of `normalize`, for both notations.
+ *
+ * UNCHECKED: this declaration is what the compiler checks the body
+ * against. No caller sees it, and nothing holds the two declarations
+ * above against it. See the summary above the three declarations.
+ *
+ * 1. It finds the plan of the root schema: a builder schema carries its
+ *    plan, a literal schema is prepared.
+ * 2. It refuses an input that is not an object.
+ * 3. It runs one walk, with its own buckets and its own memory of
+ *    visits.
+ *
+ * @param input - What a caller handed in under one of the two
+ *   declarations above.
+ * @param schema - A schema of either notation.
+ * @returns The result and the buckets as the walk has them: buckets of
+ *   objects, and a result that is `unknown`.
+ * @throws {Error} When the input is not an object.
+ * @throws {TypeError} When an entity has no id.
+ */
+export function normalize(
+  input: unknown,
+  schema: SchemaNode | SomeBuilderSchema
+): NormalizedOutput {
+  // The plan of the root schema.
+  // 1. Builder notation, `listOf(post)`: the schema carries its plan.
+  // 2. Literal notation, `[post]`: the plan is worked out at first use
+  //    and kept with the schema, and nothing is compiled from the second
+  //    call on.
+  const root = isBuilderSchema(schema)
+    ? schema.node()
+    : prepareSchemasOf(schema);
+
   if (!input || typeof input !== 'object') {
     throw new Error(
       `Unexpected input given to normalize. Expected type to be "object", found "${
@@ -482,12 +585,10 @@ export function normalizeFrom(input: unknown, root: PlanNode): WalkedOutput {
     );
   }
 
-  const visitor = new Normalizer();
-  const result = visitor.follow(input, root);
-  visitor.checkPlace(result, root);
+  // Every call has a walk of its own: its own buckets and its own memory
+  // of visits.
+  const walker = new Normalizer();
+  const result = walker.follow(input, root);
 
-  return {
-    output: { entities: visitor.entities, result },
-    sound: visitor.sound
-  };
+  return { entities: walker.entities, result };
 }

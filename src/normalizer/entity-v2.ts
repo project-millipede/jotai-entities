@@ -224,7 +224,7 @@ export class EntitySchema<
    * 3. On a schema that is not locked there is no plan yet, and reading it
    *    throws. Through `normalize`, `denormalize` and the adapter that
    *    cannot happen: all three lock the schemas they reach before they
-   *    read a plan (`prepareRoot`).
+   *    read a plan (`prepareSchemasOf`).
    *
    * @returns The plan of this schema.
    * @throws {TypeError} When the schema is not locked yet.
@@ -256,7 +256,7 @@ export class EntitySchema<
    *    none of them compiled anything.
    * 2. On a schema that is locked already it does nothing.
    * 3. One place in the library calls it: the step that prepares a root
-   *    (`prepareRoot`), for every schema the root reaches. An adapter
+   *    (`prepareSchemasOf`), for every schema the root reaches. An adapter
    *    runs that step when it is created; `normalize` and `denormalize`
    *    at their first call with a root. So a schema is locked at its
    *    first use, and nobody has to call this by hand.

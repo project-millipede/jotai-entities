@@ -1,6 +1,11 @@
 import type { ValueOf } from 'type-fest';
-import { denormalizeTyped, normalizeTyped } from '../../normalizer/typed-walk';
-import type { Pair, Typed } from '../../normalizer/typed-walk';
+import { denormalize, normalize } from '../../normalizer';
+import type {
+  BuilderSchema,
+  Forms,
+  IdForm,
+  NestedForm
+} from '../../normalizer/typed-walk';
 import { createPlanResolver } from '../common/schema-relations';
 import type {
   AdapterStore,
@@ -21,15 +26,17 @@ type EnsureEntityRecord<T> = T extends EntityRecord ? T : EntityRecord;
 /**
  * The adapter's bucket map, from the three things a typed step states.
  *
- * 1. `Needs` is the buckets as they are stored: a dictionary per bucket.
- *    The adapter names the entity of each bucket, not the dictionary.
+ * 1. `ReachedEntities` is the buckets as they are stored: a dictionary per
+ *    bucket. The adapter names the entity of each bucket, not the
+ *    dictionary.
  * 2. `Paths` is the list relation paths of each bucket.
  * 3. `Links` is every relation of each bucket, with the bucket it leads
  *    to. It is what the type of a linked entity is worked out from
  *    (`LinkedEntityOf`).
  *
  * @example
- * // Needs: { posts: Dictionary<StoredPost>; users: Dictionary<User> }
+ * // ReachedEntities: { posts: Dictionary<StoredPost>;
+ * //                    users: Dictionary<User> }
  * // Paths: { posts: 'comments'; users: never }
  * // Links: { posts: RelationLink<'author', 'entity', 'users'>
  * //                | RelationLink<'comments', 'entityList', 'comments'>;
@@ -37,9 +44,9 @@ type EnsureEntityRecord<T> = T extends EntityRecord ? T : EntityRecord;
  * // => { posts: StoredPost; users: User }, tagged with the paths and
  * //    the links
  */
-export type TypedBucketMap<Needs, Paths, Links> = {
-  [Key in keyof Needs & string]: EnsureEntityRecord<
-    NonNullable<ValueOf<Needs[Key]>>
+export type TypedBucketMap<ReachedEntities, Paths, Links> = {
+  [Key in keyof ReachedEntities & string]: EnsureEntityRecord<
+    NonNullable<ValueOf<ReachedEntities[Key]>>
   >;
 } & WithRelationPaths<Paths> &
   WithRelationLinks<Links>;
@@ -60,21 +67,21 @@ export type TypedBucketMap<Needs, Paths, Links> = {
  * // post.comments => one atom; its value is the atoms of the comments
  */
 export const createTypedGraphAdapter = <
-  P extends Pair,
-  Needs extends object,
-  Buckets extends Needs,
+  F extends Forms,
+  ReachedEntities extends object,
+  WrittenEntities extends ReachedEntities,
   Paths,
   Links
 >(input: {
   store: AdapterStore;
-  root: Typed<P, Needs, Buckets, Paths, Links>;
+  root: BuilderSchema<F, ReachedEntities, WrittenEntities, Paths, Links>;
   options?: GraphAdapterOptions;
 }) => {
   const { root } = input;
 
   const { graph, ingestPayload } = buildGraphAdapterWithIngest<
-    TypedBucketMap<Needs, Paths, Links>,
-    P['in']
+    TypedBucketMap<ReachedEntities, Paths, Links>,
+    IdForm<F>
   >({
     store: input.store,
     options: input.options,
@@ -84,16 +91,18 @@ export const createTypedGraphAdapter = <
 
   const { resultAtom } = graph.selectors;
 
-  const normalize = (value: P['out']) => normalizeTyped(value, root);
-
-  const denormalize = (value: P['in'], entities: Needs): P['out'] =>
-    denormalizeTyped(value, root, entities);
-
-  const ingest = (value: P['out']) => {
-    const payload = normalize(value);
+  const ingest = (value: NestedForm<F>) => {
+    const payload = normalize(value, root);
     ingestPayload(payload);
     return { ...payload, resultAtom };
   };
 
-  return { root, graph, normalize, denormalize, ingest };
+  return {
+    root,
+    graph,
+    normalize: (value: NestedForm<F>) => normalize(value, root),
+    denormalize: (value: IdForm<F>, entities: ReachedEntities): NestedForm<F> =>
+      denormalize(value, root, entities),
+    ingest
+  };
 };

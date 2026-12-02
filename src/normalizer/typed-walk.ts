@@ -1,26 +1,84 @@
-import { denormalizeFrom } from './denormalize';
-import { normalizeFrom } from './normalize';
-import { indexBuckets, PlanKind, planFromFields } from './schema-plan';
+import { PlanKind, planFromFields } from './schema-plan';
 import type { EntityPlan, PlanField, PlanNode, SlotKind } from './schema-plan';
 import type {
   Dictionary,
   Entities,
   EntityId,
   EntitySchemaNode,
-  RelationLink
+  RelationLink,
+  SchemaNode
 } from './types';
 import { readEntityId } from './utils';
 import { isRecord } from '../utils/guards';
+import type { SetFieldTypes } from '../utils/type-utils';
 
 // ---------------------------------------------------------------------
 // A typed step: what a schema node states about the value at its place.
-// `in` is the stored form (an id, a list of ids), `out` the nested form.
-// `Needs` is the buckets it is read from and written to.
+// `idForm` is the stored form (an id, a list of ids), `nestedForm` the
+// nested form.
+// `ReachedEntities` is the buckets it is read from and written to.
 //
 // A step does not walk. It states its types, in marks that exist in the
 // types only, and its plan (`node`). The plan walk goes along that plan.
 // ---------------------------------------------------------------------
-export type Pair = { in: unknown; out: unknown };
+export type Forms = { idForm: unknown; nestedForm: unknown };
+
+/**
+ * The id form of a value: the value with an id where an entity stood.
+ *
+ * 1. It is what `normalize` hands back as `result`, and what `denormalize`
+ *    takes.
+ * 2. An entity becomes its id, and a list of entities a list of ids. A
+ *    plain object keeps its own fields; only the entities inside it are
+ *    exchanged.
+ * 3. It is read off the forms a builder schema states (`idForm`).
+ *
+ * Type parameters:
+ * - `F`: the forms of a builder schema.
+ *
+ * @example
+ * type User = { id: string; name: string };
+ * type Meta = { note: string; editors: User[] };
+ * type Post = { id: string; title: string; author: User };
+ *
+ * const user = schema<User>().entity('users', {});
+ * const post = schema<Post>().entity('posts', { author: user });
+ * const meta = schema<Meta>().object({ editors: listOf(user) });
+ *
+ * // The schema      IdForm of its forms
+ * // post            string
+ * // listOf(post)    string[]
+ * // meta            { note: string; editors: string[] }
+ */
+export type IdForm<F extends Forms> = F['idForm'];
+
+/**
+ * The nested form of a value: the value as it comes in, with the entities
+ * in place.
+ *
+ * 1. It is what `normalize` takes, and what `denormalize` hands back.
+ * 2. For an entity it is the type the schema was declared with, for a
+ *    list a list of that, for a plain object the object.
+ * 3. It is read off the forms a builder schema states (`nestedForm`).
+ *
+ * Type parameters:
+ * - `F`: the forms of a builder schema.
+ *
+ * @example
+ * type User = { id: string; name: string };
+ * type Meta = { note: string; editors: User[] };
+ * type Post = { id: string; title: string; author: User };
+ *
+ * const user = schema<User>().entity('users', {});
+ * const post = schema<Post>().entity('posts', { author: user });
+ * const meta = schema<Meta>().object({ editors: listOf(user) });
+ *
+ * // The schema      NestedForm of its forms
+ * // post            Post
+ * // listOf(post)    Post[]
+ * // meta            Meta
+ */
+export type NestedForm<F extends Forms> = F['nestedForm'];
 
 /**
  * What every step can be asked without knowing its types. This is "some
@@ -30,7 +88,7 @@ export type Pair = { in: unknown; out: unknown };
  *    goes along it, and the adapter looks its buckets up in it. Nothing
  *    else says what a step is.
  */
-export interface SomeStep {
+export interface SomeBuilderSchema {
   /**
    * What stands at this place, as a plan node: one entity, a list of
    * entities, a list that is gone through, or a plain object.
@@ -43,26 +101,26 @@ export interface SomeStep {
   node: () => PlanNode;
 }
 
-export interface Typed<
-  P extends Pair,
-  Needs,
-  Buckets = unknown,
+export interface BuilderSchema<
+  F extends Forms,
+  ReachedEntities,
+  WrittenEntities = unknown,
   Paths = unknown,
   Links = unknown
-> extends SomeStep {
+> extends SomeBuilderSchema {
   /**
-   * A mark that exists in the types only: the buckets that are there
-   * after data was written along this step, apart from anything it
-   * reaches through "self". Nothing sets it and nothing reads it.
+   * A mark that exists in the types only: the buckets data is written
+   * into along this step, apart from anything it reaches through "self".
+   * Nothing sets it and nothing reads it.
    *
    * 1. It stands where a step hands something out. So a step can be seen
    *    as leaving fewer buckets than it does, never as leaving more.
-   * 2. `Needs` is the other way round: a step can be seen as needing
+   * 2. `ReachedEntities` is the other way round: a step can be seen as needing
    *    more buckets than it does, never fewer.
    * 3. Data can be written along a step only where the two meet: every
-   *    bucket it needs is there afterwards. See `normalizeTyped`.
+   *    bucket it needs is one it writes into. See `normalize`.
    */
-  readonly BUCKETS_TYPE_ANCHOR?: () => Buckets;
+  readonly BUCKETS_TYPE_ANCHOR?: () => WrittenEntities;
   /**
    * A second mark of the same kind: for every bucket this step reaches,
    * the paths of its list relations. A step can be seen as having fewer
@@ -80,18 +138,25 @@ export interface Typed<
    * step takes and what it gives, and the buckets it needs for it.
    *
    * 1. They are what the types of a schema are read off: the stored form
-   *    (`in`), the nested form (`out`), and the buckets (`Needs`).
+   *    (`idForm`), the nested form (`nestedForm`), and the buckets
+   *    (`ReachedEntities`).
    * 2. Nothing sets them and nothing calls them. The walking is the plan
    *    walk's, along the plan the step states (`node`).
    */
-  readonly RESOLVE_TYPE_ANCHOR?: (value: P['in'], source: Needs) => P['out'];
-  readonly STORE_TYPE_ANCHOR?: (value: P['out'], sink: Needs) => P['in'];
+  readonly RESOLVE_TYPE_ANCHOR?: (
+    value: IdForm<F>,
+    source: ReachedEntities
+  ) => NestedForm<F>;
+  readonly STORE_TYPE_ANCHOR?: (
+    value: NestedForm<F>,
+    sink: ReachedEntities
+  ) => IdForm<F>;
 }
 
-export type PairsShape<Pairs> = { [Key in keyof Pairs]: Pair };
+export type PairsShape<Pairs> = { [Key in keyof Pairs]: Forms };
 
-export type Steps<Pairs extends PairsShape<Pairs>, Needs> = {
-  [Key in keyof Pairs]: Typed<Pairs[Key], Needs>;
+export type Steps<Pairs extends PairsShape<Pairs>, ReachedEntities> = {
+  [Key in keyof Pairs]: BuilderSchema<Pairs[Key], ReachedEntities>;
 };
 
 // What the steps of one object read from, all of them together.
@@ -101,16 +166,19 @@ export type Steps<Pairs extends PairsShape<Pairs>, Needs> = {
 // the compiler settles on one of them. Here the buckets of every step
 // are put together.
 export type NeedsOf<Given> = Given[keyof Given] extends {
-  readonly RESOLVE_TYPE_ANCHOR?: (value: never, source: infer Needs) => unknown;
+  readonly RESOLVE_TYPE_ANCHOR?: (
+    value: never,
+    source: infer ReachedEntities
+  ) => unknown;
 }
-  ? Needs
+  ? ReachedEntities
   : never;
 
 // The mark of one step: the buckets it creates.
 type MarkOf<Step> = Step extends {
-  readonly BUCKETS_TYPE_ANCHOR?: () => infer Buckets;
+  readonly BUCKETS_TYPE_ANCHOR?: () => infer WrittenEntities;
 }
-  ? Buckets
+  ? WrittenEntities
   : unknown;
 
 // The marks of the steps of one object, all of them together.
@@ -144,11 +212,11 @@ export type LinkMarksOf<Given> = AllOf<{
 
 // What a step adds to the list paths of the object it is a field of
 // (`asField`), and of the list it is an element of (`asElement`). Both
-// exist in the types only, next to `in` and `out`.
-type FieldPathsOf<P> = P extends { asField: infer Below extends string }
+// exist in the types only, next to `idForm` and `nestedForm`.
+type FieldPathsOf<F> = F extends { asField: infer Below extends string }
   ? Below
   : never;
-type ElementPathsOf<P> = P extends { asElement: infer Below extends string }
+type ElementPathsOf<F> = F extends { asElement: infer Below extends string }
   ? Below
   : never;
 type Joined<Field extends string, Below extends string> = Below extends ''
@@ -162,7 +230,7 @@ export type ListPathsOf<Pairs> = {
 
 /**
  * The relations a step adds to the place it stands at. It exists in the
- * types only, next to `in` and `out`.
+ * types only, next to `idForm` and `nestedForm`.
  *
  * 1. A path is written from that place on, with what joins it in front:
  *    `''` for the place itself, `.owner` for a field of a plain object,
@@ -176,7 +244,7 @@ export type ListPathsOf<Pairs> = {
  * // object({ owner: user })          '.owner'    entity
  * // listOf(object({ owner: user }))  '[].owner'  entity
  */
-type LinksAt<P> = P extends { links: infer Link extends RelationLink }
+type LinksAt<F> = F extends { links: infer Link extends RelationLink }
   ? Link
   : never;
 
@@ -256,38 +324,87 @@ type AllOf<Marks> = {
   ? All
   : never;
 
-// The relation fields, required or optional exactly as the declared
-// type has them, in the stored form or in the nested form.
-type RelationPart<
+/**
+ * An entity as it is stored: every relation field holds the id form of
+ * what stands there (`IdForm`).
+ *
+ * 1. A field without a relation keeps its declared type.
+ * 2. A relation field is required or optional exactly as the declared
+ *    type has it.
+ * 3. A relation the declared type has no field for adds none.
+ *
+ * Type parameters:
+ * - `Input`: the declared type of the entity.
+ * - `Pairs`: its relation fields, field name to the forms of the schema
+ *   that stands there.
+ *
+ * @example
+ * type User = { id: string; name: string };
+ * type Post = {
+ *   id: string;
+ *   title: string;
+ *   author: User;
+ *   editors?: User[];
+ * };
+ *
+ * const user = schema<User>().entity('users', {});
+ * const post = schema<Post>().entity('posts', {
+ *   author: user,
+ *   editors: listOf(user)
+ * });
+ *
+ * // A post, as the bucket `posts` holds it:
+ * // { id: string; title: string; author: string; editors?: string[] }
+ */
+export type StoredOf<Input, Pairs extends PairsShape<Pairs>> = SetFieldTypes<
   Input,
-  Pairs extends PairsShape<Pairs>,
-  Side extends keyof Pair
-> = {
-  [Key in keyof Pick<Input, keyof Pairs & keyof Input>]: Pairs[Key &
-    keyof Pairs][Side];
-};
+  { [Key in keyof Pairs]: IdForm<Pairs[Key]> }
+>;
 
-/** An entity as it is stored: relation fields hold the stored form. */
-export type StoredOf<Input, Pairs extends PairsShape<Pairs>> = Omit<
+/**
+ * An entity as it is handed out: every relation field holds the nested
+ * form of what stands there (`NestedForm`).
+ *
+ * 1. A field without a relation keeps its declared type.
+ * 2. A relation field is required or optional exactly as the declared
+ *    type has it.
+ * 3. A relation the declared type has no field for adds none.
+ *
+ * Type parameters:
+ * - `Input`: the declared type of the entity.
+ * - `Pairs`: its relation fields, field name to the forms of the schema
+ *   that stands there.
+ *
+ * @example
+ * type User = { id: string; name: string };
+ * type Post = {
+ *   id: string;
+ *   title: string;
+ *   author: User;
+ *   editors?: User[];
+ * };
+ *
+ * const user = schema<User>().entity('users', {});
+ * const post = schema<Post>().entity('posts', {
+ *   author: user,
+ *   editors: listOf(user)
+ * });
+ *
+ * // A post, as `denormalize` hands it out:
+ * // { id: string; title: string; author: User; editors?: User[] }
+ */
+export type NestedOf<Input, Pairs extends PairsShape<Pairs>> = SetFieldTypes<
   Input,
-  keyof Pairs
-> &
-  RelationPart<Input, Pairs, 'in'>;
-
-/** An entity as it is handed out: relation fields hold the nested form. */
-export type NestedOf<Input, Pairs extends PairsShape<Pairs>> = Omit<
-  Input,
-  keyof Pairs
-> &
-  RelationPart<Input, Pairs, 'out'>;
+  { [Key in keyof Pairs]: NestedForm<Pairs[Key]> }
+>;
 
 // Check: does the object have this field?
 const isKeyOf = <T extends object>(value: T, key: PropertyKey): key is keyof T =>
   Object.hasOwn(value, key);
 
 // The relation fields of one group, each with its plan node.
-const fieldsOf = <Pairs extends PairsShape<Pairs>, Needs>(
-  steps: Steps<Pairs, Needs>
+const fieldsOf = <Pairs extends PairsShape<Pairs>, ReachedEntities>(
+  steps: Steps<Pairs, ReachedEntities>
 ): PlanField[] => {
   const fields: PlanField[] = [];
   for (const field of Object.keys(steps)) {
@@ -392,7 +509,7 @@ const createTarget = (
 const entityStep = (
   key: string,
   fields: () => readonly PlanField[]
-): SomeStep => {
+): SomeBuilderSchema => {
   const target = createTarget(key, fields);
 
   return { node: () => ({ kind: PlanKind.ENTITY, target }) };
@@ -401,17 +518,23 @@ const entityStep = (
 // ---------------------------------------------------------------------
 // A list of something.
 // ---------------------------------------------------------------------
-export const listOf = <P extends Pair, Needs, Buckets, Paths, Links>(
-  element: Typed<P, Needs, Buckets, Paths, Links>
-): Typed<
+export const listOf = <
+  F extends Forms,
+  ReachedEntities,
+  WrittenEntities,
+  Paths,
+  Links
+>(
+  element: BuilderSchema<F, ReachedEntities, WrittenEntities, Paths, Links>
+): BuilderSchema<
   {
-    in: P['in'][];
-    out: P['out'][];
-    asField: ElementPathsOf<P>;
-    links: ListLinksOf<LinksAt<P>>;
+    idForm: IdForm<F>[];
+    nestedForm: NestedForm<F>[];
+    asField: ElementPathsOf<F>;
+    links: ListLinksOf<LinksAt<F>>;
   },
-  Needs,
-  Buckets,
+  ReachedEntities,
+  WrittenEntities,
   Paths,
   Links
 > => ({
@@ -435,9 +558,9 @@ export const listOf = <P extends Pair, Needs, Buckets, Paths, Links>(
 // 2. It is not handed out to callers. With it, two schemas that are each
 //    given a type by hand could vouch for each other's buckets.
 // ---------------------------------------------------------------------
-const lazy = <P extends Pair, Needs>(
-  get: () => Typed<P, Needs>
-): Typed<P, Needs> => ({
+const lazy = <F extends Forms, ReachedEntities>(
+  get: () => BuilderSchema<F, ReachedEntities>
+): BuilderSchema<F, ReachedEntities> => ({
   node: () => get().node()
 });
 
@@ -453,8 +576,8 @@ const lazy = <P extends Pair, Needs>(
  * 3. Where it stands there is one relation, to its bucket (`links`).
  */
 type EntityPair<Out, Key extends string> = {
-  in: EntityId;
-  out: Out;
+  idForm: EntityId;
+  nestedForm: Out;
   asElement: '';
   links: RelationLink<'', typeof PlanKind.ENTITY, Key>;
 };
@@ -464,16 +587,16 @@ const createEntity = <
   Pairs extends PairsShape<Pairs>,
   Key extends string,
   ChildNeeds,
-  Buckets,
+  WrittenEntities,
   Paths,
   Links
 >(
   key: Key,
   steps: Steps<Pairs, ChildNeeds>
-): Typed<
+): BuilderSchema<
   EntityPair<NestedOf<Input, Pairs>, Key>,
   Record<Key, Dictionary<StoredOf<Input, Pairs>>> & ChildNeeds,
-  Buckets,
+  WrittenEntities,
   Paths,
   Links
 > => entityStep(key, () => fieldsOf(steps));
@@ -484,21 +607,21 @@ const createEntity = <
 const createObject = <
   Input extends object,
   Pairs extends PairsShape<Pairs>,
-  Needs,
-  Buckets,
+  ReachedEntities,
+  WrittenEntities,
   Paths,
   Links
 >(
-  steps: Steps<Pairs, Needs>
-): Typed<
+  steps: Steps<Pairs, ReachedEntities>
+): BuilderSchema<
   {
-    in: StoredOf<Input, Pairs>;
-    out: NestedOf<Input, Pairs>;
+    idForm: StoredOf<Input, Pairs>;
+    nestedForm: NestedOf<Input, Pairs>;
     asField: ListPathsOf<Pairs>;
     links: FieldLinksOf<Pairs, '.'>;
   },
-  Needs,
-  Buckets,
+  ReachedEntities,
+  WrittenEntities,
   Paths,
   Links
 > => ({
@@ -688,7 +811,7 @@ export class SchemaBuilder<Input extends object> {
       MarkSite<Marks> &
       PathSite<PathMarks> &
       LinkSite<LinkMarks>
-  ): Typed<
+  ): BuilderSchema<
     EntityPair<NestedOf<Input, Pairs & SelfPairs>, Key>,
     NeedsOfSelf<Input, Pairs & SelfPairs, Key, NeedsOf<Given> & AllOf<Marks>>,
     OwnBucket<Input, Pairs & SelfPairs, Key> & MarksOf<Given> & AllOf<Marks>,
@@ -699,7 +822,7 @@ export class SchemaBuilder<Input extends object> {
       LinkMarksOf<Given> &
       AllOf<LinkMarks>
   > {
-    type Needs = NeedsOfSelf<
+    type ReachedEntities = NeedsOfSelf<
       Input,
       Pairs & SelfPairs,
       Key,
@@ -708,13 +831,13 @@ export class SchemaBuilder<Input extends object> {
 
     // The evidence, taken from the call.
     const asDeclared: (
-      step: WorkedStep<Input, Pairs & SelfPairs, Needs, Key>
-    ) => DeclaredStep<Input, Needs, Key> = this.same;
+      step: WorkedStep<Input, Pairs & SelfPairs, ReachedEntities, Key>
+    ) => DeclaredStep<Input, ReachedEntities, Key> = this.same;
 
     // The entity as its own steps see it. It is looked up late: the
     // entity does not exist yet when its steps are made.
-    const slot: { step?: DeclaredStep<Input, Needs, Key> } = {};
-    const self = lazy((): DeclaredStep<Input, Needs, Key> => {
+    const slot: { step?: DeclaredStep<Input, ReachedEntities, Key> } = {};
+    const self = lazy((): DeclaredStep<Input, ReachedEntities, Key> => {
       if (slot.step === undefined) {
         throw new TypeError(`Bucket "${key}": used before it was complete.`);
       }
@@ -726,7 +849,7 @@ export class SchemaBuilder<Input extends object> {
       Pairs,
       SelfPairs,
       Key,
-      Needs,
+      ReachedEntities,
       OwnBucket<Input, Pairs & SelfPairs, Key> & MarksOf<Given> & AllOf<Marks>,
       Record<Key, ListPathsOf<Pairs & SelfPairs>> &
         PathsOf<Given> &
@@ -762,13 +885,47 @@ export const schema = <Input extends object>(): SchemaBuilder<Input> =>
   new SchemaBuilder<Input>();
 
 // ---------------------------------------------------------------------
-// The two public functions: no cast, no overload.
+// What `normalize` and `denormalize` ask of a builder schema.
 //
-// The walking is the plan walk's. A schema written with calls states its
-// plan (`node`), and the plan walk goes along it. What comes back is given
-// the type the calls worked out by a guard, which reports what the walk
-// found as it looked at every place it filled.
+// A builder schema does not walk. `normalize` and `denormalize` take a
+// schema of either notation, and the walk goes along its plan. For a
+// schema of the builder notation they ask the two things below.
 // ---------------------------------------------------------------------
+
+/**
+ * Whether a schema is written in the builder notation.
+ *
+ * 1. A builder schema carries its plan: it has a function `node` that
+ *    hands the plan out. That function is the test.
+ * 2. A literal schema never has it. It is an entity schema, a list, or a
+ *    plain object whose fields are schemas again.
+ * 3. A literal object schema may have a FIELD called `node`. Its value is
+ *    a schema, never a function, so it is not taken for a builder schema.
+ *
+ * @param schema - A schema of either notation.
+ * @returns `true` for a builder schema.
+ *
+ * @example
+ * type User = { id: string; name: string };
+ *
+ * // Builder notation. `schema` and `listOf` are the ones of this file.
+ * const builtUser = schema<User>().entity('users', {});
+ *
+ * isBuilderSchema(builtUser);         // true
+ * isBuilderSchema(listOf(builtUser)); // true
+ *
+ * // Literal notation. `schema` is the one of the package.
+ * const user = schema<User>().entity('users');
+ *
+ * isBuilderSchema(user);              // false
+ * isBuilderSchema([user]);            // false
+ * isBuilderSchema({ owner: user });   // false
+ * isBuilderSchema({ node: user });    // false: a field, not a function
+ */
+export const isBuilderSchema = (
+  schema: SchemaNode | SomeBuilderSchema
+): schema is SomeBuilderSchema =>
+  'node' in schema && typeof schema.node === 'function';
 
 /**
  * Whether a value is buckets of entities, as the plan walk reads them.
@@ -776,180 +933,8 @@ export const schema = <Input extends object>(): SchemaBuilder<Input> =>
  * @param value - What was handed in as the buckets.
  * @returns Whether it is an object of objects.
  */
-const isEntities = (value: unknown): value is Entities =>
+export const isEntities = (value: unknown): value is Entities =>
   isRecord(value) && Object.values(value).every(isRecord);
-
-/**
- * Whether what the plan walk handed back is the nested form the calls
- * worked out.
- *
- * 1. The compiler takes this guard at its word. The word is the walk's:
- *    it looked at every value in the moment it put it into its place.
- *
- * @param output - What the walk handed back.
- * @param sound - Whether every place the walk filled held what the plan
- *   says.
- * @returns Whether the output is what the plan says.
- */
-const isNestedAs = <P extends Pair>(
-  output: unknown,
-  sound: boolean
-): output is P['out'] => sound;
-
-/**
- * Reads a result back into its nested form, along a schema written with
- * calls.
- *
- * 1. The walking is the plan walk's (`denormalizeFrom`), along the plan
- *    the schema states.
- * 2. An id that is not stored is an error. See `createTarget`.
- *
- * @param input - The stored form: an id, a list of ids, or a plain object
- *   that holds them.
- * @param root - The schema that describes it.
- * @param entities - The buckets to read from.
- * @returns The nested form, typed from the calls.
- * @throws {TypeError} When an id is not stored, or when the walk handed
- *   back data its plan does not describe.
- *
- * @example
- * const back: Post[] = denormalizeTyped(['p1'], listOf(post), entities);
- */
-export const denormalizeTyped = <P extends Pair, Needs>(
-  input: P['in'],
-  root: Typed<P, Needs>,
-  entities: Needs
-): P['out'] => {
-  if (!isEntities(entities)) {
-    throw new TypeError('denormalize: the entities are not buckets of entities.');
-  }
-
-  const walked = denormalizeFrom(input, root.node(), entities);
-  const output: unknown = walked.output;
-
-  if (!isNestedAs<P>(output, walked.sound)) {
-    throw new TypeError(
-      'denormalize: the walk handed back data that its plan does not describe.'
-    );
-  }
-
-  return output;
-};
-
-/**
- * Whether what the plan walk handed back is the stored form the calls
- * worked out. See `isNestedAs`.
- *
- * @param output - What the walk handed back.
- * @param sound - Whether every place the walk filled held what the plan
- *   says.
- * @returns Whether the output is what the plan says.
- */
-const isStoredAs = <P extends Pair, Buckets>(
-  output: unknown,
-  sound: boolean
-): output is { result: P['in']; entities: Buckets } => sound;
-
-const namedBuckets = new WeakMap<SomeStep, readonly string[]>();
-
-/**
- * The names of every bucket a schema reaches.
- *
- * 1. They are worked out at the first call for a schema and found again
- *    afterwards. A schema cannot change after it is created, so the names
- *    cannot either.
- * 2. They are kept by the schema object. A schema that is made anew for
- *    every call (`listOf(post)` written in the call) is worked out anew.
- *
- * @param root - The schema to start from.
- * @returns The bucket names, in the order the schema reaches them.
- *
- * @example
- * type User = { id: string; name: string };
- * type Comment = { id: string; body: string };
- * type Post = { id: string; author: User; comments: Comment[] };
- *
- * const user = schema<User>().entity('users', {});
- * const comment = schema<Comment>().entity('comments', {});
- * const post = schema<Post>().entity('posts', {
- *   author: user,
- *   comments: listOf(comment)
- * });
- *
- * bucketNamesOf(post);
- * // ['posts', 'users', 'comments']
- */
-const bucketNamesOf = (root: SomeStep): readonly string[] => {
-  const known = namedBuckets.get(root);
-  if (known !== undefined) {
-    return known;
-  }
-
-  const names = [...indexBuckets([root.node()]).keys()];
-  namedBuckets.set(root, names);
-
-  return names;
-};
-
-/**
- * Takes nested data apart, along a schema written with calls.
- *
- * 1. The walking is the plan walk's (`normalizeFrom`), along the plan the
- *    schema states.
- * 2. Every bucket the schema names is there afterwards, also one no
- *    entity went into. The type says so, and a compiled schema leaves
- *    such a bucket out.
- * 3. An entity without an id is an error. See `createTarget`.
- *
- * @param input - The nested data.
- * @param root - The schema that describes it.
- * @returns The result and the buckets, typed from the calls.
- * @throws {TypeError} When an entity has no id, or when the walk handed
- *   back data its plan does not describe.
- *
- * @example
- * type User = { id: string; name: string };
- * type Post = { id: string; title: string; author: User };
- *
- * const user = schema<User>().entity('users', {});
- * const post = schema<Post>().entity('posts', { author: user });
- *
- * // The nested data:
- * const posts: Post[] = [
- *   { id: 'p1', title: 'Hello', author: { id: 'u1', name: 'Ada' } }
- * ];
- *
- * const { result, entities } = normalizeTyped(posts, listOf(post));
- * // result   => ['p1']
- * // entities => {
- * //   posts: { p1: { id: 'p1', title: 'Hello', author: 'u1' } },
- * //   users: { u1: { id: 'u1', name: 'Ada' } } }
- */
-export const normalizeTyped = <
-  P extends Pair,
-  Needs extends object,
-  Buckets extends Needs
->(
-  input: P['out'],
-  root: Typed<P, Needs, Buckets>
-): { result: P['in']; entities: Buckets } => {
-  const walked = normalizeFrom(input, root.node());
-
-  // Every bucket the schema names is there, also one no entity went into.
-  for (const name of bucketNamesOf(root)) {
-    walked.output.entities[name] ??= {};
-  }
-
-  const output: unknown = walked.output;
-
-  if (!isStoredAs<P, Buckets>(output, walked.sound)) {
-    throw new TypeError(
-      'normalize: the walk handed back data that its plan does not describe.'
-    );
-  }
-
-  return output;
-};
 
 // =====================================================================
 // A schema that points at itself, written without a type and without
@@ -970,25 +955,25 @@ const createEntityOfTwo = <
   First extends PairsShape<First>,
   Second extends PairsShape<Second>,
   Key extends string,
-  Needs extends OwnBucket<Input, First & Second, Key>,
-  Buckets,
+  ReachedEntities extends OwnBucket<Input, First & Second, Key>,
+  WrittenEntities,
   Paths,
   Links
 >(
   key: Key,
-  first: Steps<First, Needs>,
-  second: Steps<Second, Needs>
-): Typed<
+  first: Steps<First, ReachedEntities>,
+  second: Steps<Second, ReachedEntities>
+): BuilderSchema<
   EntityPair<NestedOf<Input, First & Second>, Key>,
-  Needs,
-  Buckets,
+  ReachedEntities,
+  WrittenEntities,
   Paths,
   Links
 > => entityStep(key, () => [...fieldsOf(first), ...fieldsOf(second)]);
 
-type DeclaredStep<Input, Needs, Key extends string> = Typed<
+type DeclaredStep<Input, ReachedEntities, Key extends string> = BuilderSchema<
   EntityPair<Input, Key>,
-  Needs,
+  ReachedEntities,
   unknown,
   unknown,
   unknown
@@ -996,11 +981,11 @@ type DeclaredStep<Input, Needs, Key extends string> = Typed<
 type WorkedStep<
   Input,
   All extends PairsShape<All>,
-  Needs,
+  ReachedEntities,
   Key extends string
-> = Typed<
+> = BuilderSchema<
   EntityPair<NestedOf<Input, All>, Key>,
-  Needs,
+  ReachedEntities,
   unknown,
   unknown,
   unknown

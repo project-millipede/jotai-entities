@@ -135,6 +135,82 @@ export type KeysOfUnion<Union> =
     : never;
 
 /**
+ * SetFieldTypes<Base, NewTypes>
+ * -----------------------------
+ * A type with the types of some of its fields exchanged.
+ *
+ * What it does:
+ * 1. A field that `NewTypes` names gets the type it has there. Every other
+ *    field keeps its own type.
+ * 2. Every field keeps its marks: a field that is optional or readonly in
+ *    `Base` is optional or readonly in the result, exchanged or not.
+ * 3. A name in `NewTypes` that `Base` has no field for adds nothing.
+ * 4. A union is gone through member by member, so each member keeps the
+ *    fields that only it has.
+ *
+ * Type parameters:
+ * - `Base`: the type whose fields are exchanged.
+ * - `NewTypes`: field name to the new type of that field.
+ *
+ * Example:
+ *   type Base = {
+ *     a: string;
+ *     readonly b: number;
+ *     c?: boolean;
+ *   };
+ *
+ *   // 1 and 2: the named fields get their new type, and keep their marks.
+ *   type Changed = SetFieldTypes<Base, { b: string; c: string[] }>;
+ *   // => {
+ *   //   a: string;
+ *   //   readonly b: string; // was number, still readonly
+ *   //   c?: string[];       // was boolean, still optional
+ *   // }
+ *
+ *   // 3: a name the type has no field for adds nothing.
+ *   type Unchanged = SetFieldTypes<Base, { d: number }>;
+ *   // => Base
+ *
+ *   // 4: a union is gone through member by member.
+ *   type Variants = { a: number; b: number } | { a: number; c: number };
+ *   type Either = SetFieldTypes<Variants, { a: string }>;
+ *   // => { a: string; b: number } | { a: string; c: number }
+ *
+ * What type-fest has for this job:
+ * 1. `Merge<Base, NewTypes>` and `OverrideProperties<Base, NewTypes>` give
+ *    every named field a new type of its own. An exchanged field takes the
+ *    marks of `NewTypes`, not those of `Base`.
+ * 2. `SetFieldType<Base, Keys, NewType>` keeps the marks of `Base`. It
+ *    gives all the fields it is told the same new type.
+ *
+ * Example, with the `Base` from above:
+ *   type Merged = Merge<Base, { b: string; c: string[] }>;
+ *   // => {
+ *   //   a: string;
+ *   //   b: string;   // no longer readonly
+ *   //   c: string[]; // no longer optional
+ *   // }
+ *   // `OverrideProperties` gives the same type.
+ *
+ *   type OneType = SetFieldType<Base, 'b' | 'c', string>;
+ *   // => {
+ *   //   a: string;
+ *   //   readonly b: string; // still readonly
+ *   //   c?: string;         // still optional, but not string[]
+ *   // }
+ *
+ * In short:
+ *                        a type per field   marks of `Base` kept
+ *   Merge                yes                no
+ *   OverrideProperties   yes                no
+ *   SetFieldType         no                 yes
+ *   SetFieldTypes        yes                yes
+ */
+export type SetFieldTypes<Base, NewTypes> = {
+  [Key in keyof Base]: Key extends keyof NewTypes ? NewTypes[Key] : Base[Key];
+};
+
+/**
  * Names the kind of a value for an error message.
  *
  * 1. `null` is named `null`. `typeof null` would say `object`.
