@@ -9,7 +9,6 @@ import type {
   SchemaNode
 } from './types';
 
-import { isFreeOfIds } from './conformance';
 import { walkEntity } from './entity-walk';
 import type { EntityWalk, OpenedEntity } from './entity-walk';
 import { PlanKind, prepareSchemasOf } from './schema-plan';
@@ -150,34 +149,6 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
   closeEntity(): void {}
 
   /**
-   * Whether every place this walk filled holds what the plan says.
-   *
-   * 1. It starts as `true` and is set to `false` by `checkPlace`, never
-   *    back.
-   * 2. `denormalize` hands its result on only while it is `true`.
-   */
-  sound = true;
-
-  /**
-   * Looks at a value in the moment the walk puts it into its place.
-   *
-   * 1. It is called where a value is put in: by the shared entity step, by
-   *    the step for a plain object, by the step for a list that is gone
-   *    through, and once for the result.
-   * 2. `follow` works the value out; this looks at what came back. The two
-   *    are separate, so a `follow` that leaves an id where an entity belongs
-   *    is noticed.
-   *
-   * @param value - What the walk is about to leave at the place.
-   * @param node - What the plan says about the place.
-   */
-  checkPlace(value: unknown, node: PlanNode): void {
-    if (!isFreeOfIds(value, node)) {
-      this.sound = false;
-    }
-  }
-
-  /**
    * Follows one plan node into the value at that place. The kind of the
    * node says what the value is declared to be.
    *
@@ -277,12 +248,7 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
     }
 
     // RECURSION: every element of the list.
-    return input.map(value => {
-      const followed = this.follow(value, element);
-      this.checkPlace(followed, element);
-
-      return followed;
-    });
+    return input.map(value => this.follow(value, element));
   }
 
   /**
@@ -316,7 +282,6 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
       if (result[field] != null) {
         // RECURSION: every field the schema names.
         result[field] = this.follow(result[field], node);
-        this.checkPlace(result[field], node);
       }
     }
 
@@ -349,9 +314,8 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
  *    types. The walk is one recursion over run-time values, which picks
  *    its case by the kind of a plan node. Its own type is `unknown`. The
  *    third declaration says that.
- * 3. What is checked at run time: the walk looks at every relation place
- *    it fills (`checkPlace`). An id left where an entity belongs ends in
- *    a `TypeError`.
+ * 3. Nothing at run time checks it either. No test is made on the data
+ *    before it is handed back.
  * 4. What holds the statement up is the tests: they hold the type a
  *    caller gets against the value the walk gives, schema by schema.
  * 5. What it does not cover: buckets that do not hold what their type
@@ -382,8 +346,6 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
  * @param entities - The buckets to read from.
  * @returns The nested data, typed from the schema.
  * @throws {Error} When no buckets are handed in.
- * @throws {TypeError} When the walk handed back data its plan does not
- *   describe.
  *
  * @example
  * type User = { id: string; name: string };
@@ -461,9 +423,8 @@ export function denormalize<S extends SchemaNode>(
  * @param entities - The buckets to read from: the buckets the schema
  *   reaches.
  * @returns The nested data, in the nested form of the schema.
- * @throws {TypeError} When the buckets are not buckets of entities, when
- *   an id is not stored, or when the walk handed back data its plan does
- *   not describe.
+ * @throws {TypeError} When the buckets are not buckets of entities, or
+ *   when an id is not stored.
  *
  * @example
  * // `schema` and `listOf` are the ones of `typed-walk.ts`.
@@ -539,8 +500,7 @@ export function denormalize<F extends Forms, ReachedEntities>(
  * @returns The nested data as the walk has it: `unknown`.
  * @throws {Error} When no buckets are handed in.
  * @throws {TypeError} With a builder schema: when the buckets are not
- *   buckets of entities, or when an id is not stored. With either
- *   notation: when the walk handed back data its plan does not describe.
+ *   buckets of entities, or when an id is not stored.
  */
 export function denormalize(
   input: unknown,
@@ -562,17 +522,9 @@ export function denormalize(
     ? schema.node()
     : prepareSchemasOf(schema);
 
-  // Every call has a walk of its own: its own memory of visits. The
-  // result is looked at like every other place the walk fills.
+  // Every call has a walk of its own: its own memory of visits.
   const walker = new Denormalizer(entities);
-  const output = walker.follow(input, root);
-  walker.checkPlace(output, root);
+  const result = walker.follow(input, root);
 
-  if (!walker.sound) {
-    throw new TypeError(
-      'denormalize: the walk handed back data that its plan does not describe.'
-    );
-  }
-
-  return output;
+  return result;
 }

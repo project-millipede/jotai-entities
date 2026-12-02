@@ -7,7 +7,6 @@ import type {
   SchemaNode
 } from './types';
 
-import { isFreeOfEntities } from './conformance';
 import { walkEntity } from './entity-walk';
 import type { EntityWalk, OpenedEntity } from './entity-walk';
 import { PlanKind, prepareSchemasOf } from './schema-plan';
@@ -112,34 +111,6 @@ export class Normalizer implements EntityWalk<object, EntityId> {
    * See `NormalizeVisits`.
    */
   cache: NormalizeVisits = new Map();
-
-  /**
-   * Whether every place this walk filled holds what the plan says.
-   *
-   * 1. It starts as `true` and is set to `false` by `checkPlace`, never
-   *    back.
-   * 2. `normalize` hands its result on only while it is `true`.
-   */
-  sound = true;
-
-  /**
-   * Looks at a value in the moment the walk puts it into its place.
-   *
-   * 1. It is called where a value is put in: by the shared entity step, by
-   *    the step for a plain object, by the step for a list that is gone
-   *    through, and once for the result.
-   * 2. `follow` works the value out; this looks at what came back. The two
-   *    are separate, so a `follow` that leaves an entity where an id belongs
-   *    is noticed.
-   *
-   * @param value - What the walk is about to leave at the place.
-   * @param node - What the plan says about the place.
-   */
-  checkPlace(value: unknown, node: PlanNode): void {
-    if (!isFreeOfEntities(value, node)) {
-      this.sound = false;
-    }
-  }
 
   /**
    * Stores an entity in the bucket named by the schema's key.
@@ -317,12 +288,7 @@ export class Normalizer implements EntityWalk<object, EntityId> {
     }
 
     // RECURSION: every element of the list.
-    return values.map(value => {
-      const followed = this.follow(value, element);
-      this.checkPlace(followed, element);
-
-      return followed;
-    });
+    return values.map(value => this.follow(value, element));
   }
 
   /**
@@ -357,7 +323,6 @@ export class Normalizer implements EntityWalk<object, EntityId> {
     for (const { field, node } of fields) {
       // RECURSION: every field the schema names.
       const value = this.follow(input[field], node);
-      this.checkPlace(value, node);
 
       if (value === undefined) {
         delete result[field];
@@ -405,9 +370,8 @@ type NormalizedOutput = {
  *    its case by the kind of a plan node. Its own type is
  *    `NormalizedOutput`: buckets of objects, and a result that is
  *    `unknown`. The third declaration says that.
- * 3. What is checked at run time: the walk looks at every relation place
- *    it fills (`checkPlace`). An entity left where an id belongs ends in
- *    a `TypeError`.
+ * 3. Nothing at run time checks it either. No test is made on the data
+ *    before it is handed back.
  * 4. What holds the statement up is the tests: they hold the type a
  *    caller gets against the value the walk gives, schema by schema.
  * 5. What it does not cover: data that does not match its own type. A
@@ -437,8 +401,7 @@ type NormalizedOutput = {
  * @returns The result and the buckets, typed from the input and the
  *   schema.
  * @throws {Error} When the input is not an object.
- * @throws {TypeError} When an entity has no id, or when the walk handed
- *   back data its plan does not describe.
+ * @throws {TypeError} When an entity has no id.
  *
  * @example
  * type User = { id: string; name: string };
@@ -519,8 +482,7 @@ export function normalize<I extends object, S extends SchemaNode>(
  * @returns The result in the id form of the schema, and the buckets the
  *   schema writes.
  * @throws {Error} When the input is not an object.
- * @throws {TypeError} When an entity has no id, or when the walk handed
- *   back data its plan does not describe.
+ * @throws {TypeError} When an entity has no id.
  *
  * @example
  * // `schema` and `listOf` are the ones of `typed-walk.ts`.
@@ -600,8 +562,7 @@ export function normalize<
  * @returns The result and the buckets as the walk has them: buckets of
  *   objects, and a result that is `unknown`.
  * @throws {Error} When the input is not an object.
- * @throws {TypeError} When an entity has no id, or when the walk handed
- *   back data its plan does not describe.
+ * @throws {TypeError} When an entity has no id.
  */
 export function normalize(
   input: unknown,
@@ -625,17 +586,9 @@ export function normalize(
   }
 
   // Every call has a walk of its own: its own buckets and its own memory
-  // of visits. The result is looked at like every other place the walk
-  // fills.
-  const visitor = new Normalizer();
-  const result = visitor.follow(input, root);
-  visitor.checkPlace(result, root);
+  // of visits.
+  const walker = new Normalizer();
+  const result = walker.follow(input, root);
 
-  if (!visitor.sound) {
-    throw new TypeError(
-      'normalize: the walk handed back data that its plan does not describe.'
-    );
-  }
-
-  return { entities: visitor.entities, result };
+  return { entities: walker.entities, result };
 }
