@@ -1,5 +1,5 @@
 import { PlanKind, planFromFields } from './schema-plan';
-import type { EntityPlan, PlanField, PlanNode, SlotKind } from './schema-plan';
+import type { EntityPlan, PlanField, PlanNode } from './schema-plan';
 import type {
   Dictionary,
   Entities,
@@ -10,7 +10,7 @@ import type {
 } from './types';
 import { readEntityId } from './utils';
 import { isRecord } from '../utils/guards';
-import type { SetFieldTypes } from '../utils/type-utils';
+import type { SetFieldTypes, Tree } from '../utils/type-utils';
 
 // ---------------------------------------------------------------------
 // A typed step: what a schema node states about the value at its place.
@@ -129,8 +129,9 @@ export interface BuilderSchema<
   readonly PATHS_TYPE_ANCHOR?: () => Paths;
   /**
    * A third mark of the same kind: for every bucket this step reaches,
-   * all its relations, each with its path, its kind and the bucket it
-   * leads to. A step can be seen as having fewer of them, never more.
+   * the tree of its relations, each at the field it stands at, with its
+   * kind and the bucket it leads to. A step can be seen as having fewer
+   * of them, never more.
    */
   readonly LINKS_TYPE_ANCHOR?: () => Links;
   /**
@@ -229,75 +230,58 @@ export type ListPathsOf<Pairs> = {
 }[keyof Pairs & string];
 
 /**
- * The relations a step adds to the place it stands at. It exists in the
- * types only, next to `idForm` and `nestedForm`.
+ * The node a step adds to the place it stands at: a node of a
+ * `Tree<RelationLink>`. It exists in the types only, next to `idForm` and
+ * `nestedForm`.
  *
- * 1. A path is written from that place on, with what joins it in front:
- *    `''` for the place itself, `.owner` for a field of a plain object,
- *    `[]` for the elements of a list.
- * 2. So a path is put together by writing the parts one after the other.
+ * 1. A step says what it is, not where it stands: an entity is a
+ *    relation, a list is a list of the node of its element, an object is
+ *    an object of the nodes of its fields.
+ * 2. So the tree of a schema is put together the way its calls are: one
+ *    node inside the other.
  *
  * @example
- * // The path a step adds, each time to a relation that leads to `users`:
- * // user                             ''          entity
- * // listOf(user)                     ''          entityList
- * // object({ owner: user })          '.owner'    entity
- * // listOf(object({ owner: user }))  '[].owner'  entity
+ * // The node a step adds:
+ * // user                     RelationLink<'entity', 'users'>
+ * // listOf(user)             RelationLink<'entityList', 'users'>
+ * // object({ owner: user })  { owner: RelationLink<'entity', 'users'> }
+ * // listOf(object({ owner: user }))
+ * //                          { owner: RelationLink<'entity', 'users'> }[]
  */
-type LinksAt<F> = F extends { links: infer Link extends RelationLink }
-  ? Link
+type LinksAt<F> = F extends { links: infer Node extends Tree<RelationLink> }
+  ? Node
   : never;
 
 /**
- * The relations of a list, from the relations of its element.
+ * The node of a list, from the node of its element.
  *
  * 1. A list of entities is one relation, of the kind `entityList`.
- * 2. Any other list hands the relations of its element on, behind `[]`.
+ * 2. Any other list is gone through element by element: the tree has a
+ *    list of the node of its element.
  *
  * @example
- * // The element adds    The list adds
- * // '' entity        -> '' entityList      listOf(user)
- * // '.owner' entity  -> '[].owner' entity  listOf(object({ owner: user }))
- * // '' entityList    -> '[]' entityList    listOf(listOf(user))
+ * // The element adds                     The list adds
+ * // RelationLink<'entity', 'users'>      RelationLink<'entityList', 'users'>
+ * // { owner: ... }                       { owner: ... }[]
+ * // RelationLink<'entityList', 'users'>  RelationLink<'entityList', 'users'>[]
  */
-type ListLinksOf<Link extends RelationLink> =
-  Link extends RelationLink<
-    infer Path extends string,
-    infer Kind extends SlotKind,
-    infer Target extends string
-  >
-    ? [Path, Kind] extends ['', typeof PlanKind.ENTITY]
-      ? RelationLink<'', typeof PlanKind.ENTITY_LIST, Target>
-      : RelationLink<`[]${Path}`, Kind, Target>
-    : never;
-
-// One relation, with something written in front of its path.
-type LinkBehind<Link extends RelationLink, Front extends string> =
-  Link extends RelationLink<
-    infer Path extends string,
-    infer Kind extends SlotKind,
-    infer Target extends string
-  >
-    ? RelationLink<`${Front}${Path}`, Kind, Target>
-    : never;
+type ListLinksOf<Node extends Tree<RelationLink>> =
+  Node extends RelationLink<typeof PlanKind.ENTITY, infer Target>
+    ? RelationLink<typeof PlanKind.ENTITY_LIST, Target>
+    : Node[];
 
 /**
- * The relations of an object with these relation fields.
- *
- * @param Lead - What stands in front of a field name: `''` for the fields
- *   of an entity, `.` for the fields of a plain object inside one.
+ * The tree of an object with these relation fields: for every field the
+ * node its step adds.
  *
  * @example
- * // { author: user, meta: object({ owner: user }) }, Lead ''
- * // -> RelationLink<'author', 'entity', 'users'>
- * //  | RelationLink<'meta.owner', 'entity', 'users'>
+ * // { author: user, meta: object({ owner: user }) }
+ * // -> { author: RelationLink<'entity', 'users'>;
+ * //      meta: { owner: RelationLink<'entity', 'users'> } }
  */
-export type FieldLinksOf<Pairs, Lead extends string> = {
-  [Field in keyof Pairs & string]: LinkBehind<
-    LinksAt<Pairs[Field]>,
-    `${Lead}${Field}`
-  >;
-}[keyof Pairs & string];
+export type FieldLinksOf<Pairs> = {
+  [Field in keyof Pairs & string]: LinksAt<Pairs[Field]>;
+};
 
 // The same for steps that are made inside a function, where the steps
 // themselves cannot be looked at: the compiler blanks out what they read
@@ -579,7 +563,7 @@ type EntityPair<Out, Key extends string> = {
   idForm: EntityId;
   nestedForm: Out;
   asElement: '';
-  links: RelationLink<'', typeof PlanKind.ENTITY, Key>;
+  links: RelationLink<typeof PlanKind.ENTITY, Key>;
 };
 
 const createEntity = <
@@ -618,7 +602,7 @@ const createObject = <
     idForm: StoredOf<Input, Pairs>;
     nestedForm: NestedOf<Input, Pairs>;
     asField: ListPathsOf<Pairs>;
-    links: FieldLinksOf<Pairs, '.'>;
+    links: FieldLinksOf<Pairs>;
   },
   ReachedEntities,
   WrittenEntities,
@@ -703,7 +687,7 @@ export class SchemaBuilder<Input extends object> {
       NeedsOf<Given>,
       OwnBucket<Input, Pairs, Key> & MarksOf<Given>,
       Record<Key, ListPathsOf<Pairs>> & PathsOf<Given>,
-      Record<Key, FieldLinksOf<Pairs, ''>> & LinkMarksOf<Given>
+      Record<Key, FieldLinksOf<Pairs>> & LinkMarksOf<Given>
     >(key, copyRelations(steps));
   }
 
@@ -818,7 +802,7 @@ export class SchemaBuilder<Input extends object> {
     Record<Key, ListPathsOf<Pairs & SelfPairs>> &
       PathsOf<Given> &
       AllOf<PathMarks>,
-    Record<Key, FieldLinksOf<Pairs & SelfPairs, ''>> &
+    Record<Key, FieldLinksOf<Pairs & SelfPairs>> &
       LinkMarksOf<Given> &
       AllOf<LinkMarks>
   > {
@@ -854,7 +838,7 @@ export class SchemaBuilder<Input extends object> {
       Record<Key, ListPathsOf<Pairs & SelfPairs>> &
         PathsOf<Given> &
         AllOf<PathMarks>,
-      Record<Key, FieldLinksOf<Pairs & SelfPairs, ''>> &
+      Record<Key, FieldLinksOf<Pairs & SelfPairs>> &
         LinkMarksOf<Given> &
         AllOf<LinkMarks>
     >(
