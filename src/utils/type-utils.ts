@@ -1,3 +1,5 @@
+import type { ArrayElement, UnknownArray } from 'type-fest';
+
 /**
  * Narrow `keyof TObject` down to *only string keys*.
  *
@@ -209,6 +211,281 @@ export type KeysOfUnion<Union> =
 export type SetFieldTypes<Base, NewTypes> = {
   [Key in keyof Base]: Key extends keyof NewTypes ? NewTypes[Key] : Base[Key];
 };
+
+// ---------------------------------------------------------------------
+// Tree
+//
+// A tree of any depth with leaves of one type. A tree is a leaf or a
+// branch, and a branch is a list or an object:
+//
+//   Tree       = Leaf | TreeBranch
+//   TreeBranch = TreeList | TreeFields
+//
+// It says WHERE something stands inside a type, in the shape of that
+// type. The example of this section: where the relations of a post stand,
+// each leaf naming the bucket its relation leads to.
+// ---------------------------------------------------------------------
+
+/**
+ * A list in a tree: every element is a tree.
+ *
+ * Example:
+ *   // The comments of a post: each element leads to `comments`.
+ *   const comments: TreeList<'comments'> = ['comments'];
+ */
+export type TreeList<Leaf> = readonly Tree<Leaf>[];
+
+/**
+ * An object in a tree: every field is a tree.
+ *
+ * Example:
+ *   const post: TreeFields<'users' | 'comments'> = {
+ *     author: 'users',
+ *     comments: ['comments']
+ *   };
+ */
+export type TreeFields<Leaf> = { [field: string]: Tree<Leaf> };
+
+/** What is not a leaf in a tree: a list, or an object. */
+export type TreeBranch<Leaf> = TreeList<Leaf> | TreeFields<Leaf>;
+
+/**
+ * Tree<Leaf>
+ * ----------
+ * A tree of any depth with leaves of one type. A type that is read along
+ * it does something at the places the tree has a leaf for.
+ *
+ * 1. A tree is a leaf or a branch (`TreeBranch`). A branch is a list of
+ *    trees (`TreeList`) or an object whose fields are trees
+ *    (`TreeFields`).
+ * 2. The types name each other, so a tree of any depth is this one type.
+ * 3. Which of the three a tree is can be read off the value: a list is a
+ *    list, an object of trees is an object. So the leaf type has to be
+ *    neither.
+ *
+ * Type parameters:
+ * - `Leaf`: the type of a leaf.
+ *
+ * Example:
+ *   // Where the relations of a post stand. A leaf names the bucket its
+ *   // relation leads to.
+ *   type Relations = Tree<'users' | 'comments'>;
+ *
+ *   const leaf: Relations = 'users';
+ *   const list: Relations = ['comments'];
+ *   const deep: Relations = {
+ *     author: 'users',
+ *     comments: ['comments'],
+ *     meta: { owner: 'users' }
+ *   };
+ *
+ *   // A value with something else at a leaf is no tree.
+ *   const wrong: Relations = { author: 'posts' }; // error
+ *
+ * What type-fest has for this job:
+ * 1. `JsonValue` is such a tree with its leaves fixed: string, number,
+ *    boolean and null.
+ * 2. `Schema<Type, Value>` is a tree in the shape of one given type, with
+ *    the same value type at every leaf.
+ * 3. Neither takes the type of the leaf and leaves the shape open.
+ */
+export type Tree<Leaf> = Leaf | TreeBranch<Leaf>;
+
+/**
+ * The node a tree has for one field.
+ *
+ * 1. `never` when the tree does not name the field.
+ * 2. A union of trees is several trees for one place. Each of them is
+ *    asked, and what they say is put together.
+ *
+ * Type parameters:
+ * - `Fields`: an object of trees, or a union of such objects
+ * - `Key`: the field
+ *
+ * Example:
+ *   type Relations = { author: 'users'; comments: 'comments'[] };
+ *
+ *   type AtAuthor = NodeAt<Relations, 'author'>;     // => 'users'
+ *   type AtTitle = NodeAt<Relations, 'title'>;       // => never
+ *   type OfBoth = NodeAt<{} | Relations, 'author'>;  // => 'users'
+ */
+type NodeAt<Fields, Key extends PropertyKey> =
+  Fields extends Record<Key, infer Node> ? Node : never;
+
+// ---------------------------------------------------------------------
+// Projection
+//
+// A projection reads a type along a tree and changes it at the places the
+// tree has a leaf for. The leaf says what the place becomes (`Swap`):
+// which part of the type is exchanged, and for what. Every other place
+// stays as it is.
+//
+// The example of this section: a post is stored with the ids of its
+// relations. The tree has a swap where a relation stands, and the id is
+// exchanged for the entity it points at.
+//
+// These are types only. Nothing runs, and no data is read or changed.
+//
+// A tree is a leaf or a branch, and a branch is a list or an object. Each
+// type below asks one question:
+//
+// 1. `Projected`: does the tree have a node for this place? If not, the
+//    type stays.
+// 2. `ProjectedNode`: is the node a swap? Then the place is exchanged
+//    (`ProjectedLeaf`).
+// 3. `ProjectedBranch`: is the node a list (`ProjectedList`) or an object
+//    (`ProjectedFields`)?
+// ---------------------------------------------------------------------
+
+/**
+ * Marks a `Swap`. A symbol, so that an object of trees cannot be taken
+ * for a swap, whatever its fields are called.
+ */
+declare const SWAP: unique symbol;
+
+/**
+ * Swap<From, To>
+ * --------------
+ * A leaf of the tree a type is projected along: what the place becomes.
+ *
+ * 1. The part of the type that is `From` is exchanged for `To`.
+ * 2. What else the type allows stays: the `undefined` of an optional
+ *    field, `null`.
+ *
+ * Type parameters:
+ * - `From`: the part of the type that is exchanged
+ * - `To`: what it is exchanged for
+ *
+ * Example:
+ *   type User = { id: string; name: string };
+ *
+ *   // An id is exchanged for the user it points at.
+ *   type ToUser = Swap<string, User>;
+ *
+ *   type Author = Projected<string, ToUser>;
+ *   // => User
+ *   type Reviewer = Projected<string | undefined, ToUser>;
+ *   // => User | undefined
+ */
+export type Swap<From, To> = { readonly [SWAP]: { from: From; to: To } };
+
+/** A swap: the part it names is exchanged, and the rest of the type stays. */
+type ProjectedLeaf<Value, Leaf> =
+  Leaf extends Swap<infer From, infer To> ? To | Exclude<Value, From> : Value;
+
+/** A list: every element of the type is read. */
+type ProjectedList<Value, List> = Value extends readonly (infer Item)[]
+  ? Projected<Item, ArrayElement<List>>[]
+  : Value;
+
+/** One field of an object type, read along the node the tree has for it. */
+type ProjectedField<Value, Key extends keyof Value, Fields> = Projected<
+  Value[Key],
+  NodeAt<Fields, Key>
+>;
+
+/**
+ * An object: every field of the type is read.
+ *
+ * 1. A field the tree does not name stays.
+ * 2. A type that is no object stays.
+ * 3. The question is asked so that an editor shows the result written
+ *    out, field by field. Without it the result is shown under the name
+ *    of this type.
+ */
+type ProjectedFields<Value, Fields> = Value extends object
+  ? { [Key in keyof Value]: ProjectedField<Value, Key, Fields> }
+  : Value;
+
+/** A branch: a list (`ProjectedList`), or an object (`ProjectedFields`). */
+type ProjectedBranch<Value, Branch> = [Branch] extends [UnknownArray]
+  ? ProjectedList<Value, Branch>
+  : ProjectedFields<Value, Branch>;
+
+/** A node: a swap (`ProjectedLeaf`), or a branch. */
+type ProjectedNode<Value, Node> = [Node] extends [Swap<unknown, unknown>]
+  ? ProjectedLeaf<Value, Node>
+  : ProjectedBranch<Value, Node>;
+
+/**
+ * Projected<Value, Node>
+ * ----------------------
+ * A type, read along a tree of swaps (`Tree<Swap>`). A place the tree
+ * has a swap for is exchanged, and every other place stays as it is.
+ *
+ * 1. No node: the tree says nothing about this place. The type stays.
+ * 2. A node: it is a swap or a branch, see `ProjectedNode`.
+ * 3. A union of nodes is several trees for one place. It is taken as a
+ *    whole, not member by member.
+ *
+ * Type parameters:
+ * - `Value`: the type that is read
+ * - `Node`: the tree, or the node of this place; `never` for none
+ *
+ * Example:
+ *   type User = { id: string; name: string };
+ *   type Comment = { id: string; text: string };
+ *
+ *   // A post as it is stored: a relation holds the id of its target.
+ *   type StoredPost = {
+ *     id: string;
+ *     title: string;
+ *     author: string;
+ *     reviewer?: string;
+ *     comments: string[];
+ *     meta: { owner: string; words: number };
+ *   };
+ *
+ *   // WHAT an id becomes.
+ *   type ToUser = Swap<string, User>;
+ *   type ToComment = Swap<string, Comment>;
+ *
+ *   // WHERE: the relations of a post.
+ *   type Relations = {
+ *     author: ToUser;
+ *     reviewer: ToUser;
+ *     comments: ToComment[];
+ *     meta: { owner: ToUser };
+ *   };
+ *
+ *   type Post = Projected<StoredPost, Relations>;
+ *
+ * The three side by side. A line the tree has a swap on is exchanged, and
+ * a line the tree leaves empty stays:
+ *
+ *   StoredPost             Relations                Post
+ *   {                      {                        {
+ *     id: string;                                     id: string;
+ *     title: string;                                  title: string;
+ *     author: string;        author: ToUser;          author: User;
+ *     reviewer?: string;     reviewer: ToUser;        reviewer?: User;
+ *     comments: string[];    comments: ToComment[];   comments: Comment[];
+ *     meta: {                meta: {                  meta: {
+ *       owner: string;         owner: ToUser;           owner: User;
+ *       words: number;                                  words: number;
+ *     };                     };                       };
+ *   }                      }                        }
+ *
+ * At each place the tree has one of four things:
+ *
+ *   // 1. Nothing (`id`, `title`, `words`): the type stays.
+ *   type Title = Projected<string, never>; // => string
+ *
+ *   // 2. A swap (`author`, `owner`): the id is exchanged. What else the
+ *   //    type allows stays (`reviewer`).
+ *   type Author = Projected<string, ToUser>; // => User
+ *   type Reviewer = Projected<string | undefined, ToUser>;
+ *   // => User | undefined
+ *
+ *   // 3. A list (`comments`): element by element, each element as in 2.
+ *   type Comments = Projected<string[], ToComment[]>; // => Comment[]
+ *
+ *   // 4. An object (the post, `meta`): field by field, each field as in
+ *   //    1 to 4.
+ */
+export type Projected<Value, Node> = [Node] extends [never]
+  ? Value
+  : ProjectedNode<Value, Node>;
 
 /**
  * Names the kind of a value for an error message.
