@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { denormalize, normalize, schema as realSchema } from '../../normalizer';
-import { denormalizeTyped, listOf, normalizeTyped, schema } from '../../normalizer/typed-walk';
+import { listOf, schema } from '../../normalizer/typed-walk';
 
 type User = { id: string; name: string };
 type Comment = { id: string; body: string; commenter: User; comments?: Comment[] };
@@ -13,8 +13,7 @@ const realComment = realSchema<Comment>()
   .define(self => ({ comments: [self] }));
 const realPost = realSchema<Post>().entity('posts', { author: realUser, comments: [realComment] });
 
-// The typed walk. No type is written, and the library holds no unchecked
-// statement.
+// The typed walk. No type is written.
 const user = schema<User>().entity('users', {});
 const comment = schema<Comment>().entityWithSelf(
   'comments',
@@ -45,20 +44,20 @@ const createPost = (): Post => {
 
 describe('typed walk: a schema that points at itself, in the short form', () => {
   test('gives what the real engine gives, there and back', () => {
-    const typed = normalizeTyped(createPost(), post);
+    const typed = normalize(createPost(), post);
     const real = normalize(createPost(), realPost);
 
     expect(typed.result).toEqual(real.result);
     expect(typed.entities).toEqual(real.entities);
 
-    const back: Post = denormalizeTyped(typed.result, post, typed.entities);
+    const back: Post = denormalize(typed.result, post, typed.entities);
     expect(back).toEqual(createPost());
     expect(back).toEqual(denormalize(real.result, realPost, real.entities));
   });
 
   test('the types are worked out', () => {
-    const typed = normalizeTyped(createPost(), post);
-    const back = denormalizeTyped(typed.result, post, typed.entities);
+    const typed = normalize(createPost(), post);
+    const back = denormalize(typed.result, post, typed.entities);
 
     // The bucket: the comments of a comment are ids.
     const ids: string[] | undefined = typed.entities.comments['c1']?.comments;

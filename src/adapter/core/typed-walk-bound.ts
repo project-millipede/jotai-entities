@@ -1,5 +1,5 @@
 import type { ValueOf } from 'type-fest';
-import { denormalizeTyped, normalizeTyped } from '../../normalizer/typed-walk';
+import { denormalize, normalize } from '../../normalizer';
 import type {
   BuilderSchema,
   Forms,
@@ -91,18 +91,18 @@ export const createTypedGraphAdapter = <
 
   const { resultAtom } = graph.selectors;
 
-  const normalize = (value: NestedForm<F>) => normalizeTyped(value, root);
-
-  const denormalize = (
-    value: IdForm<F>,
-    entities: ReachedEntities
-  ): NestedForm<F> => denormalizeTyped(value, root, entities);
-
   const ingest = (value: NestedForm<F>) => {
-    const payload = normalize(value);
+    const payload = normalize(value, root);
     ingestPayload(payload);
     return { ...payload, resultAtom };
   };
 
-  return { root, graph, normalize, denormalize, ingest };
+  return {
+    root,
+    graph,
+    normalize: (value: NestedForm<F>) => normalize(value, root),
+    denormalize: (value: IdForm<F>, entities: ReachedEntities): NestedForm<F> =>
+      denormalize(value, root, entities),
+    ingest
+  };
 };

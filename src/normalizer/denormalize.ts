@@ -14,6 +14,14 @@ import { walkEntity } from './entity-walk';
 import type { EntityWalk, OpenedEntity } from './entity-walk';
 import { PlanKind, prepareSchemasOf } from './schema-plan';
 import type { PlanField, PlanNode } from './schema-plan';
+import { isBuilderSchema, isEntities } from './typed-walk';
+import type {
+  BuilderSchema,
+  Forms,
+  IdForm,
+  NestedForm,
+  SomeBuilderSchema
+} from './typed-walk';
 import { isEntityId } from './utils';
 import type { DenormalizeVisits } from './visit-cache';
 import { isArray, isRecord } from '../utils/guards';
@@ -321,95 +329,250 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
 // ============================================================================
 
 /**
- * Whether what the walk handed back is the data the caller is promised.
+ * `denormalize` is declared three times.
  *
- * 1. `ExtractInputType<S>` is worked out from the type of the schema. The
- *    walk works on run-time values, so the compiler cannot see that the two
- *    agree.
- * 2. What can be seen at run time is checked: the walk looks at every
- *    value in the moment it puts it into its place (`checkPlace`), and
- *    says whether no id was left where the plan says an entity stands.
- * 3. The compiler takes this guard at its word. The word is backed by that
- *    check, on every call.
+ * 1. The first two declarations are what a caller sees, one for each
+ *    notation of a schema. Each has its own comment below.
+ *    a. Literal notation: `denormalize(['p1'], [post], entities)`.
+ *    b. Builder notation: `denormalize(['p1'], listOf(post), entities)`.
+ * 2. The third is what the body is checked against. It is one body and
+ *    one walk for both notations: a schema of either notation has a
+ *    plan, and the walk goes along that plan.
  *
- * @param output - What the walk handed back.
- * @param sound - Whether every place the walk filled held what the plan
- *   says.
- * @returns Whether the output is what the plan says.
+ * THE UNCHECKED STATEMENT:
+ * Nothing holds the first two declarations against the third: that the
+ * result has the type they state is not checked by the compiler.
+ *
+ * 1. What is stated: what the walk hands back has the type worked out
+ *    from the schema.
+ * 2. Why the compiler cannot check it: those types are worked out from
+ *    types. The walk is one recursion over run-time values, which picks
+ *    its case by the kind of a plan node. Its own type is `unknown`. The
+ *    third declaration says that.
+ * 3. What is checked at run time: the walk looks at every relation place
+ *    it fills (`checkPlace`). An id left where an entity belongs ends in
+ *    a `TypeError`.
+ * 4. What holds the statement up is the tests: they hold the type a
+ *    caller gets against the value the walk gives, schema by schema.
+ * 5. What it does not cover: buckets that do not hold what their type
+ *    says.
  */
-const isDenormalizedData = <S extends SchemaNode>(
-  output: unknown,
-  sound: boolean
-): output is ExtractInputType<S> => sound;
 
 /**
- * Denormalizes a result along a schema: every id is exchanged for its
- * entity, read from the buckets.
+ * Denormalizes a result along a schema of the literal notation: every id
+ * is exchanged for its entity, read from the buckets.
  *
- * 1. The caller gets the type worked out from the schema.
- * 2. The function has one signature. What the walk hands back is given the
- *    caller's type by a check the walk makes as it goes
- *    (`isDenormalizedData`), not by an overload and not by a cast.
- * 3. `entities` is handed to the walk as it is: `NormalizedEntities` states
- *    that it is `Entities`.
+ * 1. The result is typed from the type of the schema:
+ *    `ExtractInputType<S>`. That type is stated, and the compiler does
+ *    not check it. See the summary above the three declarations.
+ * 2. An id that is not stored gives `undefined` in its place.
+ * 3. The schema is prepared at its first use (`prepareSchemasOf`): every
+ *    schema it reaches is locked, and nothing is compiled from the
+ *    second call on.
+ * 4. `entities` is handed to the walk as it is: `NormalizedEntities`
+ *    states that it is `Entities`.
+ *
+ * Type parameters:
+ * - `S`: the type of the schema.
  *
  * @param input - The result of `normalize`: an id, a list of ids, or a
  *   plain object that holds them.
- * @param schema - The schema that describes it.
+ * @param schema - The schema that describes it, written as a literal: an
+ *   entity schema, a list `[post]`, or a plain object of schemas.
  * @param entities - The buckets to read from.
  * @returns The nested data, typed from the schema.
+ * @throws {Error} When no buckets are handed in.
  * @throws {TypeError} When the walk handed back data its plan does not
  *   describe.
  *
  * @example
- * const back = denormalize('p1', post, entities);
- * // back.author.name => 'Ada'
+ * type User = { id: string; name: string };
+ * type Comment = { id: string; text: string };
+ * type Meta = { pinned: boolean; editors: User[] };
+ * type Post = {
+ *   id: string;
+ *   author: User;
+ *   comments: Comment[];
+ *   meta: Meta;
+ * };
+ *
+ * // The schema is written as a literal. Every place shows what it holds:
+ * //   entity(key, relations)   an entity, stored in its bucket
+ * //   [schema]                 a list
+ * //   { field: schema }        a plain object with relations inside
+ * const user = schema<User>().entity('users');
+ * const comment = schema<Comment>().entity('comments');
+ * const post = schema<Post>().entity('posts', {
+ *   author: user,
+ *   comments: [comment],
+ *   meta: { editors: [user] }
+ * });
+ *
+ * const entities = {
+ *   posts: {
+ *     p1: {
+ *       id: 'p1',
+ *       author: 'u1',
+ *       comments: ['c1'],
+ *       meta: { pinned: true, editors: ['u1'] }
+ *     }
+ *   },
+ *   users: { u1: { id: 'u1', name: 'Ada' } },
+ *   comments: { c1: { id: 'c1', text: 'Hi' } }
+ * };
+ *
+ * // The root is a list of posts: `[post]`.
+ * const back: Post[] = denormalize(['p1'], [post], entities);
+ * // => [
+ * //   {
+ * //     id: 'p1',
+ * //     author: { id: 'u1', name: 'Ada' },
+ * //     comments: [{ id: 'c1', text: 'Hi' }],
+ * //     meta: { pinned: true, editors: [{ id: 'u1', name: 'Ada' }] }
+ * //   }
+ * // ]
  */
 export function denormalize<S extends SchemaNode>(
   input: NormalizedResult<ExtractInputType<S>, S>,
   schema: S,
   entities: NormalizedEntities<S>
-): ExtractInputType<S> {
-  // The root is prepared at its first use and found again afterwards:
-  // nothing is compiled from the second call on.
-  const root = prepareSchemasOf(schema);
-  const walked = denormalizeFrom(input, root, entities);
-  const output: unknown = walked.output;
+): ExtractInputType<S>;
+/**
+ * Denormalizes a result along a schema of the builder notation: every id
+ * is exchanged for its entity, read from the buckets.
+ *
+ * 1. The result is typed by the calls of the builder: the nested form of
+ *    the schema. That type is stated, and the compiler does not check
+ *    it. See the summary above the three declarations.
+ * 2. An id that is not stored is an error. See `createTarget` in
+ *    `typed-walk.ts`.
+ * 3. The buckets are tested before the walk reads them: they have to be
+ *    an object of objects.
+ * 4. The schema carries its plan (`node`). Nothing is prepared.
+ *
+ * Type parameters:
+ * - `F`: the forms of the schema, its id form and its nested form.
+ * - `ReachedEntities`: the buckets the schema reaches.
+ *
+ * @param input - The result of `normalize`, in the id form of the
+ *   schema: an id, a list of ids, or a plain object that holds them.
+ * @param schema - The schema that describes it, written with the
+ *   builder: an entity schema, a list `listOf(post)`, or a plain object.
+ * @param entities - The buckets to read from: the buckets the schema
+ *   reaches.
+ * @returns The nested data, in the nested form of the schema.
+ * @throws {TypeError} When the buckets are not buckets of entities, when
+ *   an id is not stored, or when the walk handed back data its plan does
+ *   not describe.
+ *
+ * @example
+ * // `schema` and `listOf` are the ones of `typed-walk.ts`.
+ * type User = { id: string; name: string };
+ * type Comment = { id: string; text: string };
+ * type Meta = { pinned: boolean; editors: User[] };
+ * type Post = {
+ *   id: string;
+ *   author: User;
+ *   comments: Comment[];
+ *   meta: Meta;
+ * };
+ *
+ * // The schema is built with calls. Every place is a call that says what
+ * // it holds:
+ * //   entity(key, relations)   an entity, stored in its bucket
+ * //   listOf(schema)           a list
+ * //   object(relations)        a plain object with relations inside
+ * const user = schema<User>().entity('users', {});
+ * const comment = schema<Comment>().entity('comments', {});
+ * const post = schema<Post>().entity('posts', {
+ *   author: user,
+ *   comments: listOf(comment),
+ *   meta: schema<Meta>().object({ editors: listOf(user) })
+ * });
+ *
+ * const entities = {
+ *   posts: {
+ *     p1: {
+ *       id: 'p1',
+ *       author: 'u1',
+ *       comments: ['c1'],
+ *       meta: { pinned: true, editors: ['u1'] }
+ *     }
+ *   },
+ *   users: { u1: { id: 'u1', name: 'Ada' } },
+ *   comments: { c1: { id: 'c1', text: 'Hi' } }
+ * };
+ *
+ * // The root is a list of posts: `listOf(post)`.
+ * const back: Post[] = denormalize(['p1'], listOf(post), entities);
+ * // => [
+ * //   {
+ * //     id: 'p1',
+ * //     author: { id: 'u1', name: 'Ada' },
+ * //     comments: [{ id: 'c1', text: 'Hi' }],
+ * //     meta: { pinned: true, editors: [{ id: 'u1', name: 'Ada' }] }
+ * //   }
+ * // ]
+ */
+export function denormalize<F extends Forms, ReachedEntities>(
+  input: IdForm<F>,
+  schema: BuilderSchema<F, ReachedEntities>,
+  entities: ReachedEntities
+): NestedForm<F>;
+/**
+ * The body of `denormalize`, for both notations.
+ *
+ * UNCHECKED: this declaration is what the compiler checks the body
+ * against. No caller sees it, and nothing holds the two declarations
+ * above against it. See the summary above the three declarations.
+ *
+ * 1. With a builder schema it tests the buckets before the walk reads
+ *    them.
+ * 2. It finds the plan of the root schema: a builder schema carries its
+ *    plan, a literal schema is prepared.
+ * 3. It runs one walk, with its own memory of visits.
+ *
+ * @param input - What a caller handed in under one of the two
+ *   declarations above.
+ * @param schema - A schema of either notation.
+ * @param entities - The buckets to read from.
+ * @returns The nested data as the walk has it: `unknown`.
+ * @throws {Error} When no buckets are handed in.
+ * @throws {TypeError} With a builder schema: when the buckets are not
+ *   buckets of entities, or when an id is not stored. With either
+ *   notation: when the walk handed back data its plan does not describe.
+ */
+export function denormalize(
+  input: unknown,
+  schema: SchemaNode | SomeBuilderSchema,
+  entities: Entities
+): unknown {
+  if (isBuilderSchema(schema) && !isEntities(entities)) {
+    throw new TypeError(
+      'denormalize: the entities are not buckets of entities.'
+    );
+  }
 
-  if (!isDenormalizedData<S>(output, walked.sound)) {
+  // The plan of the root schema.
+  // 1. Builder notation, `listOf(post)`: the schema carries its plan.
+  // 2. Literal notation, `[post]`: the plan is worked out at first use
+  //    and kept with the schema, and nothing is compiled from the second
+  //    call on.
+  const root = isBuilderSchema(schema)
+    ? schema.node()
+    : prepareSchemasOf(schema);
+
+  // Every call has a walk of its own: its own memory of visits. The
+  // result is looked at like every other place the walk fills.
+  const walker = new Denormalizer(entities);
+  const output = walker.follow(input, root);
+  walker.checkPlace(output, root);
+
+  if (!walker.sound) {
     throw new TypeError(
       'denormalize: the walk handed back data that its plan does not describe.'
     );
   }
 
   return output;
-}
-
-/**
- * Runs one walk over a result, from a compiled root.
- *
- * 1. Every call has a walk of its own: its own memory of visits.
- * 2. The result is looked at like every other place the walk fills.
- *
- * @param input The result to read: an id, a list of ids, or a plain
- *   object that holds them.
- * @param root The plan node of the root schema.
- * @param entities The buckets to read from.
- * @returns The nested data, and whether every place the walk filled held
- *   what the plan says.
- *
- * @example
- * denormalizeFrom('u1', { kind: 'entity', target: user }, entities);
- * // { output: { id: 'u1', name: 'Ada' }, sound: true }
- */
-export function denormalizeFrom(
-  input: unknown,
-  root: PlanNode,
-  entities: Entities
-): { output: unknown; sound: boolean } {
-  const walker = new Denormalizer(entities);
-  const output: unknown = walker.follow(input, root);
-  walker.checkPlace(output, root);
-
-  return { output, sound: walker.sound };
 }

@@ -1,11 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { denormalize, normalize, schema as realSchema } from '../../normalizer';
-import {
-  denormalizeTyped,
-  listOf,
-  normalizeTyped,
-  schema
-} from '../../normalizer/typed-walk';
+import { listOf, schema } from '../../normalizer/typed-walk';
 
 /**
  * The shapes of the consumer app: a comment that has comments, and a user
@@ -34,8 +29,7 @@ const realPost = realSchema<Post>().entity('posts', {
 });
 
 // ---------------------------------------------------------------------
-// THE TYPED WALK: no type is written, and the library holds no unchecked
-// statement.
+// THE TYPED WALK: no type is written.
 // ---------------------------------------------------------------------
 
 // A user has a contact list, whose contacts are users again.
@@ -97,19 +91,19 @@ const createCircle = (): User => {
 
 describe('typed walk: the shapes of the consumer app', () => {
   test('data without a circle: there and back, like the real engine', () => {
-    const typed = normalizeTyped(createTree(), post);
+    const typed = normalize(createTree(), post);
     const real = normalize(createTree(), realPost);
 
     expect(typed.result).toEqual(real.result);
     expect(typed.entities).toEqual(real.entities);
 
-    const back: Post = denormalizeTyped(typed.result, post, typed.entities);
+    const back: Post = denormalize(typed.result, post, typed.entities);
     expect(back).toEqual(createTree());
   });
 
   test('the types are worked out, through both circles', () => {
-    const typed = normalizeTyped(createTree(), post);
-    const back = denormalizeTyped(typed.result, post, typed.entities);
+    const typed = normalize(createTree(), post);
+    const back = denormalize(typed.result, post, typed.entities);
 
     // The buckets: relation fields hold ids.
     const listId: string | undefined = typed.entities.users['u2']?.contactList;
@@ -129,16 +123,16 @@ describe('typed walk: the shapes of the consumer app', () => {
   test('the contact list as a root of its own', () => {
     const list: ContactList = { id: 'l1', contacts: [{ id: 'u1', name: 'Ada' }] };
 
-    const typed = normalizeTyped(list, contactList);
+    const typed = normalize(list, contactList);
     const real = normalize(list, realContactList);
     expect(typed.entities).toEqual(real.entities);
 
-    const back: ContactList = denormalizeTyped(typed.result, contactList, typed.entities);
+    const back: ContactList = denormalize(typed.result, contactList, typed.entities);
     expect(back).toEqual(list);
   });
 
   test('data that contains itself: writing ends', () => {
-    const typed = normalizeTyped(createCircle(), user);
+    const typed = normalize(createCircle(), user);
     const real = normalize(createCircle(), realUserWithContacts);
 
     expect(typed.result).toBe('u1');
@@ -146,14 +140,14 @@ describe('typed walk: the shapes of the consumer app', () => {
   });
 
   test('data that contains itself: reading ends, with one object per entity', () => {
-    const { result, entities } = normalizeTyped(createCircle(), user);
+    const { result, entities } = normalize(createCircle(), user);
 
     // The real engine hands back the object it is still building.
     const real = denormalize(result, realUserWithContacts, entities);
     expect(real.contactList?.contacts[0]).toBe(real);
 
     // The typed walk does the same.
-    const typed = denormalizeTyped(result, user, entities);
+    const typed = denormalize(result, user, entities);
     expect(typed.contactList?.contacts[0]).toBe(typed);
     expect(typed).toEqual(real);
   });

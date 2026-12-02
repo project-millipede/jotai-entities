@@ -1,5 +1,3 @@
-import { denormalizeFrom } from './denormalize';
-import { normalizeFrom } from './normalize';
 import { PlanKind, planFromFields } from './schema-plan';
 import type { EntityPlan, PlanField, PlanNode, SlotKind } from './schema-plan';
 import type {
@@ -7,7 +5,8 @@ import type {
   Entities,
   EntityId,
   EntitySchemaNode,
-  RelationLink
+  RelationLink,
+  SchemaNode
 } from './types';
 import { readEntityId } from './utils';
 import { isRecord } from '../utils/guards';
@@ -119,7 +118,7 @@ export interface BuilderSchema<
    * 2. `ReachedEntities` is the other way round: a step can be seen as needing
    *    more buckets than it does, never fewer.
    * 3. Data can be written along a step only where the two meet: every
-   *    bucket it needs is one it writes into. See `normalizeTyped`.
+   *    bucket it needs is one it writes into. See `normalize`.
    */
   readonly BUCKETS_TYPE_ANCHOR?: () => WrittenEntities;
   /**
@@ -886,13 +885,47 @@ export const schema = <Input extends object>(): SchemaBuilder<Input> =>
   new SchemaBuilder<Input>();
 
 // ---------------------------------------------------------------------
-// The two public functions: no cast, no overload.
+// What `normalize` and `denormalize` ask of a builder schema.
 //
-// The walking is the plan walk's. A schema written with calls states its
-// plan (`node`), and the plan walk goes along it. What comes back is given
-// the type the calls worked out by a guard, which reports what the walk
-// found as it looked at every place it filled.
+// A builder schema does not walk. `normalize` and `denormalize` take a
+// schema of either notation, and the walk goes along its plan. For a
+// schema of the builder notation they ask the two things below.
 // ---------------------------------------------------------------------
+
+/**
+ * Whether a schema is written in the builder notation.
+ *
+ * 1. A builder schema carries its plan: it has a function `node` that
+ *    hands the plan out. That function is the test.
+ * 2. A literal schema never has it. It is an entity schema, a list, or a
+ *    plain object whose fields are schemas again.
+ * 3. A literal object schema may have a FIELD called `node`. Its value is
+ *    a schema, never a function, so it is not taken for a builder schema.
+ *
+ * @param schema - A schema of either notation.
+ * @returns `true` for a builder schema.
+ *
+ * @example
+ * type User = { id: string; name: string };
+ *
+ * // Builder notation. `schema` and `listOf` are the ones of this file.
+ * const builtUser = schema<User>().entity('users', {});
+ *
+ * isBuilderSchema(builtUser);         // true
+ * isBuilderSchema(listOf(builtUser)); // true
+ *
+ * // Literal notation. `schema` is the one of the package.
+ * const user = schema<User>().entity('users');
+ *
+ * isBuilderSchema(user);              // false
+ * isBuilderSchema([user]);            // false
+ * isBuilderSchema({ owner: user });   // false
+ * isBuilderSchema({ node: user });    // false: a field, not a function
+ */
+export const isBuilderSchema = (
+  schema: SchemaNode | SomeBuilderSchema
+): schema is SomeBuilderSchema =>
+  'node' in schema && typeof schema.node === 'function';
 
 /**
  * Whether a value is buckets of entities, as the plan walk reads them.
@@ -900,133 +933,8 @@ export const schema = <Input extends object>(): SchemaBuilder<Input> =>
  * @param value - What was handed in as the buckets.
  * @returns Whether it is an object of objects.
  */
-const isEntities = (value: unknown): value is Entities =>
+export const isEntities = (value: unknown): value is Entities =>
   isRecord(value) && Object.values(value).every(isRecord);
-
-/**
- * Whether what the plan walk handed back is the nested form the calls
- * worked out.
- *
- * 1. The compiler takes this guard at its word. The word is the walk's:
- *    it looked at every value in the moment it put it into its place.
- *
- * @param output - What the walk handed back.
- * @param sound - Whether every place the walk filled held what the plan
- *   says.
- * @returns Whether the output is what the plan says.
- */
-const isNestedAs = <F extends Forms>(
-  output: unknown,
-  sound: boolean
-): output is NestedForm<F> => sound;
-
-/**
- * Reads a result back into its nested form, along a schema written with
- * calls.
- *
- * 1. The walking is the plan walk's (`denormalizeFrom`), along the plan
- *    the schema states.
- * 2. An id that is not stored is an error. See `createTarget`.
- *
- * @param input - The stored form: an id, a list of ids, or a plain object
- *   that holds them.
- * @param root - The schema that describes it.
- * @param entities - The buckets to read from.
- * @returns The nested form, typed from the calls.
- * @throws {TypeError} When an id is not stored, or when the walk handed
- *   back data its plan does not describe.
- *
- * @example
- * const back: Post[] = denormalizeTyped(['p1'], listOf(post), entities);
- */
-export const denormalizeTyped = <F extends Forms, ReachedEntities>(
-  input: IdForm<F>,
-  root: BuilderSchema<F, ReachedEntities>,
-  entities: ReachedEntities
-): NestedForm<F> => {
-  if (!isEntities(entities)) {
-    throw new TypeError('denormalize: the entities are not buckets of entities.');
-  }
-
-  const walked = denormalizeFrom(input, root.node(), entities);
-  const output: unknown = walked.output;
-
-  if (!isNestedAs<F>(output, walked.sound)) {
-    throw new TypeError(
-      'denormalize: the walk handed back data that its plan does not describe.'
-    );
-  }
-
-  return output;
-};
-
-/**
- * Whether what the plan walk handed back is the stored form the calls
- * worked out. See `isNestedAs`.
- *
- * @param output - What the walk handed back.
- * @param sound - Whether every place the walk filled held what the plan
- *   says.
- * @returns Whether the output is what the plan says.
- */
-const isStoredAs = <F extends Forms, WrittenEntities>(
-  output: unknown,
-  sound: boolean
-): output is { result: IdForm<F>; entities: WrittenEntities } => sound;
-
-/**
- * Takes nested data apart, along a schema written with calls.
- *
- * 1. The walking is the plan walk's (`normalizeFrom`), along the plan the
- *    schema states.
- * 2. A bucket is there when an entity went into it. A bucket the schema
- *    names and no entity went into is left out, as with a compiled
- *    schema.
- * 3. An entity without an id is an error. See `createTarget`.
- *
- * @param input - The nested data.
- * @param root - The schema that describes it.
- * @returns The result and the buckets, typed from the calls.
- * @throws {TypeError} When an entity has no id, or when the walk handed
- *   back data its plan does not describe.
- *
- * @example
- * type User = { id: string; name: string };
- * type Post = { id: string; title: string; author: User };
- *
- * const user = schema<User>().entity('users', {});
- * const post = schema<Post>().entity('posts', { author: user });
- *
- * // The nested data:
- * const posts: Post[] = [
- *   { id: 'p1', title: 'Hello', author: { id: 'u1', name: 'Ada' } }
- * ];
- *
- * const { result, entities } = normalizeTyped(posts, listOf(post));
- * // result   => ['p1']
- * // entities => {
- * //   posts: { p1: { id: 'p1', title: 'Hello', author: 'u1' } },
- * //   users: { u1: { id: 'u1', name: 'Ada' } } }
- */
-export const normalizeTyped = <
-  F extends Forms,
-  ReachedEntities extends object,
-  WrittenEntities extends ReachedEntities
->(
-  input: NestedForm<F>,
-  root: BuilderSchema<F, ReachedEntities, WrittenEntities>
-): { result: IdForm<F>; entities: WrittenEntities } => {
-  const walked = normalizeFrom(input, root.node());
-  const output: unknown = walked.output;
-
-  if (!isStoredAs<F, WrittenEntities>(output, walked.sound)) {
-    throw new TypeError(
-      'normalize: the walk handed back data that its plan does not describe.'
-    );
-  }
-
-  return output;
-};
 
 // =====================================================================
 // A schema that points at itself, written without a type and without

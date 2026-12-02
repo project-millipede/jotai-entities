@@ -1,11 +1,6 @@
 import { describe, expect, expectTypeOf, test } from 'vitest';
 import { denormalize, normalize, schema as realSchema } from '../../normalizer';
-import {
-  denormalizeTyped,
-  listOf,
-  normalizeTyped,
-  schema
-} from '../../normalizer/typed-walk';
+import { listOf, schema } from '../../normalizer/typed-walk';
 
 // Only the nested data types are declared, as with the real library.
 type User = { id: string; name: string };
@@ -58,7 +53,7 @@ type IsOptional<T, Key extends keyof T> = {} extends Pick<T, Key>
 
 describe('typed walk: writing', () => {
   test('gives what the real normalize gives', () => {
-    const typed = normalizeTyped(createPosts(), listOf(post));
+    const typed = normalize(createPosts(), listOf(post));
     const real = normalize(createPosts(), [realPost]);
 
     expect(typed.result).toEqual(real.result);
@@ -66,7 +61,7 @@ describe('typed walk: writing', () => {
   });
 
   test('the result and the buckets are typed from the schema', () => {
-    const { result, entities } = normalizeTyped(createPosts(), listOf(post));
+    const { result, entities } = normalize(createPosts(), listOf(post));
     const first = entities.posts['p1'];
 
     expectTypeOf(result).toEqualTypeOf<string[]>();
@@ -83,7 +78,7 @@ describe('typed walk: writing', () => {
   });
 
   test('an entity that comes twice is stored once; the later copy wins', () => {
-    const { entities } = normalizeTyped(
+    const { entities } = normalize(
       [
         { id: 'p1', title: 'A', author: { id: 'u1', name: 'Ada' }, comments: [] },
         { id: 'p2', title: 'B', author: { id: 'u1', name: 'Ada L.' }, comments: [] }
@@ -97,11 +92,11 @@ describe('typed walk: writing', () => {
   test('mistakes are reported at the call', () => {
     const calls = () => {
       // @ts-expect-error A post needs a title.
-      normalizeTyped({ id: 'p1', author: ada, comments: [] }, post);
+      normalize({ id: 'p1', author: ada, comments: [] }, post);
       // @ts-expect-error The author is a user, not a string.
-      normalizeTyped({ id: 'p1', title: 'A', author: 'u1', comments: [] }, post);
+      normalize({ id: 'p1', title: 'A', author: 'u1', comments: [] }, post);
       // @ts-expect-error One post where a list of posts is declared.
-      normalizeTyped({ id: 'p1', title: 'A', author: ada, comments: [] }, listOf(post));
+      normalize({ id: 'p1', title: 'A', author: ada, comments: [] }, listOf(post));
     };
 
     expect(calls).toBeTypeOf('function');
@@ -110,9 +105,9 @@ describe('typed walk: writing', () => {
 
 describe('typed walk: there and back', () => {
   test('write with the typed walk, read with the typed walk', () => {
-    const { result, entities } = normalizeTyped(createPosts(), listOf(post));
+    const { result, entities } = normalize(createPosts(), listOf(post));
 
-    const back: Post[] = denormalizeTyped(result, listOf(post), entities);
+    const back: Post[] = denormalize(result, listOf(post), entities);
     const [first] = back;
 
     expect(back).toEqual(createPosts());
@@ -124,17 +119,17 @@ describe('typed walk: there and back', () => {
   });
 
   test('the two engines read each other', () => {
-    const typed = normalizeTyped(createPosts(), listOf(post));
+    const typed = normalize(createPosts(), listOf(post));
     const real = normalize(createPosts(), [realPost]);
 
     expect(denormalize(typed.result, [realPost], typed.entities)).toEqual(createPosts());
-    expect(denormalizeTyped(real.result, listOf(post), real.entities)).toEqual(createPosts());
+    expect(denormalize(real.result, listOf(post), real.entities)).toEqual(createPosts());
   });
 
   test('an id that is not stored is an error on reading', () => {
-    const { entities } = normalizeTyped(createPosts(), listOf(post));
+    const { entities } = normalize(createPosts(), listOf(post));
 
-    expect(() => denormalizeTyped('gone', post, entities)).toThrow(
+    expect(() => denormalize('gone', post, entities)).toThrow(
       new TypeError('Bucket "posts": no entity is stored under "gone".')
     );
   });
