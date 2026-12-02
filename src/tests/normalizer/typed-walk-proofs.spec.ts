@@ -11,6 +11,7 @@ import { describeSteps } from '../shared/describe-steps';
 import { forgetField } from '../shared/forget-field';
 import type {
   Forms,
+  NestedForm,
   SomeBuilderSchema,
   BuilderSchema
 } from '../../normalizer/typed-walk';
@@ -315,8 +316,8 @@ describe('typed walk: a schema known only as some schema', () => {
     Buckets extends Needs
   >(
     root: BuilderSchema<P, Needs, Buckets>,
-    input: P['nestedForm']
-  ): P['nestedForm'] => {
+    input: NestedForm<P>
+  ): NestedForm<P> => {
     const { result, entities } = normalizeTyped(input, root);
 
     return denormalizeTyped(result, root, entities);

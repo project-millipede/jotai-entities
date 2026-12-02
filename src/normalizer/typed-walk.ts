@@ -11,6 +11,7 @@ import type {
 } from './types';
 import { readEntityId } from './utils';
 import { isRecord } from '../utils/guards';
+import type { SetFieldTypes } from '../utils/type-utils';
 
 // ---------------------------------------------------------------------
 // A typed step: what a schema node states about the value at its place.
@@ -324,30 +325,79 @@ type AllOf<Marks> = {
   ? All
   : never;
 
-// The relation fields, required or optional exactly as the declared
-// type has them, in the stored form or in the nested form.
-type RelationPart<
+/**
+ * An entity as it is stored: every relation field holds the id form of
+ * what stands there (`IdForm`).
+ *
+ * 1. A field without a relation keeps its declared type.
+ * 2. A relation field is required or optional exactly as the declared
+ *    type has it.
+ * 3. A relation the declared type has no field for adds none.
+ *
+ * Type parameters:
+ * - `Input`: the declared type of the entity.
+ * - `Pairs`: its relation fields, field name to the forms of the schema
+ *   that stands there.
+ *
+ * @example
+ * type User = { id: string; name: string };
+ * type Post = {
+ *   id: string;
+ *   title: string;
+ *   author: User;
+ *   editors?: User[];
+ * };
+ *
+ * const user = schema<User>().entity('users', {});
+ * const post = schema<Post>().entity('posts', {
+ *   author: user,
+ *   editors: listOf(user)
+ * });
+ *
+ * // A post, as the bucket `posts` holds it:
+ * // { id: string; title: string; author: string; editors?: string[] }
+ */
+export type StoredOf<Input, Pairs extends PairsShape<Pairs>> = SetFieldTypes<
   Input,
-  Pairs extends PairsShape<Pairs>,
-  Side extends keyof Forms
-> = {
-  [Key in keyof Pick<Input, keyof Pairs & keyof Input>]: Pairs[Key &
-    keyof Pairs][Side];
-};
+  { [Key in keyof Pairs]: IdForm<Pairs[Key]> }
+>;
 
-/** An entity as it is stored: relation fields hold the stored form. */
-export type StoredOf<Input, Pairs extends PairsShape<Pairs>> = Omit<
+/**
+ * An entity as it is handed out: every relation field holds the nested
+ * form of what stands there (`NestedForm`).
+ *
+ * 1. A field without a relation keeps its declared type.
+ * 2. A relation field is required or optional exactly as the declared
+ *    type has it.
+ * 3. A relation the declared type has no field for adds none.
+ *
+ * Type parameters:
+ * - `Input`: the declared type of the entity.
+ * - `Pairs`: its relation fields, field name to the forms of the schema
+ *   that stands there.
+ *
+ * @example
+ * type User = { id: string; name: string };
+ * type Post = {
+ *   id: string;
+ *   title: string;
+ *   author: User;
+ *   editors?: User[];
+ * };
+ *
+ * const user = schema<User>().entity('users', {});
+ * const post = schema<Post>().entity('posts', {
+ *   author: user,
+ *   editors: listOf(user)
+ * });
+ *
+ * // A post, as `denormalize` hands it out:
+ * // { id: string; title: string; author: User; editors?: User[] }
+ */
+export type NestedOf<Input, Pairs extends PairsShape<Pairs>> = SetFieldTypes<
   Input,
-  keyof Pairs
-> &
-  RelationPart<Input, Pairs, 'idForm'>;
-
-/** An entity as it is handed out: relation fields hold the nested form. */
-export type NestedOf<Input, Pairs extends PairsShape<Pairs>> = Omit<
-  Input,
-  keyof Pairs
-> &
-  RelationPart<Input, Pairs, 'nestedForm'>;
+  { [Key in keyof Pairs]: NestedForm<Pairs[Key]> }
+>;
 
 // Check: does the object have this field?
 const isKeyOf = <T extends object>(value: T, key: PropertyKey): key is keyof T =>
