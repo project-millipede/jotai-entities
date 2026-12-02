@@ -46,6 +46,7 @@ import type { MergeBuckets } from './types.buckets';
 import type { IsWideSchema } from './types.common';
 import type { EntitySchemaShape } from './types.shape';
 import type { PlanKind, SlotKind } from '../schema-plan';
+import type { TreeFields } from '../../utils/type-utils';
 
 // ============================================================================
 // PART 1: the paths inside ONE definition
@@ -389,133 +390,192 @@ export type ListRelationPathsByBucket<S> =
 // ============================================================================
 //
 // The list relation paths above answer one question: which fields are lists
-// of entities. A relation link answers three, for every relation, single
-// ones included: where the relation sits, whether it holds one entity or a
-// list, and which bucket it leads to.
+// of entities. The relation links answer two, for every relation, single
+// ones included: whether it holds one entity or a list, and which bucket it
+// leads to.
 //
-// It is the type-level twin of a plan's relation slots
-// (`RelationSlot` in `../schema-plan`): same paths, same kinds (`SlotKind`,
-// used by both), and the target named by its bucket.
+// They are kept as a tree, in the shape of the definition: a relation
+// stands at the field it was declared at, inside the lists and the plain
+// objects that lead to it. The way to a relation is not written down, so
+// nothing has to take a way apart.
+//
+// The tree is a `Tree<RelationLink>` (`Tree` in `utils/type-utils`), and
+// the tree of a whole definition is a `TreeFields<RelationLink>`. It has
+// no name of its own here: a relation is the link alone, and the tree only
+// says where a link stands.
+//
+// 1. Where an entity schema stands, or a list of entities, the tree has a
+//    leaf: a `RelationLink`.
+// 2. Where a list of anything else stands, it has a list: the node of the
+//    element, which every element of the list is looked at by.
+// 3. Where a plain object schema stands, it has an object: a node for
+//    every field the schema names. A field the schema does not name is not
+//    in it: it leads to no relation.
+// 4. A leaf cannot be taken for an object of nodes: its fields hold
+//    names, and a node is never a name.
+//
+// Example:
+//   { author: userEntity, comments: [commentEntity],
+//     meta: { reviewers: [userEntity], owner: userEntity } }
+//   ->
+//   { author: RelationLink<'entity', 'users'>;
+//     comments: RelationLink<'entityList', 'comments'>;
+//     meta: { reviewers: RelationLink<'entityList', 'users'>;
+//             owner: RelationLink<'entity', 'users'> } }
+//
+// The tree is the type-level twin of a plan's fields (`PlanNode` in
+// `../schema-plan`), which the running code follows: a list where the plan
+// has a list, an object where it has a plain object, a link where it has a
+// relation, with the target named by its bucket.
 // ============================================================================
 
 /**
- * RelationLink
- * ------------
- * One relation of an entity, as the types know it.
+ * RelationLink<Kind, Target>
+ * --------------------------
+ * One relation of an entity, as the types know it. It is a leaf of the
+ * tree that says where the relations of an entity stand
+ * (`Tree<RelationLink>`).
  *
- * 1. `path` is the way from the entity to the relation: fields joined with a
- *    dot, `[]` after a list that is gone through element by element.
- * 2. `kind` says whether the relation holds one entity or a list of them.
- * 3. `target` is the bucket of the entities the relation holds.
+ * 1. `kind` says whether the relation holds one entity or a list of them.
+ * 2. `target` is the bucket of the entities the relation holds.
+ * 3. Where the relation stands is not part of it. That is said by the
+ *    tree it is a leaf of.
+ *
+ * Type parameters:
+ * - `Kind`: `'entity'` or `'entityList'`
+ * - `Target`: the name of the bucket
  *
  * Example outcomes:
- * - `customer: user`       -> `{ path: 'customer'; kind: 'entity'; target: 'users' }`
- * - `tags: [tag]`          -> `{ path: 'tags'; kind: 'entityList'; target: 'tags' }`
- * - `meta: { owner: user }`-> `{ path: 'meta.owner'; kind: 'entity'; target: 'users' }`
- * - `items: [{ product }]` -> `{ path: 'items[].product'; kind: 'entity'; target: 'products' }`
+ * - `author: userEntity`       -> `{ kind: 'entity'; target: 'users' }`
+ * - `comments: [commentEntity]`->
+ *   `{ kind: 'entityList'; target: 'comments' }`
  */
 export type RelationLink<
-  Path extends string = string,
   Kind extends SlotKind = SlotKind,
   Target extends string = string
-> = { path: Path; kind: Kind; target: Target };
+> = { kind: Kind; target: Target };
 
 /**
- * LinkToEntity<FieldSchema, Path, Kind>
- * -------------------------------------
+ * LinkToEntity<FieldSchema, Kind>
+ * -------------------------------
  * The link to one entity schema. The target is taken from the schema's
  * bucket name; the schema itself is not gone into, so a schema that points
  * back at itself needs no special care here.
+ *
+ * Type parameters:
+ * - `FieldSchema`: the schema at one place
+ * - `Kind`: the kind the link is given
+ *
+ * Example outcomes:
+ * - `LinkToEntity<typeof userEntity, 'entity'>` ->
+ *   `{ kind: 'entity'; target: 'users' }`
+ * - `LinkToEntity<{ owner: typeof userEntity }, 'entity'>` -> `never`
+ *   (no entity schema)
  */
 type LinkToEntity<
   FieldSchema,
-  Path extends string,
   Kind extends SlotKind
 > = FieldSchema extends EntitySchemaShape
-  ? RelationLink<Path, Kind, FieldSchema['key']>
+  ? RelationLink<Kind, FieldSchema['key']>
   : never;
 
 /**
- * LinkHandleArray<FieldSchema, Path>
- * ----------------------------------
+ * LinkHandleArray<FieldSchema>
+ * ----------------------------
  * A list schema at one place.
  *
- * 1. `[entity]`: one link of kind `entityList`, at this path.
- * 2. Any other element: the list is gone through element by element, so the
- *    links inside continue below `Path[]`.
+ * 1. `[entity]`: one link of the kind `entityList`.
+ * 2. Any other element: the list is gone through element by element, so
+ *    the tree has a list of the node of its element.
+ *
+ * Type parameters:
+ * - `FieldSchema`: the schema at one place
  *
  * Example outcomes:
- * - `[tag]` at `tags`          -> the link `tags`, a list of `tags`
- * - `[{ product }]` at `items` -> the link `items[].product`
- * - `[[tag]]` at `grid`        -> the link `grid[]`, a list of `tags`
+ * - `(typeof userEntity)[]` -> `{ kind: 'entityList'; target: 'users' }`
+ * - `{ owner: typeof userEntity }[]` ->
+ *   `{ owner: RelationLink<'entity', 'users'> }[]`
+ * - `(typeof userEntity)[][]` -> `RelationLink<'entityList', 'users'>[]`
  */
-type LinkHandleArray<
-  FieldSchema,
-  Path extends string
-> = FieldSchema extends readonly (infer Element)[]
-  ? Element extends EntitySchemaShape
-    ? LinkToEntity<Element, Path, typeof PlanKind.ENTITY_LIST>
-    : LinkOfField<NonNullable<Element>, `${Path}[]`>
+type LinkHandleArray<FieldSchema> =
+  FieldSchema extends readonly (infer Element)[]
+    ? Element extends EntitySchemaShape
+      ? LinkToEntity<Element, typeof PlanKind.ENTITY_LIST>
+      : LinkOfField<NonNullable<Element>>[]
+    : never;
+
+/**
+ * LinkHandleObject<FieldSchema>
+ * -----------------------------
+ * A plain object schema at one place: the tree of its own fields.
+ *
+ * Type parameters:
+ * - `FieldSchema`: the schema at one place
+ *
+ * Example outcomes:
+ * - `{ owner: typeof userEntity }` ->
+ *   `{ owner: RelationLink<'entity', 'users'> }`
+ * - `typeof userEntity` -> `never` (an entity schema)
+ */
+type LinkHandleObject<FieldSchema> = FieldSchema extends EntityOrListSchema
+  ? never
+  : FieldSchema extends object
+    ? RelationLinksOf<FieldSchema>
+    : never;
+
+/**
+ * LinkOfField<FieldSchema>
+ * ------------------------
+ * The node at one place of a definition, by the kind of schema that
+ * stands there.
+ *
+ * Type parameters:
+ * - `FieldSchema`: the schema at one place
+ *
+ * Example outcomes:
+ * - `LinkOfField<typeof userEntity>` ->
+ *   `{ kind: 'entity'; target: 'users' }`
+ * - `LinkOfField<(typeof commentEntity)[]>` ->
+ *   `{ kind: 'entityList'; target: 'comments' }`
+ * - `LinkOfField<{ owner: typeof userEntity }>` ->
+ *   `{ owner: RelationLink<'entity', 'users'> }`
+ */
+type LinkOfField<FieldSchema> = FieldSchema extends unknown
+  ? RouteSchema<
+      FieldSchema,
+      LinkToEntity<FieldSchema, typeof PlanKind.ENTITY>,
+      LinkHandleArray<FieldSchema>,
+      LinkHandleObject<FieldSchema>
+    >
   : never;
 
 /**
- * LinkHandleObject<FieldSchema, Path>
- * -----------------------------------
- * A plain object schema at one place: its links continue below `Path.`.
- */
-type LinkHandleObject<
-  FieldSchema,
-  Path extends string
-> = FieldSchema extends EntityOrListSchema
-  ? never
-  : FieldSchema extends object
-    ? RelationLinksOf<FieldSchema, `${Path}.`>
-    : never;
-
-/**
- * LinkOfField<FieldSchema, Path>
- * ------------------------------
- * The links found at one place of a definition, by the kind of schema that
- * stands there.
- */
-type LinkOfField<FieldSchema, Path extends string> =
-  FieldSchema extends unknown
-    ? RouteSchema<
-        FieldSchema,
-        LinkToEntity<FieldSchema, Path, typeof PlanKind.ENTITY>,
-        LinkHandleArray<FieldSchema, Path>,
-        LinkHandleObject<FieldSchema, Path>
-      >
-    : never;
-
-/**
- * RelationLinksOf<Definition, Prefix>
- * -----------------------------------
- * The union of the relation links of one definition.
+ * RelationLinksOf<Definition>
+ * ---------------------------
+ * The relations of one definition, as a tree: a node for every field of
+ * the definition.
  *
  * Contract:
  * - Input: `Definition`, the definition of an entity schema, or a plain
- *   object schema inside one; `Prefix`, the path so far
- * - Result: a union of `RelationLink`; `never` for a definition without
- *   relations; the widest link for a definition that is not known
+ *   object schema inside one
+ * - Result: a `TreeFields<RelationLink>` with the fields of the
+ *   definition; `{}` for a definition without relations; the widest tree
+ *   for a definition that is not known
  *
  * Example outcomes:
- * - `{ author: user; comments: [comment] }` ->
- *   the link `author` (entity, `users`) | the link `comments`
- *   (entityList, `comments`)
- * - `{}` -> `never`
+ * - `RelationLinksOf<(typeof postEntity)['definition']>` ->
+ *   `{ author: RelationLink<'entity', 'users'>;
+ *   comments: RelationLink<'entityList', 'comments'>;
+ *   meta: { reviewers: RelationLink<'entityList', 'users'>;
+ *   owner: RelationLink<'entity', 'users'> } }`
+ * - `RelationLinksOf<{}>` -> `{}`
+ * - `RelationLinksOf<ObjectSchemaNode>` -> `TreeFields<RelationLink>`
  */
-export type RelationLinksOf<
-  Definition,
-  Prefix extends string = ''
-> = string extends keyof Definition
-  ? RelationLink
+export type RelationLinksOf<Definition> = string extends keyof Definition
+  ? TreeFields<RelationLink>
   : {
-      [K in keyof Definition & string]: LinkOfField<
-        NonNullable<Definition[K]>,
-        `${Prefix}${K}`
-      >;
-    }[keyof Definition & string];
+      [K in keyof Definition & string]: LinkOfField<NonNullable<Definition[K]>>;
+    };
 
 /**
  * OwnLinksOf<S>
@@ -571,28 +631,37 @@ type RelationLinksUnion<S> =
 /**
  * RelationLinksByBucket<S>
  * ------------------------
- * For every bucket a schema reaches: the relation links of its entities.
+ * For every bucket a schema reaches: the tree of the relations of its
+ * entities.
+ *
+ * Each bucket has a tree, and all buckets together are the graph: the
+ * buckets are its nodes, and every leaf is an edge to the bucket it names.
+ * A leaf names its target and does not hold it, so the edges can form a
+ * circle while each tree stays finite.
  *
  * Contract:
  * - Input: `S`, a schema
- * - Result: one object, bucket name to the union of that bucket's links
+ * - Result: one object, bucket name to the tree of that bucket
+ *   (`TreeFields<RelationLink>`)
  *
  * Step-by-step:
  * 1) Some-schema phase: a schema that is only known as `SchemaNode` says
- *    nothing statically, so every bucket may have any link.
+ *    nothing statically, so every bucket may have any tree.
  * 2) Walk phase: `RelationLinksUnion<S>`, one single-bucket record per
  *    entity schema the walk reaches.
  * 3) Merge phase: `MergeBuckets<...>` turns that union into one object. A
  *    bucket that is reached through several schema types (the same entity
- *    before and after a `define`) gets the links of all of them together,
- *    which are the links of the fullest one.
+ *    before and after a `define`) gets the trees of all of them, as a
+ *    union. A reader asks each of them for a field.
  *
  * Example outcomes:
  * - `RelationLinksByBucket<[typeof postEntity]>` ->
- *   `{ posts: link 'author' | link 'comments'; users: never; comments: ... }`
- * - `RelationLinksByBucket<SchemaNode>` -> `Record<string, RelationLink>`
+ *   `{ posts: { author: ...; comments: ...; meta: ... }; users: {};
+ *   comments: {} }`
+ * - `RelationLinksByBucket<SchemaNode>` ->
+ *   `Record<string, TreeFields<RelationLink>>`
  */
 export type RelationLinksByBucket<S> =
   IsWideSchema<S> extends true
-    ? Record<string, RelationLink>
+    ? Record<string, TreeFields<RelationLink>>
     : MergeBuckets<RelationLinksUnion<S>>;
