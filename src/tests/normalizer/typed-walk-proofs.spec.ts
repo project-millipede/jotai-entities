@@ -9,7 +9,11 @@ import {
 import type { Dictionary } from '../../normalizer';
 import { describeSteps } from '../shared/describe-steps';
 import { forgetField } from '../shared/forget-field';
-import type { Pair, SomeStep, Typed } from '../../normalizer/typed-walk';
+import type {
+  Forms,
+  SomeBuilderSchema,
+  BuilderSchema
+} from '../../normalizer/typed-walk';
 
 // =====================================================================
 // 1. Relations inside plain objects.
@@ -306,13 +310,13 @@ describe('typed walk: a schema known only as some schema', () => {
   // Generic code: it knows nothing about the step but that it is one,
   // and that it creates the buckets it needs.
   const thereAndBack = <
-    P extends Pair,
+    P extends Forms,
     Needs extends object,
     Buckets extends Needs
   >(
-    root: Typed<P, Needs, Buckets>,
-    input: P['out']
-  ): P['out'] => {
+    root: BuilderSchema<P, Needs, Buckets>,
+    input: P['nestedForm']
+  ): P['nestedForm'] => {
     const { result, entities } = normalizeTyped(input, root);
 
     return denormalizeTyped(result, root, entities);
@@ -338,7 +342,13 @@ describe('typed walk: a schema known only as some schema', () => {
   });
 
   test('steps of any type are held in one list and described', () => {
-    const all: readonly SomeStep[] = [user, listOf(post), order, member, team];
+    const all: readonly SomeBuilderSchema[] = [
+      user,
+      listOf(post),
+      order,
+      member,
+      team
+    ];
 
     const described = describeSteps(all);
 
@@ -363,8 +373,10 @@ describe('typed walk: a schema known only as some schema', () => {
     // A step that needs fewer buckets can stand where more are offered.
     // That is what lets steps be put together.
     const seenNeeding =
-      <P extends Pair, Needs, Buckets>(step: Typed<P, Needs, Buckets>) =>
-      <More>(): Typed<P, Needs & More, Buckets> =>
+      <P extends Forms, Needs, Buckets>(
+        step: BuilderSchema<P, Needs, Buckets>
+      ) =>
+      <More>(): BuilderSchema<P, Needs & More, Buckets> =>
         step;
     const seenWide = seenNeeding(user)<
       Record<'products', Dictionary<Product>>
@@ -384,16 +396,18 @@ describe('typed walk: a schema known only as some schema', () => {
 
   test('a step cannot be seen as creating more buckets than it does', () => {
     const seenCreating =
-      <P extends Pair, Needs, Buckets>(step: Typed<P, Needs, Buckets>) =>
-      <More>(): Typed<P, Needs & More, Buckets & More> =>
+      <P extends Forms, Needs, Buckets>(
+        step: BuilderSchema<P, Needs, Buckets>
+      ) =>
+      <More>(): BuilderSchema<P, Needs & More, Buckets & More> =>
         // @ts-expect-error The step does not create `More`.
         step;
     expect(seenCreating).toBeTypeOf('function');
 
     // The other way round is sound: it can be seen as creating fewer.
-    const seenForgetting = <P extends Pair, Needs, Buckets>(
-      step: Typed<P, Needs, Buckets>
-    ): Typed<P, Needs> => step;
+    const seenForgetting = <P extends Forms, Needs, Buckets>(
+      step: BuilderSchema<P, Needs, Buckets>
+    ): BuilderSchema<P, Needs> => step;
     expect(seenForgetting(user)).toBe(user);
   });
 

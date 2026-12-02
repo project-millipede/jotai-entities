@@ -1,6 +1,6 @@
 import { indexBuckets } from '../../normalizer/schema-plan';
 import type { BucketPlan } from '../../normalizer/schema-plan';
-import type { SomeStep } from '../../normalizer/typed-walk';
+import type { SomeBuilderSchema } from '../../normalizer/typed-walk';
 
 /**
  * TEST TOOL. Plans one or more schemas without knowing their types: every
@@ -47,7 +47,7 @@ import type { SomeStep } from '../../normalizer/typed-walk';
  * // undefined: the schema reaches no such bucket
  */
 export const planSteps = (
-  roots: readonly SomeStep[]
+  roots: readonly SomeBuilderSchema[]
 ): Map<string, BucketPlan> => {
   const into = new Map<string, BucketPlan>();
   for (const [bucket, { fields, listPaths }] of indexBuckets(
@@ -91,7 +91,7 @@ export const planSteps = (
  * // undefined: the schema reaches no such bucket
  */
 export const describeSteps = (
-  roots: readonly SomeStep[]
+  roots: readonly SomeBuilderSchema[]
 ): Map<string, readonly string[]> => {
   const into = new Map<string, readonly string[]>();
   for (const [bucket, { listPaths }] of planSteps(roots)) {

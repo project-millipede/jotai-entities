@@ -6,7 +6,7 @@ import { createRelationResolver } from '../../adapter/common/schema-relations';
 import { schema as realSchema } from '../../normalizer';
 import type { Dictionary } from '../../normalizer';
 import { listOf, schema } from '../../normalizer/typed-walk';
-import type { Pair, Typed } from '../../normalizer/typed-walk';
+import type { Forms, BuilderSchema } from '../../normalizer/typed-walk';
 import { describeSteps } from '../shared/describe-steps';
 
 /**
@@ -273,10 +273,10 @@ describe('typed walk: an adapter asks for a step that creates what it needs', ()
 
   // A user step, seen as needing a bucket that nothing creates.
   const seenNeeding =
-    <P extends Pair, Needs, Buckets, Paths>(
-      step: Typed<P, Needs, Buckets, Paths>
+    <P extends Forms, Needs, Buckets, Paths>(
+      step: BuilderSchema<P, Needs, Buckets, Paths>
     ) =>
-    <More>(): Typed<P, Needs & More, Buckets, Paths> =>
+    <More>(): BuilderSchema<P, Needs & More, Buckets, Paths> =>
       step;
   const wideUser = seenNeeding(user)<Drafts>();
 
@@ -290,10 +290,10 @@ describe('typed walk: an adapter asks for a step that creates what it needs', ()
 
   test('a step cannot be seen as having more list paths than it has', () => {
     const seenWithPaths =
-      <P extends Pair, Needs, Buckets, Paths>(
-        step: Typed<P, Needs, Buckets, Paths>
+      <P extends Forms, Needs, Buckets, Paths>(
+        step: BuilderSchema<P, Needs, Buckets, Paths>
       ) =>
-      <More>(): Typed<P, Needs, Buckets, Paths & More> =>
+      <More>(): BuilderSchema<P, Needs, Buckets, Paths & More> =>
         // @ts-expect-error The step does not have the paths `More`.
         step;
     expect(seenWithPaths).toBeTypeOf('function');
