@@ -1,6 +1,11 @@
 import type { ValueOf } from 'type-fest';
 import { denormalizeTyped, normalizeTyped } from '../../normalizer/typed-walk';
-import type { Forms, BuilderSchema } from '../../normalizer/typed-walk';
+import type {
+  BuilderSchema,
+  Forms,
+  IdForm,
+  NestedForm
+} from '../../normalizer/typed-walk';
 import { createPlanResolver } from '../common/schema-relations';
 import type {
   AdapterStore,
@@ -76,7 +81,7 @@ export const createTypedGraphAdapter = <
 
   const { graph, ingestPayload } = buildGraphAdapterWithIngest<
     TypedBucketMap<ReachedEntities, Paths, Links>,
-    F['idForm']
+    IdForm<F>
   >({
     store: input.store,
     options: input.options,
@@ -86,14 +91,14 @@ export const createTypedGraphAdapter = <
 
   const { resultAtom } = graph.selectors;
 
-  const normalize = (value: F['nestedForm']) => normalizeTyped(value, root);
+  const normalize = (value: NestedForm<F>) => normalizeTyped(value, root);
 
   const denormalize = (
-    value: F['idForm'],
+    value: IdForm<F>,
     entities: ReachedEntities
-  ): F['nestedForm'] => denormalizeTyped(value, root, entities);
+  ): NestedForm<F> => denormalizeTyped(value, root, entities);
 
-  const ingest = (value: F['nestedForm']) => {
+  const ingest = (value: NestedForm<F>) => {
     const payload = normalize(value);
     ingestPayload(payload);
     return { ...payload, resultAtom };

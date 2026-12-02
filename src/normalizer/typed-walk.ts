@@ -24,6 +24,63 @@ import { isRecord } from '../utils/guards';
 export type Forms = { idForm: unknown; nestedForm: unknown };
 
 /**
+ * The id form of a value: the value with an id where an entity stood.
+ *
+ * 1. It is what `normalize` hands back as `result`, and what `denormalize`
+ *    takes.
+ * 2. An entity becomes its id, and a list of entities a list of ids. A
+ *    plain object keeps its own fields; only the entities inside it are
+ *    exchanged.
+ * 3. It is read off the forms a builder schema states (`idForm`).
+ *
+ * Type parameters:
+ * - `F`: the forms of a builder schema.
+ *
+ * @example
+ * type User = { id: string; name: string };
+ * type Meta = { note: string; editors: User[] };
+ * type Post = { id: string; title: string; author: User };
+ *
+ * const user = schema<User>().entity('users', {});
+ * const post = schema<Post>().entity('posts', { author: user });
+ * const meta = schema<Meta>().object({ editors: listOf(user) });
+ *
+ * // The schema      IdForm of its forms
+ * // post            string
+ * // listOf(post)    string[]
+ * // meta            { note: string; editors: string[] }
+ */
+export type IdForm<F extends Forms> = F['idForm'];
+
+/**
+ * The nested form of a value: the value as it comes in, with the entities
+ * in place.
+ *
+ * 1. It is what `normalize` takes, and what `denormalize` hands back.
+ * 2. For an entity it is the type the schema was declared with, for a
+ *    list a list of that, for a plain object the object.
+ * 3. It is read off the forms a builder schema states (`nestedForm`).
+ *
+ * Type parameters:
+ * - `F`: the forms of a builder schema.
+ *
+ * @example
+ * type User = { id: string; name: string };
+ * type Meta = { note: string; editors: User[] };
+ * type Post = { id: string; title: string; author: User };
+ *
+ * const user = schema<User>().entity('users', {});
+ * const post = schema<Post>().entity('posts', { author: user });
+ * const meta = schema<Meta>().object({ editors: listOf(user) });
+ *
+ * // The schema      NestedForm of its forms
+ * // post            Post
+ * // listOf(post)    Post[]
+ * // meta            Meta
+ */
+export type NestedForm<F extends Forms> = F['nestedForm'];
+
+/**
  * What every step can be asked without knowing its types. This is "some
  * schema".
  *
@@ -87,13 +144,13 @@ export interface BuilderSchema<
    *    walk's, along the plan the step states (`node`).
    */
   readonly RESOLVE_TYPE_ANCHOR?: (
-    value: F['idForm'],
+    value: IdForm<F>,
     source: ReachedEntities
-  ) => F['nestedForm'];
+  ) => NestedForm<F>;
   readonly STORE_TYPE_ANCHOR?: (
-    value: F['nestedForm'],
+    value: NestedForm<F>,
     sink: ReachedEntities
-  ) => F['idForm'];
+  ) => IdForm<F>;
 }
 
 export type PairsShape<Pairs> = { [Key in keyof Pairs]: Forms };
@@ -422,8 +479,8 @@ export const listOf = <
   element: BuilderSchema<F, ReachedEntities, WrittenEntities, Paths, Links>
 ): BuilderSchema<
   {
-    idForm: F['idForm'][];
-    nestedForm: F['nestedForm'][];
+    idForm: IdForm<F>[];
+    nestedForm: NestedForm<F>[];
     asField: ElementPathsOf<F>;
     links: ListLinksOf<LinksAt<F>>;
   },
@@ -811,7 +868,7 @@ const isEntities = (value: unknown): value is Entities =>
 const isNestedAs = <F extends Forms>(
   output: unknown,
   sound: boolean
-): output is F['nestedForm'] => sound;
+): output is NestedForm<F> => sound;
 
 /**
  * Reads a result back into its nested form, along a schema written with
@@ -833,10 +890,10 @@ const isNestedAs = <F extends Forms>(
  * const back: Post[] = denormalizeTyped(['p1'], listOf(post), entities);
  */
 export const denormalizeTyped = <F extends Forms, ReachedEntities>(
-  input: F['idForm'],
+  input: IdForm<F>,
   root: BuilderSchema<F, ReachedEntities>,
   entities: ReachedEntities
-): F['nestedForm'] => {
+): NestedForm<F> => {
   if (!isEntities(entities)) {
     throw new TypeError('denormalize: the entities are not buckets of entities.');
   }
@@ -865,7 +922,7 @@ export const denormalizeTyped = <F extends Forms, ReachedEntities>(
 const isStoredAs = <F extends Forms, WrittenEntities>(
   output: unknown,
   sound: boolean
-): output is { result: F['idForm']; entities: WrittenEntities } => sound;
+): output is { result: IdForm<F>; entities: WrittenEntities } => sound;
 
 /**
  * Takes nested data apart, along a schema written with calls.
@@ -906,9 +963,9 @@ export const normalizeTyped = <
   ReachedEntities extends object,
   WrittenEntities extends ReachedEntities
 >(
-  input: F['nestedForm'],
+  input: NestedForm<F>,
   root: BuilderSchema<F, ReachedEntities, WrittenEntities>
-): { result: F['idForm']; entities: WrittenEntities } => {
+): { result: IdForm<F>; entities: WrittenEntities } => {
   const walked = normalizeFrom(input, root.node());
   const output: unknown = walked.output;
 
