@@ -461,10 +461,10 @@ describe('typed walk: the linked read on the adapter of typed steps', () => {
 describe('typed walk: the links a step states', () => {
   test('a step cannot be seen as having more links than it has', () => {
     const seenWithLinks =
-      <P extends Forms, Needs, Buckets, Paths, Links>(
-        step: BuilderSchema<P, Needs, Buckets, Paths, Links>
+      <P extends Forms, Needs, Buckets, Links>(
+        step: BuilderSchema<P, Needs, Buckets, Links>
       ) =>
-      <More>(): BuilderSchema<P, Needs, Buckets, Paths, Links & More> =>
+      <More>(): BuilderSchema<P, Needs, Buckets, Links & More> =>
         // @ts-expect-error The step does not have the links `More`.
         step;
     expect(seenWithLinks).toBeTypeOf('function');

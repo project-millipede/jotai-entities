@@ -6,6 +6,7 @@ import type {
   IdForm,
   NestedForm
 } from '../../normalizer/typed-walk';
+import type { EntityListPathsOfLinksByBucket } from '../../normalizer/types/types.relations';
 import { createPlanResolver } from '../common/schema-relations';
 import type {
   AdapterStore,
@@ -24,31 +25,31 @@ import { buildGraphAdapterWithIngest } from './runtime';
 type EnsureEntityRecord<T> = T extends EntityRecord ? T : EntityRecord;
 
 /**
- * The adapter's bucket map, from the three things a typed step states.
+ * The adapter's bucket map, from the two things a typed step states.
  *
  * 1. `ReachedEntities` is the buckets as they are stored: a dictionary per
  *    bucket. The adapter names the entity of each bucket, not the
  *    dictionary.
- * 2. `Paths` is the list relation paths of each bucket.
- * 3. `Links` is every relation of each bucket, with the bucket it leads
+ * 2. `Links` is every relation of each bucket, with the bucket it leads
  *    to. It is what the type of a linked entity is worked out from
  *    (`LinkedEntityOf`).
+ * 3. The list relation paths of each bucket are read off `Links`
+ *    (`EntityListPathsOfLinksByBucket`). A step does not state them.
  *
  * @example
  * // ReachedEntities: { posts: Dictionary<StoredPost>;
  * //                    users: Dictionary<User> }
- * // Paths: { posts: 'comments'; users: never }
  * // Links: { posts: { author: RelationLink<'entity', 'users'>;
  * //                   comments: RelationLink<'entityList', 'comments'> };
  * //          users: {} }
- * // => { posts: StoredPost; users: User }, tagged with the paths and
- * //    the links
+ * // => { posts: StoredPost; users: User }, tagged with the links and
+ * //    with the paths read off them: { posts: 'comments'; users: never }
  */
-export type TypedBucketMap<ReachedEntities, Paths, Links> = {
+export type TypedBucketMap<ReachedEntities, Links> = {
   [Key in keyof ReachedEntities & string]: EnsureEntityRecord<
     NonNullable<ValueOf<ReachedEntities[Key]>>
   >;
-} & WithRelationPaths<Paths> &
+} & WithRelationPaths<EntityListPathsOfLinksByBucket<Links>> &
   WithRelationLinks<Links>;
 
 /**
@@ -70,17 +71,16 @@ export const createTypedGraphAdapter = <
   F extends Forms,
   ReachedEntities extends object,
   WrittenEntities extends ReachedEntities,
-  Paths,
   Links
 >(input: {
   store: AdapterStore;
-  root: BuilderSchema<F, ReachedEntities, WrittenEntities, Paths, Links>;
+  root: BuilderSchema<F, ReachedEntities, WrittenEntities, Links>;
   options?: GraphAdapterOptions;
 }) => {
   const { root } = input;
 
   const { graph, ingestPayload } = buildGraphAdapterWithIngest<
-    TypedBucketMap<ReachedEntities, Paths, Links>,
+    TypedBucketMap<ReachedEntities, Links>,
     IdForm<F>
   >({
     store: input.store,

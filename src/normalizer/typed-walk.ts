@@ -105,7 +105,6 @@ export interface BuilderSchema<
   F extends Forms,
   ReachedEntities,
   WrittenEntities = unknown,
-  Paths = unknown,
   Links = unknown
 > extends SomeBuilderSchema {
   /**
@@ -123,15 +122,12 @@ export interface BuilderSchema<
   readonly BUCKETS_TYPE_ANCHOR?: () => WrittenEntities;
   /**
    * A second mark of the same kind: for every bucket this step reaches,
-   * the paths of its list relations. A step can be seen as having fewer
-   * of them, never more.
-   */
-  readonly PATHS_TYPE_ANCHOR?: () => Paths;
-  /**
-   * A third mark of the same kind: for every bucket this step reaches,
    * the tree of its relations, each at the field it stands at, with its
    * kind and the bucket it leads to. A step can be seen as having fewer
    * of them, never more.
+   *
+   * 1. The paths of a bucket's list relations are not stated a second
+   *    time. They are read off this tree (`EntityListPathsOfLinksByBucket`).
    */
   readonly LINKS_TYPE_ANCHOR?: () => Links;
   /**
@@ -187,18 +183,6 @@ type MarksOf<Given> = AllOf<{
   [Field in keyof Given]: MarkOf<Given[Field]>;
 }>;
 
-// The list paths one step states.
-type PathMarkOf<Step> = Step extends {
-  readonly PATHS_TYPE_ANCHOR?: () => infer Paths;
-}
-  ? Paths
-  : unknown;
-
-// The list paths of the steps of one object, all of them together.
-export type PathsOf<Given> = AllOf<{
-  [Field in keyof Given]: PathMarkOf<Given[Field]>;
-}>;
-
 // The links one step states.
 type LinkMarkOf<Step> = Step extends {
   readonly LINKS_TYPE_ANCHOR?: () => infer Links;
@@ -210,24 +194,6 @@ type LinkMarkOf<Step> = Step extends {
 export type LinkMarksOf<Given> = AllOf<{
   [Field in keyof Given]: LinkMarkOf<Given[Field]>;
 }>;
-
-// What a step adds to the list paths of the object it is a field of
-// (`asField`), and of the list it is an element of (`asElement`). Both
-// exist in the types only, next to `idForm` and `nestedForm`.
-type FieldPathsOf<F> = F extends { asField: infer Below extends string }
-  ? Below
-  : never;
-type ElementPathsOf<F> = F extends { asElement: infer Below extends string }
-  ? Below
-  : never;
-type Joined<Field extends string, Below extends string> = Below extends ''
-  ? Field
-  : `${Field}.${Below}`;
-
-/** The list relation paths of an object with these relation fields. */
-export type ListPathsOf<Pairs> = {
-  [Field in keyof Pairs & string]: Joined<Field, FieldPathsOf<Pairs[Field]>>;
-}[keyof Pairs & string];
 
 /**
  * The node a step adds to the place it stands at: a node of a
@@ -290,11 +256,6 @@ export type FieldLinksOf<Pairs> = {
 type MarkSite<Marks> = {
   [Field in keyof Marks]: {
     readonly BUCKETS_TYPE_ANCHOR?: () => Marks[Field];
-  };
-};
-type PathSite<Marks> = {
-  [Field in keyof Marks]: {
-    readonly PATHS_TYPE_ANCHOR?: () => Marks[Field];
   };
 };
 type LinkSite<Marks> = {
@@ -506,20 +467,17 @@ export const listOf = <
   F extends Forms,
   ReachedEntities,
   WrittenEntities,
-  Paths,
   Links
 >(
-  element: BuilderSchema<F, ReachedEntities, WrittenEntities, Paths, Links>
+  element: BuilderSchema<F, ReachedEntities, WrittenEntities, Links>
 ): BuilderSchema<
   {
     idForm: IdForm<F>[];
     nestedForm: NestedForm<F>[];
-    asField: ElementPathsOf<F>;
     links: ListLinksOf<LinksAt<F>>;
   },
   ReachedEntities,
   WrittenEntities,
-  Paths,
   Links
 > => ({
   // A list of entities is one relation. Any other list is gone through
@@ -556,13 +514,11 @@ const lazy = <F extends Forms, ReachedEntities>(
  * The two forms of an entity, and what it adds where it stands.
  *
  * 1. Stored it is its id, handed out it is `Out`.
- * 2. A list of it is a list relation, at the path of the list (`asElement`).
- * 3. Where it stands there is one relation, to its bucket (`links`).
+ * 2. Where it stands there is one relation, to its bucket (`links`).
  */
 type EntityPair<Out, Key extends string> = {
   idForm: EntityId;
   nestedForm: Out;
-  asElement: '';
   links: RelationLink<typeof PlanKind.ENTITY, Key>;
 };
 
@@ -572,7 +528,6 @@ const createEntity = <
   Key extends string,
   ChildNeeds,
   WrittenEntities,
-  Paths,
   Links
 >(
   key: Key,
@@ -581,7 +536,6 @@ const createEntity = <
   EntityPair<NestedOf<Input, Pairs>, Key>,
   Record<Key, Dictionary<StoredOf<Input, Pairs>>> & ChildNeeds,
   WrittenEntities,
-  Paths,
   Links
 > => entityStep(key, () => fieldsOf(steps));
 
@@ -593,7 +547,6 @@ const createObject = <
   Pairs extends PairsShape<Pairs>,
   ReachedEntities,
   WrittenEntities,
-  Paths,
   Links
 >(
   steps: Steps<Pairs, ReachedEntities>
@@ -601,12 +554,10 @@ const createObject = <
   {
     idForm: StoredOf<Input, Pairs>;
     nestedForm: NestedOf<Input, Pairs>;
-    asField: ListPathsOf<Pairs>;
     links: FieldLinksOf<Pairs>;
   },
   ReachedEntities,
   WrittenEntities,
-  Paths,
   Links
 > => ({
   node: () => ({ kind: PlanKind.PLAIN_OBJECT, fields: fieldsOf(steps) })
@@ -686,7 +637,6 @@ export class SchemaBuilder<Input extends object> {
       Key,
       NeedsOf<Given>,
       OwnBucket<Input, Pairs, Key> & MarksOf<Given>,
-      Record<Key, ListPathsOf<Pairs>> & PathsOf<Given>,
       Record<Key, FieldLinksOf<Pairs>> & LinkMarksOf<Given>
     >(key, copyRelations(steps));
   }
@@ -713,7 +663,6 @@ export class SchemaBuilder<Input extends object> {
       Pairs,
       NeedsOf<Given>,
       MarksOf<Given>,
-      PathsOf<Given>,
       LinkMarksOf<Given>
     >(copyRelations(steps));
   }
@@ -760,7 +709,6 @@ export class SchemaBuilder<Input extends object> {
     Key extends string,
     Given,
     Marks,
-    PathMarks,
     LinkMarks
   >(
     this: SchemaBuilder<Input> & {
@@ -793,15 +741,11 @@ export class SchemaBuilder<Input extends object> {
       self: DeclaredStep<Input, Self, Key>
     ) => Steps<SelfPairs, Self & AllOf<Marks>> &
       MarkSite<Marks> &
-      PathSite<PathMarks> &
       LinkSite<LinkMarks>
   ): BuilderSchema<
     EntityPair<NestedOf<Input, Pairs & SelfPairs>, Key>,
     NeedsOfSelf<Input, Pairs & SelfPairs, Key, NeedsOf<Given> & AllOf<Marks>>,
     OwnBucket<Input, Pairs & SelfPairs, Key> & MarksOf<Given> & AllOf<Marks>,
-    Record<Key, ListPathsOf<Pairs & SelfPairs>> &
-      PathsOf<Given> &
-      AllOf<PathMarks>,
     Record<Key, FieldLinksOf<Pairs & SelfPairs>> &
       LinkMarksOf<Given> &
       AllOf<LinkMarks>
@@ -835,9 +779,6 @@ export class SchemaBuilder<Input extends object> {
       Key,
       ReachedEntities,
       OwnBucket<Input, Pairs & SelfPairs, Key> & MarksOf<Given> & AllOf<Marks>,
-      Record<Key, ListPathsOf<Pairs & SelfPairs>> &
-        PathsOf<Given> &
-        AllOf<PathMarks>,
       Record<Key, FieldLinksOf<Pairs & SelfPairs>> &
         LinkMarksOf<Given> &
         AllOf<LinkMarks>
@@ -941,7 +882,6 @@ const createEntityOfTwo = <
   Key extends string,
   ReachedEntities extends OwnBucket<Input, First & Second, Key>,
   WrittenEntities,
-  Paths,
   Links
 >(
   key: Key,
@@ -951,14 +891,12 @@ const createEntityOfTwo = <
   EntityPair<NestedOf<Input, First & Second>, Key>,
   ReachedEntities,
   WrittenEntities,
-  Paths,
   Links
 > => entityStep(key, () => [...fieldsOf(first), ...fieldsOf(second)]);
 
 type DeclaredStep<Input, ReachedEntities, Key extends string> = BuilderSchema<
   EntityPair<Input, Key>,
   ReachedEntities,
-  unknown,
   unknown,
   unknown
 >;
@@ -970,7 +908,6 @@ type WorkedStep<
 > = BuilderSchema<
   EntityPair<NestedOf<Input, All>, Key>,
   ReachedEntities,
-  unknown,
   unknown,
   unknown
 >;
