@@ -173,21 +173,10 @@ export function createSchemaBoundGraphAdapter<S extends SchemaNode>(
     return denormalize(value, input.schema, entities);
   };
 
-  const { resultAtom } = graph.selectors;
-
-  const ingestNormalized = (
-    payload: NormalizedData<ExtractInputType<S>, S>
-  ): IngestedPayload<NormalizedData<ExtractInputType<S>, S>, TResult> => {
-    ingestPayload(payload);
-    return { ...payload, resultAtom };
-  };
-
   const ingest = <I extends object>(
     value: I
   ): IngestedPayload<NormalizedData<I, S>, TResult> => {
-    const payload = normalizeWithSchema(value);
-    ingestPayload(payload);
-    return { ...payload, resultAtom };
+    return ingestPayload(normalizeWithSchema(value));
   };
 
   return {
@@ -195,7 +184,7 @@ export function createSchemaBoundGraphAdapter<S extends SchemaNode>(
     graph,
     normalize: normalizeWithSchema,
     denormalize: denormalizeWithSchema,
-    ingestNormalized,
+    ingestNormalized: ingestPayload,
     ingest
   };
 }

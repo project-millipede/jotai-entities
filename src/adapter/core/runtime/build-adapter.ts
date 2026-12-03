@@ -105,13 +105,16 @@ function buildGraphRuntime({
 
   const writePrimitives = buildWritePrimitives({ writeContext, emitMutation });
 
-  const ingest = buildIngest({ writeContext, emitMutation });
+  const ingestPayload = buildIngest({
+    writeContext,
+    emitMutation,
+    resultAtom: selectors.resultAtom
+  });
 
   const runtime = {
     store,
     entityTypeKeysAtom: selectors.bucketKeysAtom,
     resultAtom: registry.rootResultAtom,
-    ingestNormalizedPayload: ingest.api.normalized,
     selectors
   };
 
@@ -119,15 +122,15 @@ function buildGraphRuntime({
     runtime,
     debug,
     writePrimitives,
-    ingestPayload: ingest.ingestPayload,
+    ingestPayload,
     isListRelationPath
   };
 }
 
 /**
  * Builds the adapter handle and also returns its loosely typed ingest entry
- * point. Internal: the schema-bound wrappers need the latter to hand over
- * payloads that are typed from a schema instead of from a bucket map.
+ * point. Internal: the adapters of a schema need the latter to take payloads
+ * that are typed from a schema instead of from a bucket map.
  */
 export function buildGraphAdapterWithIngest<
   TBuckets extends GraphBucketMap,
@@ -217,7 +220,7 @@ export function buildGraphAdapterWithIngest<
   const graph: GraphAdapterHandle<TBuckets, TResult> = {
     store: runtime.store,
     ingest: {
-      normalized: runtime.ingestNormalizedPayload
+      normalized: ingestPayload
     },
     query,
     selectors: runtime.selectors,

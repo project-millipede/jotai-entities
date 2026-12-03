@@ -89,12 +89,8 @@ export const createTypedGraphAdapter = <
     relationResolver: createPlanResolver([root.node()])
   });
 
-  const { resultAtom } = graph.selectors;
-
   const ingest = (value: NestedForm<F>) => {
-    const payload = normalize(value, root);
-    ingestPayload(payload);
-    return { ...payload, resultAtom };
+    return ingestPayload(normalize(value, root));
   };
 
   return {

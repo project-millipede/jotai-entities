@@ -67,7 +67,7 @@ type BuildGraphRuntimeOutput<
   runtime: GraphAdapterRuntime<TBuckets, TResult>;
   debug: GraphAdapterDebug<TBuckets>;
   writePrimitives: GraphAdapterWritePrimitives<TBuckets>;
-  ingestPayload: IngestPayloadFn;
+  ingestPayload: IngestPayloadFn<TResult>;
   isListRelationPath: IsListRelationPathFn;
 };
 
@@ -102,14 +102,15 @@ type AssertEntityRefFn = (bucketKey: string, id: unknown) => void;
 
 /**
  * A graph adapter handle together with its loosely typed ingest entry point.
- * Internal: used by the schema-bound wrappers, never returned to consumers.
+ * Internal: the adapters of a schema hand the entry point out under the
+ * payload type of their schema.
  */
 type GraphAdapterWithIngest<
   TBuckets extends GraphBucketMap,
   TResult = unknown
 > = {
   graph: GraphAdapterHandle<TBuckets, TResult>;
-  ingestPayload: IngestPayloadFn;
+  ingestPayload: IngestPayloadFn<TResult>;
 };
 
 type BuildGraphRuntimeInput = {

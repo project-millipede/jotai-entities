@@ -288,9 +288,6 @@ export type GraphAdapterRuntime<
   store: AdapterStore;
   entityTypeKeysAtom: Atom<string[]>;
   resultAtom: Atom<TResult | undefined>;
-  ingestNormalizedPayload: (
-    payload: NormalizedPayload<TBuckets, TResult>
-  ) => void;
   selectors: GraphSelectors<TBuckets, TResult>;
 };
 
