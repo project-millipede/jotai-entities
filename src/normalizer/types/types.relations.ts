@@ -12,13 +12,27 @@
 // This is the type-level twin of `createRelationResolver` in the adapter,
 // which reads the same information from the schema at runtime.
 //
+// The paths are read off the tree of relation links, which the second half
+// of this file builds (RELATION LINKS). Nothing else says which fields are
+// list relations.
+//
+// 1. A link of the kind `entityList` is a list relation. Its path is the
+//    names of the fields that lead to it, joined with dots.
+// 2. A link of the kind `entity` holds one entity: no path.
+// 3. An object in the tree continues the path with the names of its
+//    fields.
+// 4. A link inside a list of the tree has no path. A relation behind a
+//    list of plain objects (`items[].parts`) is one list per item, and no
+//    single path leads to it.
+//
+// The reading itself is not written here. It is `LeafPaths` in
+// `utils/type-utils`, the paths to the leaves of any tree. Here a leaf is
+// a link, and the links of the kind `entityList` are the ones that count.
+//
 // There are two questions, and two parts in this file:
 //
 //   ListRelationPath            the paths inside ONE entity's definition
 //   ListRelationPathsByBucket   those paths for EVERY bucket a schema reaches
-//
-// Both use the router from `types.atomic.ts` (`RouteSchema`), each with three
-// results of its own.
 //
 // The examples in this file all use these types:
 //
@@ -46,155 +60,77 @@ import type { MergeBuckets } from './types.buckets';
 import type { IsWideSchema } from './types.common';
 import type { EntitySchemaShape } from './types.shape';
 import type { PlanKind, SlotKind } from '../schema-plan';
-import type { TreeFields } from '../../utils/type-utils';
+import type { LeafPaths, TreeFields } from '../../utils/type-utils';
 
 // ============================================================================
 // PART 1: the paths inside ONE definition
 // ============================================================================
 
-/**
- * PathHandleArray<FieldSchema, Path>
- * ----------------------------------
- * 2. Array Handler: a field whose schema is a list.
- *
- * Contract:
- * - Input: `FieldSchema`, the schema of one field, and `Path`, the dotted
- *   path of that field
- * - Result: `Path` if the field is a list OF ENTITIES, otherwise `never`
- *
- * Step-by-step:
- * 1) Element phase:
- *    `FieldSchema extends readonly (infer Element)[]`
- *    - The schema of ONE element of the list.
- *
- * 2) Entity phase:
- *    `Element extends EntitySchemaShape ? Path : never`
- *    - A list of entities is a list relation: its path counts.
- *    - A list of anything else is not.
- *
- * Example outcomes:
- * - `PathHandleArray<(typeof commentEntity)[], 'comments'>` -> `'comments'`
- * - `PathHandleArray<{ product: typeof productEntity }[], 'items'>` -> `never`
- *   (a list of plain objects has no path per element)
- * - `PathHandleArray<typeof userEntity, 'author'>` -> `never` (not a list)
- */
-type PathHandleArray<
-  FieldSchema,
-  Path extends string
-> = FieldSchema extends readonly (infer Element)[]
-  ? Element extends EntitySchemaShape
-    ? Path
-    : never
-  : never;
+/** A link that holds a list of entities: what a list relation path leads to. */
+type EntityListLink = RelationLink<typeof PlanKind.ENTITY_LIST>;
 
 /**
- * PathHandleObject<FieldSchema, Path>
- * -----------------------------------
- * 3. Object Handler: a field whose schema is a plain object schema.
+ * EntityListPathsOfLinks<Links>
+ * -----------------------------
+ * The list relation paths of the tree of one bucket: the paths to its
+ * links of the kind `entityList`.
  *
- * Contract:
- * - Input: `FieldSchema`, the schema of one field, and `Path`, the dotted
- *   path of that field
- * - Result: the paths found inside that object, each prefixed with `Path.`
+ * 1. It is `LeafPaths` with a link as the leaf. The four points at the
+ *    head of this file are what that gives.
+ * 2. A bucket that is reached through several schema types has several
+ *    trees, as a union. The paths of all of them are the result.
  *
- * How it decides:
- * - The object is entered: its fields are looked at the same way, with the
- *   prefix extended by `Path` and a dot.
- * - An entity schema and a list are ruled out first (see
- *   `EntityOrListSchema`), because the router computes this handler for
- *   every field schema.
+ * Type parameters:
+ * - `Links`: the tree of relation links (`RelationLinksOf`), or a union
+ *   of such trees
  *
  * Example outcomes:
- * - `PathHandleObject<{ reviewers: (typeof userEntity)[]; owner: typeof
- *   userEntity }, 'meta'>` -> `'meta.reviewers'`
- * - `PathHandleObject<(typeof commentEntity)[], 'comments'>` -> `never`
+ * - `EntityListPathsOfLinks<RelationLinksOf<(typeof
+ *   postEntity)['definition']>>` -> `'comments' | 'meta.reviewers'`
+ * - `EntityListPathsOfLinks<{ a: RelationLink<'entityList', 'users'> }
+ *   | { b: RelationLink<'entityList', 'users'> }>` -> `'a' | 'b'`
+ * - `EntityListPathsOfLinks<{ items: { parts: RelationLink<'entityList',
+ *   'products'> }[] }>` -> `never` (a link inside a list has no path)
+ * - `EntityListPathsOfLinks<{}>` -> `never` (no relations)
+ * - `EntityListPathsOfLinks<TreeFields<RelationLink>>` -> `string`
  */
-type PathHandleObject<
-  FieldSchema,
-  Path extends string
-> = FieldSchema extends EntityOrListSchema
-  ? never
-  : FieldSchema extends object
-    ? ListRelationPath<FieldSchema, `${Path}.`>
-    : never;
+export type EntityListPathsOfLinks<Links> = LeafPaths<
+  Links,
+  RelationLink,
+  EntityListLink
+>;
 
 /**
- * PathOfField<FieldSchema, Path>
- * ------------------------------
- * The list relation paths ONE field of a definition contributes.
- *
- * Contract:
- * - Input: `FieldSchema`, the schema of one field, and `Path`, the dotted
- *   path of that field
- * - Result: the path, the paths below it, or `never`
- *
- * Step-by-step:
- * 1) Union distribution:
- *    `FieldSchema extends unknown ? ... : never`
- *    - Evaluates each schema variant independently (see `KeysOfUnion` in
- *      `utils/type-utils` for the pattern).
- *
- * 2) Route phase:
- *    `RouteSchema<FieldSchema, never, ..., ...>`
- *    - An entity schema: `never`. A single entity (`author`) is a relation,
- *      but not a LIST relation.
- *    - A list schema: `PathHandleArray`.
- *    - A plain object schema: `PathHandleObject`.
- *
- * Example outcomes:
- * - `PathOfField<typeof userEntity, 'author'>` -> `never`
- * - `PathOfField<(typeof commentEntity)[], 'comments'>` -> `'comments'`
- * - `PathOfField<{ reviewers: (typeof userEntity)[] }, 'meta'>` ->
- *   `'meta.reviewers'`
- */
-type PathOfField<FieldSchema, Path extends string> =
-  // Union distribution: evaluated once per union member.
-  FieldSchema extends unknown
-    ? RouteSchema<
-        FieldSchema,
-        never,
-        PathHandleArray<FieldSchema, Path>,
-        PathHandleObject<FieldSchema, Path>
-      >
-    : never;
-
-/**
- * ListRelationPath<Definition, Prefix>
- * ------------------------------------
+ * ListRelationPath<Definition>
+ * ----------------------------
  * Dotted paths of the LIST relations a definition declares.
  *
  * Contract:
  * - Input: `Definition`, the definition of an entity schema (or a plain
- *   object schema inside one), and `Prefix`, the path leading to it (empty
- *   at the top)
+ *   object schema inside one)
  * - Result: a union of dotted paths
  *
  * Step-by-step:
- * 1) Open-field phase:
- *    `string extends keyof Definition ? string : ...`
- *    - A definition that is only known as "some fields" has no finite list
- *      of fields. Any path may be one: `string`.
+ * 1) Tree phase:
+ *    `RelationLinksOf<Definition>`
+ *    - The relations of the definition, as a tree.
  *
- * 2) Map phase:
- *    `{ [K in keyof Definition & string]: PathOfField<...> }`
- *    - One property per field, holding the paths that field contributes.
- *    - `NonNullable` removes the `undefined` an optional field adds.
- *
- * 3) Values phase:
- *    `...[keyof Definition & string]`
- *    - Collapses that mapping to the union of its values.
+ * 2) Paths phase:
+ *    `EntityListPathsOfLinks<...>`
+ *    - The paths of the list relations in that tree.
  *
  * Example:
  * ```ts
  * type Result = ListRelationPath<(typeof postEntity)['definition']>;
  *
- * // 2) Map:
+ * // 1) Tree:
  * //   {
- * //     author: never;              // a single entity, not a list
- * //     comments: 'comments';       // a list of entities
- * //     meta: 'meta.reviewers';     // found inside the object
+ * //     author: RelationLink<'entity', 'users'>;
+ * //     comments: RelationLink<'entityList', 'comments'>;
+ * //     meta: { reviewers: RelationLink<'entityList', 'users'>;
+ * //             owner: RelationLink<'entity', 'users'> };
  * //   }
- * // 3) Values:
+ * // 2) Paths:
  * //   'comments' | 'meta.reviewers'
  * ```
  *
@@ -204,147 +140,33 @@ type PathOfField<FieldSchema, Path extends string> =
  *   `never` (a list of plain objects)
  * - `ListRelationPath<ObjectSchemaNode>` -> `string` (an open field list)
  */
-export type ListRelationPath<
-  Definition,
-  Prefix extends string = ''
-> = string extends keyof Definition
-  ? string
-  : {
-      [K in keyof Definition & string]: PathOfField<
-        NonNullable<Definition[K]>,
-        `${Prefix}${K}`
-      >;
-    }[keyof Definition & string];
+export type ListRelationPath<Definition> = EntityListPathsOfLinks<
+  RelationLinksOf<Definition>
+>;
 
 // ============================================================================
 // PART 2: the paths of EVERY bucket a schema reaches
 // ============================================================================
 
 /**
- * OwnPathsOf<S>
- * -------------
- * The single-bucket record of ONE entity schema: its bucket name, mapped to
- * the list relation paths of its entities.
+ * EntityListPathsOfLinksByBucket<LinksByBucket>
+ * ---------------------------------------------
+ * For every bucket: the list relation paths of its tree.
+ *
+ * Type parameters:
+ * - `LinksByBucket`: bucket name to the tree of that bucket
+ *   (`RelationLinksByBucket`)
  *
  * Example outcomes:
- * - `OwnPathsOf<typeof postEntity>` ->
- *   `Record<'posts', 'comments' | 'meta.reviewers'>`
- * - `OwnPathsOf<typeof userEntity>` -> `Record<'users', never>` (an entity
- *   without list relations)
+ * - `EntityListPathsOfLinksByBucket<{ posts: { comments:
+ *   RelationLink<'entityList', 'comments'> }; comments: {} }>` ->
+ *   `{ posts: 'comments'; comments: never }`
  */
-type OwnPathsOf<S extends EntitySchemaShape> = Record<
-  S['key'],
-  ListRelationPath<S['definition']>
->;
-
-/**
- * RelationHandleEntity<S>
- * -----------------------
- * 1. Entity Handler: what an entity schema contributes.
- *
- * Contract:
- * - Input: `S`, an entity schema (anything else gives `never`)
- * - Result: a single-bucket record with the schema's own paths, plus the
- *   records of everything it refers to
- *
- * Generic Composition:
- * 1) `OwnPathsOf<S>`: the paths of this entity, under its bucket name.
- * 2) `ListRelationPathsUnion<S['definition']>`: the same for every entity
- *    schema reached through its relations.
- *
- * Example outcomes:
- * - `RelationHandleEntity<typeof postEntity>` ->
- *   `Record<'posts', 'comments' | 'meta.reviewers'>
- *   | Record<'users', never> | Record<'comments', never>`
- */
-type RelationHandleEntity<S> = S extends EntitySchemaShape
-  ? OwnPathsOf<S> | ListRelationPathsUnion<S['definition']>
-  : never;
-
-/**
- * RelationHandleArray<S>
- * ----------------------
- * 2. Array Handler: a list schema contributes what its element schema does.
- *
- * Example outcomes:
- * - `RelationHandleArray<(typeof postEntity)[]>` -> the same records as
- *   `RelationHandleEntity<typeof postEntity>`
- */
-type RelationHandleArray<S> = S extends UnknownArray
-  ? ListRelationPathsUnion<IterableElement<S>>
-  : never;
-
-/**
- * RelationHandleObject<S>
- * -----------------------
- * 3. Object Handler: a plain object schema contributes what its field
- * schemas do.
- *
- * How it decides:
- * - An entity schema and a list are ruled out first (see
- *   `EntityOrListSchema`).
- * - An object schema with an open field list (`string extends keyof S`) has
- *   no finite list of fields to walk: `never`.
- * - Otherwise the field schemas are walked, without the `undefined` an
- *   optional field adds.
- *
- * Example outcomes:
- * - `RelationHandleObject<{ feed: (typeof postEntity)[] }>` -> the same
- *   records as `RelationHandleEntity<typeof postEntity>`
- */
-type RelationHandleObject<S> = S extends EntityOrListSchema
-  ? never
-  : S extends object
-    ? string extends keyof S
-      ? never
-      : ListRelationPathsUnion<NonNullable<ValueOf<S>>>
-    : never;
-
-/**
- * MatchRelationPaths<S>
- * ---------------------
- * The records ONE schema contributes, whatever its kind: `RouteSchema` with
- * the three handlers above.
- */
-type MatchRelationPaths<S> = RouteSchema<
-  S,
-  RelationHandleEntity<S>,
-  RelationHandleArray<S>,
-  RelationHandleObject<S>
->;
-
-/**
- * ListRelationPathsUnion<S>
- * -------------------------
- * Walks a schema like `NormalizedEntitiesUnion` does, but collects, per
- * bucket, the list relation paths instead of the entity shape.
- *
- * Step-by-step:
- * 1) Some-schema phase:
- *    `IsWideSchema<S> extends true ? never : ...`
- *    - A schema that is only known as `SchemaNode` names no buckets.
- *
- * 2) Union distribution:
- *    `S extends unknown ? ... : never`
- *    - Evaluates each schema variant independently.
- *
- * 3) Skip phase:
- *    `SkipSelfReference<S>`
- *    - A self-reference becomes `never`. That ends the walk for a schema
- *      type that contains itself. For a `define(self => ...)` self-reference
- *      it changes nothing here: the outdated copy could only repeat paths
- *      that are already found.
- *
- * 4) Match phase:
- *    `MatchRelationPaths<...>`
- *    - The records this one schema contributes.
- */
-type ListRelationPathsUnion<S> =
-  IsWideSchema<S> extends true
-    ? never
-    : S extends unknown // Union distribution
-      ? MatchRelationPaths<SkipSelfReference<S>>
-      : never;
+export type EntityListPathsOfLinksByBucket<LinksByBucket> = {
+  [Bucket in keyof LinksByBucket]: EntityListPathsOfLinks<
+    LinksByBucket[Bucket]
+  >;
+};
 
 /**
  * ListRelationPathsByBucket<S>
@@ -357,18 +179,16 @@ type ListRelationPathsUnion<S> =
  * - Result: one object, bucket name to the union of that bucket's paths
  *
  * Step-by-step:
- * 1) Some-schema phase:
- *    `IsWideSchema<S> extends true ? Record<string, string> : ...`
- *    - For a schema that is only known as `SchemaNode` nothing is known
- *      statically, so every bucket may have any path.
+ * 1) Tree phase:
+ *    `RelationLinksByBucket<S>`
+ *    - For every bucket the schema reaches, the tree of its relations.
+ *    - For a schema that is only known as `SchemaNode` every bucket may
+ *      have any tree.
  *
- * 2) Walk phase:
- *    `ListRelationPathsUnion<S>`
- *    - One single-bucket record per entity schema the walk reaches.
- *
- * 3) Merge phase:
- *    `MergeBuckets<...>`
- *    - Turns that union into one object (see `./types.buckets`).
+ * 2) Paths phase:
+ *    `EntityListPathsOfLinksByBucket<...>`
+ *    - For every bucket, the paths of the list relations in its tree. A
+ *      bucket that may have any tree may have any path.
  *
  * Example outcomes:
  * - `ListRelationPathsByBucket<[typeof postEntity]>` ->
@@ -380,10 +200,9 @@ type ListRelationPathsUnion<S> =
  * - A bucket without list relations has the path type `never`: there is no
  *   path to pass.
  */
-export type ListRelationPathsByBucket<S> =
-  IsWideSchema<S> extends true
-    ? Record<string, string>
-    : MergeBuckets<ListRelationPathsUnion<S>>;
+export type ListRelationPathsByBucket<S> = EntityListPathsOfLinksByBucket<
+  RelationLinksByBucket<S>
+>;
 
 // ============================================================================
 // RELATION LINKS: every relation of an entity, with where it leads
@@ -588,9 +407,9 @@ type OwnLinksOf<S extends EntitySchemaShape> = Record<
   RelationLinksOf<S['definition']>
 >;
 
-// The three handlers of the walk. They mirror the ones for the list
-// relation paths above: an entity contributes its own record and whatever
-// its definition reaches; a list and a plain object only lead further.
+// The three handlers of the walk over a schema: an entity contributes its
+// own record and whatever its definition reaches; a list and a plain
+// object only lead further.
 type LinksHandleEntity<S> = S extends EntitySchemaShape
   ? OwnLinksOf<S> | RelationLinksUnion<S['definition']>
   : never;
