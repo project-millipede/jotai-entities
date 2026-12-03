@@ -813,10 +813,10 @@ export type LeafPaths<Fields, Leaf, Condition> = Fields extends unknown
 // fields is looked up in the list by its path. Each type below asks one
 // question:
 //
-// 1. `ProjectedValue`: does a swap stand at this path? Then the type is
-//    exchanged (`ProjectedLeaf`).
-// 2. `ProjectedNonLeaf`: does the list have leaves further in than this
-//    path? If not, the type stays.
+// 1. `ProjectedField`: is the name of this field a step of a leaf
+//    (`FieldsWithLeaves`)? If not, the field stays.
+// 2. `ProjectedValue`: does a swap stand at this path? Then the type is
+//    exchanged (`ProjectedLeaf`). If not, the leaves are further in.
 // 3. `ProjectedBranch`: are they inside a list (`ProjectedList`), or
 //    behind a field (`ProjectedFields`)?
 //
@@ -902,9 +902,8 @@ type LeavesInList<Swaps, Path extends readonly PropertyKey[]> = Extract<
 >;
 
 /**
- * The leaves further in than one path: behind a field of the object that
- * stands there, or inside the list that stands there. Their paths go on
- * with at least one more step.
+ * The leaves of one path: the swap that stands there, and the leaves
+ * further in. The leaves of every other field are left out.
  *
  * Example:
  *   type Swaps =
@@ -912,16 +911,38 @@ type LeavesInList<Swaps, Path extends readonly PropertyKey[]> = Extract<
  *     | LeafWithPath<['comments', number], ToComment>
  *     | LeafWithPath<['meta', 'owner'], ToUser>;
  *
- *   type InMeta = InnerLeaves<Swaps, ['meta']>;
+ *   type MetaLeaves = LeavesOfPath<Swaps, ['meta']>;
  *   // => LeafWithPath<['meta', 'owner'], ToUser>
- *   type InComments = InnerLeaves<Swaps, ['comments']>;
- *   // => LeafWithPath<['comments', number], ToComment>
- *   type InAuthor = InnerLeaves<Swaps, ['author']>; // => never
+ *   type AuthorLeaves = LeavesOfPath<Swaps, ['author']>;
+ *   // => LeafWithPath<['author'], ToUser>
+ *   type TitleLeaves = LeavesOfPath<Swaps, ['title']>; // => never
  */
-type InnerLeaves<Swaps, Path extends readonly PropertyKey[]> = Extract<
+type LeavesOfPath<Swaps, Path extends readonly PropertyKey[]> = Extract<
   Swaps,
-  { path: readonly [...Path, PropertyKey, ...PropertyKey[]] }
+  { path: readonly [...Path, ...PropertyKey[]] }
 >;
+
+/**
+ * The fields of the object at one path that have leaves: the step that
+ * follows the path, in every path of the list that goes on.
+ *
+ * Example:
+ *   type Swaps =
+ *     | LeafWithPath<['author'], ToUser>
+ *     | LeafWithPath<['comments', number], ToComment>
+ *     | LeafWithPath<['meta', 'owner'], ToUser>;
+ *
+ *   type TopFields = FieldsWithLeaves<Swaps, []>;
+ *   // => 'author' | 'comments' | 'meta'
+ *   type MetaFields = FieldsWithLeaves<Swaps, ['meta']>; // => 'owner'
+ *   type AuthorFields = FieldsWithLeaves<Swaps, ['author']>; // => never
+ */
+type FieldsWithLeaves<
+  Swaps,
+  Path extends readonly PropertyKey[]
+> = Swaps extends { path: readonly [...Path, infer Field, ...PropertyKey[]] }
+  ? Field
+  : never;
 
 /**
  * A list: every element of the type is read. The path of an element is
@@ -936,11 +957,58 @@ type ProjectedList<
   : Value;
 
 /**
- * An object: every field of the type is read, at its path.
+ * One field of an object.
  *
- * 1. A field the list has nothing for stays.
- * 2. A type that is no object stays.
- * 3. The question is asked so that an editor shows the result written
+ * 1. A field whose name is no step of a leaf stays as it is. That is
+ *    asked by the name alone, so a field without leaves never looks
+ *    through the list.
+ * 2. Every other field is read on at its path, with its own leaves only
+ *    (`LeavesOfPath`).
+ *
+ * WARNING: ask the name first, and hand on the leaves of the field only.
+ * Looking every field up in the whole list gives the same types, and
+ * nothing reports it. Only the type check gets slower, for an entity
+ * with many fields and many relations:
+ *
+ *   wrong: every field looks through the whole list
+ *
+ *     id ─────────► author? reviewer? comments? meta.owner?
+ *     title ──────► author? reviewer? comments? meta.owner?
+ *     author ─────► author? reviewer? comments? meta.owner?
+ *     work: fields × leaves
+ *
+ *   right: the name first, the list only for a field with leaves
+ *
+ *     id ─────────► no step of a leaf, stays
+ *     title ──────► no step of a leaf, stays
+ *     author ─────► author? reviewer? comments? meta.owner?
+ *     work: fields + fields with leaves × leaves
+ *
+ * Type parameters:
+ * - `Value`: the object type
+ * - `Key`: the name of the field
+ * - `Swaps`: the list
+ * - `Path`: the path to the object
+ */
+type ProjectedField<
+  Value,
+  Key extends keyof Value,
+  Swaps,
+  Path extends readonly PropertyKey[]
+> =
+  Key extends FieldsWithLeaves<Swaps, Path>
+    ? ProjectedValue<
+        Value[Key],
+        LeavesOfPath<Swaps, [...Path, Key]>,
+        [...Path, Key]
+      >
+    : Value[Key];
+
+/**
+ * An object: every field of the type is read (`ProjectedField`).
+ *
+ * 1. A type that is no object stays.
+ * 2. The question is asked so that an editor shows the result written
  *    out, field by field. Without it the result is shown under the name
  *    of this type.
  *
@@ -955,13 +1023,7 @@ type ProjectedFields<
   Swaps,
   Path extends readonly PropertyKey[]
 > = Value extends object
-  ? {
-      [Key in keyof Value]: ProjectedValue<
-        Value[Key],
-        Swaps,
-        [...Path, Key & string]
-      >;
-    }
+  ? { [Key in keyof Value]: ProjectedField<Value, Key, Swaps, Path> }
   : Value;
 
 /**
@@ -975,24 +1037,13 @@ type ProjectedBranch<Value, Swaps, Path extends readonly PropertyKey[]> = [
   : ProjectedList<Value, Swaps, Path>;
 
 /**
- * No swap at this path, so the type is no leaf. If the list has no
- * leaves further in either, the type stays. Otherwise it is a branch and
- * is read on, with the leaves further in only (`InnerLeaves`).
- */
-type ProjectedNonLeaf<Value, Swaps, Path extends readonly PropertyKey[]> = [
-  InnerLeaves<Swaps, Path>
-] extends [never]
-  ? Value
-  : ProjectedBranch<Value, InnerLeaves<Swaps, Path>, Path>;
-
-/**
- * The type at one path: a swap stands there (`ProjectedLeaf`), or it does
- * not (`ProjectedNonLeaf`).
+ * The type at one path that has leaves: a swap stands there
+ * (`ProjectedLeaf`), or the leaves are further in (`ProjectedBranch`).
  */
 type ProjectedValue<Value, Swaps, Path extends readonly PropertyKey[]> = [
   SwapOfPath<Swaps, Path>
 ] extends [never]
-  ? ProjectedNonLeaf<Value, Swaps, Path>
+  ? ProjectedBranch<Value, Swaps, Path>
   : ProjectedLeaf<Value, SwapOfPath<Swaps, Path>>;
 
 /**
@@ -1004,7 +1055,7 @@ type ProjectedValue<Value, Swaps, Path extends readonly PropertyKey[]> = [
  * 1. The list is the leaves of a tree of swaps (`Leaves`). The tree
  *    itself is not read here.
  * 2. The type is read field by field, each field at its path
- *    (`ProjectedValue`).
+ *    (`ProjectedField`).
  * 3. An empty list: no field is exchanged, and the type is the same as
  *    before.
  *
