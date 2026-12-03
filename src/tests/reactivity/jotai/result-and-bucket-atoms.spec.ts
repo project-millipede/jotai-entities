@@ -235,7 +235,7 @@ describe('what an ingest of a bound adapter hands back', () => {
     unsubscribe();
   });
 
-  test('[schema-bound ingestNormalized] the payload and the result atom', () => {
+  test('[schema-bound ingestPayload] the payload and the result atom', () => {
     const { post } = createSeedSchemas();
     const bound = createSchemaBoundGraphAdapter({
       store: createStore(),
@@ -243,7 +243,7 @@ describe('what an ingest of a bound adapter hands back', () => {
     });
     const payload = bound.normalize([createPost('p1')]);
 
-    const ingested = bound.ingestNormalized(payload);
+    const ingested = bound.ingestPayload(payload);
 
     expect(ingested.result).toBe(payload.result);
     expect(ingested.entities).toBe(payload.entities);

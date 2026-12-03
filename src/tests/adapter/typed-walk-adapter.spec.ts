@@ -73,7 +73,7 @@ const createPosts = (): Post[] => {
 const createBoth = () => {
   const typed = createTypedGraphAdapter({
     store: createStore(),
-    root: listOf(post)
+    schema: listOf(post)
   });
   const real = createSchemaBoundGraphAdapter({
     store: createStore(),
@@ -283,7 +283,7 @@ describe('typed walk: an adapter asks for a step that creates what it needs', ()
   test('such a view is refused as the root of an adapter', () => {
     const calls = () => {
       // @ts-expect-error The view needs `drafts`; nothing creates it.
-      createTypedGraphAdapter({ store: createStore(), root: wideUser });
+      createTypedGraphAdapter({ store: createStore(), schema: wideUser });
     };
     expect(calls).toBeTypeOf('function');
   });

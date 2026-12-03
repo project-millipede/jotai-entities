@@ -106,7 +106,7 @@ const createTyped = () => {
   const store = createStore();
   const { graph, ingest } = createTypedGraphAdapter({
     store,
-    root: listOf(post)
+    schema: listOf(post)
   });
   ingest(createPosts());
 
@@ -481,7 +481,7 @@ describe('typed walk: the linked read on entities in a circle', () => {
     const store = createStore();
     const { graph, ingest } = createTypedGraphAdapter({
       store,
-      root: listOf(reply)
+      schema: listOf(reply)
     });
     ingest([
       {
@@ -526,7 +526,7 @@ describe('typed walk: the linked read on entities in a circle', () => {
     const store = createStore();
     const { graph, ingest } = createTypedGraphAdapter({
       store,
-      root: listOf(member)
+      schema: listOf(member)
     });
     const ada: Member = { id: 'm1', name: 'Ada' };
     ada.contactList = { id: 'l1', contacts: [ada] };

@@ -56,7 +56,7 @@ export type TypedBucketMap<ReachedEntities, Links> = {
  * The adapter around one typed root step.
  *
  * @example
- * const bound = createTypedGraphAdapter({ store, root: listOf(post) });
+ * const bound = createTypedGraphAdapter({ store, schema: listOf(post) });
  * bound.ingest([{ id: 'p1', title: 'Hello', author: ada, comments: [] }]);
  * bound.graph.query.bucket('posts').entityRecord('p1');
  *
@@ -74,10 +74,10 @@ export const createTypedGraphAdapter = <
   Links
 >(input: {
   store: AdapterStore;
-  root: BuilderSchema<F, ReachedEntities, WrittenEntities, Links>;
+  schema: BuilderSchema<F, ReachedEntities, WrittenEntities, Links>;
   options?: GraphAdapterOptions;
 }) => {
-  const { root } = input;
+  const { schema } = input;
 
   const { graph, ingestPayload } = buildGraphAdapterWithIngest<
     TypedBucketMap<ReachedEntities, Links>,
@@ -86,19 +86,19 @@ export const createTypedGraphAdapter = <
     store: input.store,
     options: input.options,
     // What the runtime asks of a schema, read off the plan the root states.
-    relationResolver: createPlanResolver([root.node()])
+    relationResolver: createPlanResolver([schema.node()])
   });
 
   const ingest = (value: NestedForm<F>) => {
-    return ingestPayload(normalize(value, root));
+    return ingestPayload(normalize(value, schema));
   };
 
   return {
-    root,
+    schema,
     graph,
-    normalize: (value: NestedForm<F>) => normalize(value, root),
+    normalize: (value: NestedForm<F>) => normalize(value, schema),
     denormalize: (value: IdForm<F>, entities: ReachedEntities): NestedForm<F> =>
-      denormalize(value, root, entities),
+      denormalize(value, schema, entities),
     ingest
   };
 };

@@ -250,7 +250,7 @@ rows in turn.
 | close a circle | `.define(self => ({ replies: [self] }))` | the schema |
 | the same in the [builder notation](#the-builder-notation) | `schema<Post>().entity('posts', { author: user, comments: listOf(comment) })`, and `entityWithSelf` for a circle | `jotai-entities/builder` |
 | **[Set up](#create-the-adapter), once per store** | `createSchemaBoundGraphAdapter({ store, schema: [post] })`, which gives `graph` and `ingest` | `jotai-entities/adapter` |
-| the same for a builder schema | `createTypedGraphAdapter({ store, root: listOf(post) })` | `jotai-entities/adapter` |
+| the same for a builder schema | `createTypedGraphAdapter({ store, schema: listOf(post) })` | `jotai-entities/adapter` |
 | **[Load](#load-data)** | `ingest(data)` | the adapter |
 | **[Read in a component](#read-in-components)** | | `graph.selectors` |
 | an entity, with its relations as atoms | `linkedEntityAtom(bucket, id)` | |
@@ -265,7 +265,7 @@ rows in turn.
 | the atom of an entity with relations | `LinkedAtomOf<Buckets, 'comments'>`, with `GraphBucketMapFromSchema<[typeof post]>` | `jotai-entities/adapter` |
 
 Not in this table, because you rarely need them: `normalize` and
-`denormalize` on their own, `ingestNormalized`, four more atoms
+`denormalize` on their own, `ingestPayload`, four more atoms
 (`entityAtom`, `relationPathListAtom`, `sizeAtom`, `bucketKeysAtom`),
 `crud.read`, the `debug` functions, the two callbacks and
 `mergeEntityRecord`. Each has its place further down.
@@ -457,18 +457,18 @@ const user = schema<User>().entityWithSelf('users', {}, self => ({
 ```ts
 import { createTypedGraphAdapter } from 'jotai-entities/adapter';
 
-const bound = createTypedGraphAdapter({ store, root: listOf(post) });
+const bound = createTypedGraphAdapter({ store, schema: listOf(post) });
 ```
 
-The root you bind an adapter to describes the data you will load:
+The schema you bind an adapter to describes the data you will load:
 
-| Root | Data it takes | `result` |
+| Root schema | Data it takes | `result` |
 | --- | --- | --- |
 | `listOf(post)` | `Post[]` | `string[]` |
 | `post` | `Post` | `string` |
 | `schema<Feed>().object({ feed: listOf(post), me: user })` | `{ feed: Post[]; me: User }`, declared as `Feed` | `{ feed: string[]; me: string }` |
 
-`bound.ingestNormalized` is not there with a builder schema. Data you
+`bound.ingestPayload` is not there with a builder schema. Data you
 normalized yourself is loaded with `bound.graph.ingest.normalized(payload)`.
 
 ### What the compiler reports for a builder schema
@@ -529,7 +529,7 @@ The call is shown with each notation:
 | --- | --- |
 | `bound.graph` | reading and writing: `selectors`, `crud`, `relationOps`, `query`, `ingest`, `debug` |
 | `bound.ingest(data)` | loading nested data |
-| `bound.ingestNormalized(payload)` | loading data you normalized yourself. Literal notation only |
+| `bound.ingestPayload(payload)` | loading data you normalized yourself. Literal notation only |
 | `bound.normalize(data)` / `bound.denormalize(result, entities)` | nested to flat and back, without storing |
 
 `bound.graph` is the same with both: everything from [Load data](#load-data)
