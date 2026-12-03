@@ -94,8 +94,9 @@ an adapter together in this order:
    rule with the write context.
 
 A second entry, `createTypedGraphAdapter` (`core/typed-walk-bound.ts`), puts
-the same runtime around the schemas of the typed walk. It is not exported
-from the package: [plans/typed-walk-2-adapter.md](plans/typed-walk-2-adapter.md).
+the same runtime around the schemas of the builder notation. It is exported
+from `jotai-entities/adapter`, and the notation's `schema` and `listOf` from
+`jotai-entities/builder`: [plans/typed-walk-2-adapter.md](plans/typed-walk-2-adapter.md).
 
 ### Where the separation is not complete yet
 

@@ -39,6 +39,21 @@ Read [why this exists](#why-this-exists).
 - [Quick start](#quick-start)
 - [What you use, at a glance](#what-you-use-at-a-glance)
 - [Describe your data](#describe-your-data)
+  - [What holds in both notations](#what-holds-in-both-notations)
+  - [Where the two notations differ](#where-the-two-notations-differ)
+- [The literal notation](#the-literal-notation)
+  - [Write a literal schema](#write-a-literal-schema)
+  - [Close a circle with `define`](#close-a-circle-with-define)
+  - [Bind a literal schema to the adapter](#bind-a-literal-schema-to-the-adapter)
+  - [What the compiler reports for a literal schema](#what-the-compiler-reports-for-a-literal-schema)
+- [The builder notation](#the-builder-notation)
+  - [Write a builder schema](#write-a-builder-schema)
+  - [The four calls](#the-four-calls)
+  - [Close a circle with `entityWithSelf`](#close-a-circle-with-entitywithself)
+  - [Bind a builder schema to the adapter](#bind-a-builder-schema-to-the-adapter)
+  - [What the compiler reports for a builder schema](#what-the-compiler-reports-for-a-builder-schema)
+  - [Load a part of an entity](#load-a-part-of-an-entity)
+  - [Name the types](#name-the-types)
 - [Create the adapter](#create-the-adapter)
 - [Load data](#load-data)
 - [Read in components](#read-in-components)
@@ -56,7 +71,8 @@ Read [why this exists](#why-this-exists).
 | Import from | What you get |
 | --- | --- |
 | `jotai-entities` | `schema`, `normalize`, `denormalize` and the schema types |
-| `jotai-entities/adapter` | `createSchemaBoundGraphAdapter` and the adapter types |
+| `jotai-entities/builder` | `schema` and `listOf` of the [builder notation](#the-builder-notation) |
+| `jotai-entities/adapter` | `createSchemaBoundGraphAdapter`, `createTypedGraphAdapter` and the adapter types |
 | `jotai-entities/merge-v2` | `mergeEntityRecord`, the merge function on its own |
 
 The library works on a Jotai 3 store. Your components read its atoms with
@@ -232,7 +248,9 @@ rows in turn.
 | **[Describe your data](#describe-your-data)** | | |
 | say what an entity is, and where its relations lead | `schema<Post>().entity('posts', { author: user, comments: [comment] })` | `jotai-entities` |
 | close a circle | `.define(self => ({ replies: [self] }))` | the schema |
+| the same in the [builder notation](#the-builder-notation) | `schema<Post>().entity('posts', { author: user, comments: listOf(comment) })`, and `entityWithSelf` for a circle | `jotai-entities/builder` |
 | **[Set up](#create-the-adapter), once per store** | `createSchemaBoundGraphAdapter({ store, schema: [post] })`, which gives `graph` and `ingest` | `jotai-entities/adapter` |
+| the same for a builder schema | `createTypedGraphAdapter({ store, root: listOf(post) })` | `jotai-entities/adapter` |
 | **[Load](#load-data)** | `ingest(data)` | the adapter |
 | **[Read in a component](#read-in-components)** | | `graph.selectors` |
 | an entity, with its relations as atoms | `linkedEntityAtom(bucket, id)` | |
@@ -258,17 +276,70 @@ A schema says which entities there are and which of their fields point at
 other entities. It is the only source for that: nothing is guessed from the
 data.
 
+A schema is written in one of two notations. Both say the same thing, and
+the same data is stored the same way with either.
+
+| | [Literal notation](#the-literal-notation) | [Builder notation](#the-builder-notation) |
+| --- | --- | --- |
+| a relation is written as | a shape: `[comment]` | a call: `listOf(comment)` |
+| `schema` comes from | `jotai-entities` | `jotai-entities/builder` |
+| the adapter is created with | `createSchemaBoundGraphAdapter` | `createTypedGraphAdapter` |
+
+Both notations are shown below on the same types:
+
 ```ts
 type User = { id: string; name: string };
 type Comment = { id: string; body: string; author: User; replies?: Comment[] };
+type Meta = { note: string; editors: User[] };
 type Post = {
   id: string;
   title: string;
   tags: string[];
   author: User;
   comments: Comment[];
-  meta: { note: string; editors: User[] };
+  meta: Meta;
 };
+```
+
+### What holds in both notations
+
+- **The first argument of `entity` is the bucket.** All posts are stored
+  under `'posts'`.
+- **Every entity needs an `id` that is a string.** Convert numeric ids
+  before you load them.
+- **A field the schema does not name is plain data.** `tags: string[]` stays
+  an array of strings on the post, duplicates included.
+- **A list relation** is stored as a list of ids, without duplicates, and has
+  an atom of its own.
+- **A single relation** is stored as one id on the entity. A component
+  follows it as an atom, see [Follow relations](#follow-relations). It has
+  no write function of its own yet: to point it at another entity, write the
+  entity (`crud.update`).
+- **The two cannot be mixed.** A schema of one notation inside a schema of
+  the other does not compile.
+
+### Where the two notations differ
+
+| | Literal notation | Builder notation |
+| --- | --- | --- |
+| a misspelt relation field | does not compile | is not reported |
+| a relation of the wrong kind | does not compile, at the schema | does not compile, at the first use |
+| a circle | `define`, before the first use | `entityWithSelf`, when the schema is created |
+| the data `ingest` and `normalize` take | any object, so a part of an entity can be loaded | the whole declared type; a part of an entity does not compile |
+| a bucket the schema does not have, as in `graph.query.bucket('drafts')` | compiles, and is a `TypeError` at run time | does not compile |
+| `denormalize` with an id that is not among the entities | `undefined` in its place | a `TypeError` |
+| the name of the bucket map, for `LinkedAtomOf` | `GraphBucketMapFromSchema<[typeof post]>` | none yet, see [Name the types](#name-the-types) |
+
+## The literal notation
+
+A relation is written as the shape of the data it holds: a schema for one
+entity, a schema in brackets for a list, an object for a plain object with
+relations inside.
+
+### Write a literal schema
+
+```ts
+import { schema } from 'jotai-entities';
 
 const user = schema<User>().entity('users');
 
@@ -284,23 +355,25 @@ const post = schema<Post>().entity('posts', {
 });
 ```
 
-- **The first argument of `entity` is the bucket.** All posts are stored
-  under `'posts'`.
-- **Complete a schema before you use it.** `define` is for the time before
-  the first use: before an adapter is created over the schema, and before
-  the first `normalize` or `denormalize` with a schema that reaches it.
-  Afterwards a `define` that adds, removes or re-points a relation throws a
-  `TypeError` and changes nothing; one that repeats the relations passes.
-- **Every entity needs an `id` that is a string.** Convert numeric ids
-  before you load them.
-- **A field the schema does not name is plain data.** `tags: string[]` stays
-  an array of strings on the post, duplicates included.
-- **A list relation** is stored as a list of ids, without duplicates, and has
-  an atom of its own.
-- **A single relation** is stored as one id on the entity. A component
-  follows it as an atom, see [Follow relations](#follow-relations). It has
-  no write function of its own yet: to point it at another entity, write the
-  entity (`crud.update`).
+### Close a circle with `define`
+
+A comment has replies, which are comments. The schema of the comment does
+not exist yet while its relations are written, so the relation that leads
+back is added afterwards, with `define`.
+
+**Complete a schema before you use it.** `define` is for the time before
+the first use: before an adapter is created over the schema, and before
+the first `normalize` or `denormalize` with a schema that reaches it.
+Afterwards a `define` that adds, removes or re-points a relation throws a
+`TypeError` and changes nothing; one that repeats the relations passes.
+
+### Bind a literal schema to the adapter
+
+```ts
+import { createSchemaBoundGraphAdapter } from 'jotai-entities/adapter';
+
+const bound = createSchemaBoundGraphAdapter({ store, schema: [post] });
+```
 
 The schema you bind an adapter to describes the data you will load:
 
@@ -310,25 +383,161 @@ The schema you bind an adapter to describes the data you will load:
 | `post` | `Post` | `string` |
 | `{ feed: [post], me: user }` | `{ feed: Post[]; me: User }` | `{ feed: string[]; me: string }` |
 
+### What the compiler reports for a literal schema
+
+- **A mistake in the schema is refused where you write it.** A misspelt
+  field (`{ autor: user }`) and a relation of the wrong kind
+  (`{ author: [user] }`) do not compile.
+- **The data you load is not held against your type.** `ingest` and
+  `normalize` take any object, so a part of an entity can be loaded, see
+  [Loading the same entity again](#loading-the-same-entity-again).
+- **A bucket the schema does not have compiles.** `graph.query.bucket('drafts')`
+  is a `TypeError` at run time.
+
+## The builder notation
+
+A relation is written as a call that says what stands at the field.
+
+### Write a builder schema
+
+```ts
+import { listOf, schema } from 'jotai-entities/builder';
+
+const user = schema<User>().entity('users', {});
+
+// An entity that refers to itself gets its relations in two groups: the
+// ones to other schemas, and the ones that lead back. The second group
+// comes from a function that is handed the entity itself.
+const comment = schema<Comment>().entityWithSelf(
+  'comments',
+  { author: user },
+  self => ({ replies: listOf(self) })
+);
+
+const post = schema<Post>().entity('posts', {
+  author: user, // one entity:        a single relation
+  comments: listOf(comment), // a list of entities: a list relation
+  // a plain object with relations inside, path 'meta.editors'
+  meta: schema<Meta>().object({ editors: listOf(user) })
+});
+```
+
+### The four calls
+
+| You write | For |
+| --- | --- |
+| `schema<User>().entity('users', {})` | an entity. The second argument is its relations: the empty object when it has none |
+| `listOf(comment)` | a list of what stands in the call: entities, plain objects, or lists again |
+| `schema<Meta>().object({ … })` | a plain object that has relations inside. It needs a type of its own, here `Meta` |
+| `schema<Comment>().entityWithSelf(bucket, relations, self => …)` | an entity with relations that lead back to itself |
+
+### Close a circle with `entityWithSelf`
+
+**A schema is complete when it is created.** There is no `define`, and
+nothing can change a schema afterwards. So the relation that leads back is
+given at creation, by a function that is handed the entity itself: see
+`comment` above.
+
+Two entities that point at each other are written the same way. The second
+entity is created inside the function:
+
+```ts
+type User = { id: string; name: string; contactList?: ContactList };
+type ContactList = { id: string; contacts: User[] };
+
+const user = schema<User>().entityWithSelf('users', {}, self => ({
+  contactList: schema<ContactList>().entity('contactLists', {
+    contacts: listOf(self)
+  })
+}));
+```
+
+### Bind a builder schema to the adapter
+
+```ts
+import { createTypedGraphAdapter } from 'jotai-entities/adapter';
+
+const bound = createTypedGraphAdapter({ store, root: listOf(post) });
+```
+
+The root you bind an adapter to describes the data you will load:
+
+| Root | Data it takes | `result` |
+| --- | --- | --- |
+| `listOf(post)` | `Post[]` | `string[]` |
+| `post` | `Post` | `string` |
+| `schema<Feed>().object({ feed: listOf(post), me: user })` | `{ feed: Post[]; me: User }`, declared as `Feed` | `{ feed: string[]; me: string }` |
+
+`bound.ingestNormalized` is not there with a builder schema. Data you
+normalized yourself is loaded with `bound.graph.ingest.normalized(payload)`.
+
+### What the compiler reports for a builder schema
+
+- **A relation of the wrong kind is refused at the first use**, not where
+  the schema is written. `{ author: listOf(user) }` compiles; `normalize`
+  and `ingest` with that schema do not.
+- **A misspelt field is not reported.** `{ autor: user }` compiles and
+  loads, and `author` then stays plain nested data on the post. Hold the
+  names against your type.
+- **The data you load is held against your type.** See the next section.
+- **A bucket the schema does not have does not compile.**
+  `graph.query.bucket('drafts')` is refused.
+
+### Load a part of an entity
+
+`ingest` and `normalize` ask for the whole declared type. A part of an
+entity is written through `crud`, which takes a part with either notation:
+
+```ts
+// Does not compile with a builder schema: `title`, `tags`, `author` and
+// `meta` are missing.
+bound.ingest([{ id: 'p1', comments: [] }]);
+
+// A part of an entity:
+bound.graph.crud.update({
+  bucketKey: 'posts',
+  id: 'p1',
+  partial: { title: 'New title' }
+});
+```
+
+### Name the types
+
+Every call is typed from the root, as with a literal schema: bucket keys,
+entity types, relation paths, results. Only the name of an atom's type is
+taken differently, from the selector:
+
+```ts
+type PostAtom = ReturnType<
+  typeof bound.graph.selectors.linkedEntityAtom<'posts'>
+>;
+```
+
+`GraphBucketMapFromSchema` is for the literal notation. On a builder schema
+it compiles and accepts every bucket name, so do not use it there.
+
 ## Create the adapter
 
 Create one adapter per Jotai store, in one place, and pass it down. Do not
 create adapters in leaf modules.
 
-```ts
-const bound = createSchemaBoundGraphAdapter({ store, schema: [post] });
-```
+The call is shown with each notation:
+[literal](#bind-a-literal-schema-to-the-adapter),
+[builder](#bind-a-builder-schema-to-the-adapter).
 
 | You get | For |
 | --- | --- |
 | `bound.graph` | reading and writing: `selectors`, `crud`, `relationOps`, `query`, `ingest`, `debug` |
 | `bound.ingest(data)` | loading nested data |
-| `bound.ingestNormalized(payload)` | loading data you normalized yourself |
+| `bound.ingestNormalized(payload)` | loading data you normalized yourself. Literal notation only |
 | `bound.normalize(data)` / `bound.denormalize(result, entities)` | nested to flat and back, without storing |
 
+`bound.graph` is the same with both: everything from [Load data](#load-data)
+on reads the same for a schema of either notation.
+
 Every bucket the root schema reaches is known to the adapter: with `[post]`
-above these are `posts`, `comments` and `users`. A bucket the schema does not
-describe is refused (see [Errors](#errors)).
+or `listOf(post)` above these are `posts`, `comments` and `users`. A bucket
+the schema does not describe is refused (see [Errors](#errors)).
 
 ## Load data
 
@@ -370,6 +579,10 @@ a list, load the new list or use `relationOps.removeIds`. To clear a field,
 load `null`.
 
 `crud.update` and `crud.upsert` follow the same rule.
+
+With a schema of the builder notation the rule is the same, but the call
+above does not compile: see
+[Load a part of an entity](#load-a-part-of-an-entity).
 
 ## Read in components
 
@@ -803,6 +1016,10 @@ const load = (wide: SchemaNode) => normalize(posts, wide);
 
 A helper of your own that takes a schema should therefore be generic:
 `<S extends SchemaNode>(schema: S) => …`, not `(schema: SchemaNode) => …`.
+
+### With a schema of the builder notation
+
+See [Name the types](#name-the-types).
 
 ### Interfaces and type aliases
 

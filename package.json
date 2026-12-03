@@ -44,6 +44,11 @@
       "import": "./dist/adapter/index.mjs",
       "require": "./dist/adapter/index.cjs"
     },
+    "./builder": {
+      "types": "./dist/builder/index.d.ts",
+      "import": "./dist/builder/index.mjs",
+      "require": "./dist/builder/index.cjs"
+    },
     "./package.json": "./package.json"
   },
   "files": [
