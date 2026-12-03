@@ -466,27 +466,6 @@ export type TreeBranch<Leaf> = TreeList<Leaf> | TreeFields<Leaf>;
  */
 export type Tree<Leaf> = Leaf | TreeBranch<Leaf>;
 
-/**
- * The node a tree has for one field.
- *
- * 1. `never` when the tree does not name the field.
- * 2. A union of trees is several trees for one place. Each of them is
- *    asked, and what they say is put together.
- *
- * Type parameters:
- * - `Fields`: an object of trees, or a union of such objects
- * - `Key`: the field
- *
- * Example:
- *   type Relations = { author: 'users'; comments: 'comments'[] };
- *
- *   type AtAuthor = NodeAt<Relations, 'author'>;     // => 'users'
- *   type AtTitle = NodeAt<Relations, 'title'>;       // => never
- *   type OfBoth = NodeAt<{} | Relations, 'author'>;  // => 'users'
- */
-type NodeAt<Fields, Key extends PropertyKey> =
-  Fields extends Record<Key, infer Node> ? Node : never;
-
 // ---------------------------------------------------------------------
 // Leaves
 //
@@ -529,9 +508,10 @@ type NodeAt<Fields, Key extends PropertyKey> =
 // 4. `LeavesOfBranch`: is the branch a list or an object? Both are
 //    gone into.
 //
-// One type reads the list:
+// Two types read the list:
 //
 // 5. `LeafPaths`: the paths to the leaves that count.
+// 6. `Projected`: a type, changed where the list has a swap.
 // ---------------------------------------------------------------------
 
 /**
@@ -557,10 +537,25 @@ type NodeAt<Fields, Key extends PropertyKey> =
  *   type Comment = LeafWithPath<['comments', number], 'comments'>;
  *   // => { path: ['comments', number]; leaf: 'comments' }
  */
-type LeafWithPath<Path extends readonly PropertyKey[], Leaf> = {
+export type LeafWithPath<Path extends readonly PropertyKey[], Leaf> = {
   path: Path;
   leaf: Leaf;
 };
+
+/**
+ * PathInList<Path>
+ * ----------------
+ * Whether a path goes through a list: `number` is one of its steps.
+ *
+ * Type parameters:
+ * - `Path`: the path
+ *
+ * Example:
+ *   type Comment = PathInList<['comments', number]>; // => true
+ *   type Owner = PathInList<['meta', 'owner']>;      // => false
+ */
+export type PathInList<Path extends readonly PropertyKey[]> =
+  number extends ArrayElement<Path> ? true : false;
 
 /**
  * LeavesOfBranch<Node, Leaf, Path>
@@ -657,8 +652,8 @@ type LeavesOfFields<Fields, Leaf, Path extends readonly PropertyKey[]> = {
  * (`LeafWithPath`).
  *
  * 1. It builds no result of its own. A type that reads the tree picks
- *    from this list what it needs, and needs no recursion for it
- *    (`LeafPaths`).
+ *    from this list what it needs, and does not go through the tree
+ *    again (`LeafPaths`, `Projected`).
  * 2. A leaf is found by its type (`Leaf`). So a leaf that is an object is
  *    not gone into.
  * 3. Lists and objects are gone into, to any depth.
@@ -689,7 +684,7 @@ type LeavesOfFields<Fields, Leaf, Path extends readonly PropertyKey[]> = {
  *   //  | LeafWithPath<['meta', 'owner'], 'users'>
  *   //  | LeafWithPath<['meta', 'topic'], 'tags'>
  */
-type Leaves<Fields, Leaf> = Fields extends unknown
+export type Leaves<Fields, Leaf> = Fields extends unknown
   ? LeavesOfFields<Fields, Leaf, []>
   : never;
 
@@ -802,10 +797,10 @@ export type LeafPaths<Fields, Leaf, Condition> = Fields extends unknown
 // ---------------------------------------------------------------------
 // Projection
 //
-// A projection reads a type along a tree and changes it at the places the
-// tree has a leaf for. The leaf says what the place becomes (`Swap`):
-// which part of the type is exchanged, and for what. Every other place
-// stays as it is.
+// A projection goes through a type and changes it where a list of leaves
+// has a swap for the path (`Leaves` of a tree of swaps). The swap
+// says what stands there afterwards (`Swap`): which part of the type is
+// exchanged, and for what. Everything else stays as it is.
 //
 // The example of this section: a post is stored with the ids of its
 // relations. The tree has a swap where a relation stands, and the id is
@@ -813,15 +808,19 @@ export type LeafPaths<Fields, Leaf, Condition> = Fields extends unknown
 //
 // These are types only. Nothing runs, and no data is read or changed.
 //
-// A tree is a leaf or a branch, and a branch is a list or an object. Each
-// type below asks one question:
+// The tree is not gone through here. That is done once, by `Leaves`.
+// What is gone through is the type: it is nested too, and each of its
+// fields is looked up in the list by its path. Each type below asks one
+// question:
 //
-// 1. `Projected`: does the tree have a node for this place? If not, the
-//    type stays.
-// 2. `ProjectedNode`: is the node a swap? Then the place is exchanged
-//    (`ProjectedLeaf`).
-// 3. `ProjectedBranch`: is the node a list (`ProjectedList`) or an object
-//    (`ProjectedFields`)?
+// 1. `ProjectedValue`: does a swap stand at this path? Then the type is
+//    exchanged (`ProjectedLeaf`).
+// 2. `ProjectedNonLeaf`: does the list have leaves further in than this
+//    path? If not, the type stays.
+// 3. `ProjectedBranch`: are they inside a list (`ProjectedList`), or
+//    behind a field (`ProjectedFields`)?
+//
+// `Projected` starts it, with the fields of the type at the top.
 // ---------------------------------------------------------------------
 
 /**
@@ -833,7 +832,8 @@ declare const SWAP: unique symbol;
 /**
  * Swap<From, To>
  * --------------
- * A leaf of the tree a type is projected along: what the place becomes.
+ * A leaf of the tree a type is projected with: what stands at its path
+ * afterwards.
  *
  * 1. The part of the type that is `From` is exchanged for `To`.
  * 2. What else the type allows stays: the `undefined` of an optional
@@ -849,10 +849,11 @@ declare const SWAP: unique symbol;
  *   // An id is exchanged for the user it points at.
  *   type ToUser = Swap<string, User>;
  *
- *   type Author = Projected<string, ToUser>;
- *   // => User
- *   type Reviewer = Projected<string | undefined, ToUser>;
- *   // => User | undefined
+ *   type Stored = { author: string; reviewer?: string };
+ *   type Relations = { author: ToUser; reviewer: ToUser };
+ *
+ *   type Linked = Projected<Stored, Leaves<Relations, ToUser>>;
+ *   // => { author: User; reviewer?: User | undefined }
  */
 export type Swap<From, To> = { readonly [SWAP]: { from: From; to: To } };
 
@@ -860,54 +861,157 @@ export type Swap<From, To> = { readonly [SWAP]: { from: From; to: To } };
 type ProjectedLeaf<Value, Leaf> =
   Leaf extends Swap<infer From, infer To> ? To | Exclude<Value, From> : Value;
 
-/** A list: every element of the type is read. */
-type ProjectedList<Value, List> = Value extends readonly (infer Item)[]
-  ? Projected<Item, ArrayElement<List>>[]
-  : Value;
+/**
+ * The swap the list has for one path; `never` when it has none.
+ *
+ * Type parameters:
+ * - `Swaps`: the list
+ * - `Path`: the path
+ *
+ * Example:
+ *   type Swaps =
+ *     | LeafWithPath<['author'], ToUser>
+ *     | LeafWithPath<['meta', 'owner'], ToUser>;
+ *
+ *   type AuthorSwap = SwapOfPath<Swaps, ['author']>; // => ToUser
+ *   type MetaSwap = SwapOfPath<Swaps, ['meta']>;     // => never
+ */
+type SwapOfPath<Swaps, Path extends readonly PropertyKey[]> = Swaps extends {
+  path: Path;
+  leaf: infer Leaf;
+}
+  ? Leaf
+  : never;
 
-/** One field of an object type, read along the node the tree has for it. */
-type ProjectedField<Value, Key extends keyof Value, Fields> = Projected<
-  Value[Key],
-  NodeAt<Fields, Key>
+/**
+ * The leaves inside the list that stands at one path. Their paths go on
+ * with the step `number`.
+ *
+ * Example:
+ *   type Swaps =
+ *     | LeafWithPath<['comments', number], ToComment>
+ *     | LeafWithPath<['meta', 'owner'], ToUser>;
+ *
+ *   type InComments = LeavesInList<Swaps, ['comments']>;
+ *   // => LeafWithPath<['comments', number], ToComment>
+ *   type InMeta = LeavesInList<Swaps, ['meta']>; // => never
+ */
+type LeavesInList<Swaps, Path extends readonly PropertyKey[]> = Extract<
+  Swaps,
+  { path: readonly [...Path, number, ...PropertyKey[]] }
 >;
 
 /**
- * An object: every field of the type is read.
+ * The leaves further in than one path: behind a field of the object that
+ * stands there, or inside the list that stands there. Their paths go on
+ * with at least one more step.
  *
- * 1. A field the tree does not name stays.
+ * Example:
+ *   type Swaps =
+ *     | LeafWithPath<['author'], ToUser>
+ *     | LeafWithPath<['comments', number], ToComment>
+ *     | LeafWithPath<['meta', 'owner'], ToUser>;
+ *
+ *   type InMeta = InnerLeaves<Swaps, ['meta']>;
+ *   // => LeafWithPath<['meta', 'owner'], ToUser>
+ *   type InComments = InnerLeaves<Swaps, ['comments']>;
+ *   // => LeafWithPath<['comments', number], ToComment>
+ *   type InAuthor = InnerLeaves<Swaps, ['author']>; // => never
+ */
+type InnerLeaves<Swaps, Path extends readonly PropertyKey[]> = Extract<
+  Swaps,
+  { path: readonly [...Path, PropertyKey, ...PropertyKey[]] }
+>;
+
+/**
+ * A list: every element of the type is read. The path of an element is
+ * the path of the list and the step `number`.
+ */
+type ProjectedList<
+  Value,
+  Swaps,
+  Path extends readonly PropertyKey[]
+> = Value extends readonly (infer Item)[]
+  ? ProjectedValue<Item, Swaps, [...Path, number]>[]
+  : Value;
+
+/**
+ * An object: every field of the type is read, at its path.
+ *
+ * 1. A field the list has nothing for stays.
  * 2. A type that is no object stays.
  * 3. The question is asked so that an editor shows the result written
  *    out, field by field. Without it the result is shown under the name
  *    of this type.
- */
-type ProjectedFields<Value, Fields> = Value extends object
-  ? { [Key in keyof Value]: ProjectedField<Value, Key, Fields> }
-  : Value;
-
-/** A branch: a list (`ProjectedList`), or an object (`ProjectedFields`). */
-type ProjectedBranch<Value, Branch> = [Branch] extends [UnknownArray]
-  ? ProjectedList<Value, Branch>
-  : ProjectedFields<Value, Branch>;
-
-/** A node: a swap (`ProjectedLeaf`), or a branch. */
-type ProjectedNode<Value, Node> = [Node] extends [Swap<unknown, unknown>]
-  ? ProjectedLeaf<Value, Node>
-  : ProjectedBranch<Value, Node>;
-
-/**
- * Projected<Value, Node>
- * ----------------------
- * A type, read along a tree of swaps (`Tree<Swap>`). A place the tree
- * has a swap for is exchanged, and every other place stays as it is.
- *
- * 1. No node: the tree says nothing about this place. The type stays.
- * 2. A node: it is a swap or a branch, see `ProjectedNode`.
- * 3. A union of nodes is several trees for one place. It is taken as a
- *    whole, not member by member.
  *
  * Type parameters:
  * - `Value`: the type that is read
- * - `Node`: the tree, or the node of this place; `never` for none
+ * - `Swaps`: the list
+ * - `Path`: the path to the object: empty at the top, `['meta']` inside
+ *   `meta`. The path of a field is this path and the name of the field.
+ */
+type ProjectedFields<
+  Value,
+  Swaps,
+  Path extends readonly PropertyKey[]
+> = Value extends object
+  ? {
+      [Key in keyof Value]: ProjectedValue<
+        Value[Key],
+        Swaps,
+        [...Path, Key & string]
+      >;
+    }
+  : Value;
+
+/**
+ * A branch: its leaves are inside a list (`ProjectedList`), or behind a
+ * field (`ProjectedFields`).
+ */
+type ProjectedBranch<Value, Swaps, Path extends readonly PropertyKey[]> = [
+  LeavesInList<Swaps, Path>
+] extends [never]
+  ? ProjectedFields<Value, Swaps, Path>
+  : ProjectedList<Value, Swaps, Path>;
+
+/**
+ * No swap at this path, so the type is no leaf. If the list has no
+ * leaves further in either, the type stays. Otherwise it is a branch and
+ * is read on, with the leaves further in only (`InnerLeaves`).
+ */
+type ProjectedNonLeaf<Value, Swaps, Path extends readonly PropertyKey[]> = [
+  InnerLeaves<Swaps, Path>
+] extends [never]
+  ? Value
+  : ProjectedBranch<Value, InnerLeaves<Swaps, Path>, Path>;
+
+/**
+ * The type at one path: a swap stands there (`ProjectedLeaf`), or it does
+ * not (`ProjectedNonLeaf`).
+ */
+type ProjectedValue<Value, Swaps, Path extends readonly PropertyKey[]> = [
+  SwapOfPath<Swaps, Path>
+] extends [never]
+  ? ProjectedNonLeaf<Value, Swaps, Path>
+  : ProjectedLeaf<Value, SwapOfPath<Swaps, Path>>;
+
+/**
+ * Projected<Value, Swaps>
+ * -----------------------
+ * A type, changed where a list of swaps has a swap for the path. Every
+ * other part of the type stays as it is.
+ *
+ * 1. The list is the leaves of a tree of swaps (`Leaves`). The tree
+ *    itself is not read here.
+ * 2. The type is read field by field, each field at its path
+ *    (`ProjectedValue`).
+ * 3. An empty list: no field is exchanged, and the type is the same as
+ *    before.
+ *
+ * Type parameters:
+ * - `Value`: the type that is read, an object type
+ * - `Swaps`: the swaps with their paths, a union of `LeafWithPath`;
+ *   `never` for none
  *
  * Example:
  *   type User = { id: string; name: string };
@@ -935,44 +1039,46 @@ type ProjectedNode<Value, Node> = [Node] extends [Swap<unknown, unknown>]
  *     meta: { owner: ToUser };
  *   };
  *
- *   type Post = Projected<StoredPost, Relations>;
+ *   type Post = Projected<
+ *     StoredPost,
+ *     Leaves<Relations, ToUser | ToComment>
+ *   >;
  *
- * The three side by side. A line the tree has a swap on is exchanged, and
- * a line the tree leaves empty stays:
+ * The list of swaps, `Leaves<Relations, ToUser | ToComment>`:
  *
- *   StoredPost             Relations                Post
- *   {                      {                        {
- *     id: string;                                     id: string;
- *     title: string;                                  title: string;
- *     author: string;        author: ToUser;          author: User;
- *     reviewer?: string;     reviewer: ToUser;        reviewer?: User;
- *     comments: string[];    comments: ToComment[];   comments: Comment[];
- *     meta: {                meta: {                  meta: {
- *       owner: string;         owner: ToUser;           owner: User;
- *       words: number;                                  words: number;
- *     };                     };                       };
- *   }                      }                        }
+ *   path                    leaf
+ *   ['author']              ToUser
+ *   ['reviewer']            ToUser
+ *   ['comments', number]    ToComment
+ *   ['meta', 'owner']       ToUser
  *
- * At each place the tree has one of four things:
+ * The stored post and the result side by side. A line the list has a
+ * swap for is exchanged, and every other line stays:
  *
- *   // 1. Nothing (`id`, `title`, `words`): the type stays.
- *   type Title = Projected<string, never>; // => string
+ *   StoredPost             path in the list      Post
+ *   {                                            {
+ *     id: string;                                  id: string;
+ *     title: string;                               title: string;
+ *     author: string;      ['author']              author: User;
+ *     reviewer?: string;   ['reviewer']            reviewer?: User;
+ *     comments: string[];  ['comments', number]    comments: Comment[];
+ *     meta: {                                      meta: {
+ *       owner: string;     ['meta', 'owner']         owner: User;
+ *       words: number;                               words: number;
+ *     };                                           };
+ *   }                                            }
  *
- *   // 2. A swap (`author`, `owner`): the id is exchanged. What else the
- *   //    type allows stays (`reviewer`).
- *   type Author = Projected<string, ToUser>; // => User
- *   type Reviewer = Projected<string | undefined, ToUser>;
- *   // => User | undefined
+ * At each path the list has one of three things:
  *
- *   // 3. A list (`comments`): element by element, each element as in 2.
- *   type Comments = Projected<string[], ToComment[]>; // => Comment[]
+ *   // 1. Nothing (`id`, `title`, `meta.words`): the type stays.
  *
- *   // 4. An object (the post, `meta`): field by field, each field as in
- *   //    1 to 4.
+ *   // 2. A swap (`author`, `meta.owner`): the id is exchanged. What
+ *   //    else the type allows stays (`reviewer`: `User | undefined`).
+ *
+ *   // 3. Leaves further in (`comments`, `meta`): a list is read element
+ *   //    by element, an object field by field, each as in 1 to 3.
  */
-export type Projected<Value, Node> = [Node] extends [never]
-  ? Value
-  : ProjectedNode<Value, Node>;
+export type Projected<Value, Swaps> = ProjectedFields<Value, Swaps, []>;
 
 /**
  * Names the kind of a value for an error message.
