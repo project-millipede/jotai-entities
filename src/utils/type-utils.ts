@@ -1,4 +1,4 @@
-import type { ArrayElement, UnknownArray } from 'type-fest';
+import type { ArrayElement, Join, UnknownArray } from 'type-fest';
 
 /**
  * Narrow `keyof TObject` down to *only string keys*.
@@ -311,6 +311,318 @@ export type Tree<Leaf> = Leaf | TreeBranch<Leaf>;
  */
 type NodeAt<Fields, Key extends PropertyKey> =
   Fields extends Record<Key, infer Node> ? Node : never;
+
+// ---------------------------------------------------------------------
+// Leaves
+//
+// A recursion over a tree that builds no result of its own. It lists the
+// leaves of the tree, each with the path that leads to it. What is made
+// of that list is said by the type that reads it, and that type needs no
+// recursion.
+//
+// A path is the list of the steps that lead to a leaf, in order. The step
+// into an object is the name of the field. The step into a list is
+// `number`: any element of the list.
+//
+// The example of this section: where the relations of a post stand, each
+// leaf naming the bucket its relation leads to.
+//
+//   type Bucket = 'users' | 'comments' | 'tags';
+//
+//   type Relations = {
+//     author: 'users';
+//     comments: 'comments'[];
+//     meta: { owner: 'users'; topic: 'tags' };
+//   };
+//
+// The list of its leaves:
+//
+//   path                    leaf
+//   ['author']              'users'
+//   ['comments', number]    'comments'
+//   ['meta', 'owner']       'users'
+//   ['meta', 'topic']       'tags'
+//
+// These are types only. Nothing runs, and no data is read or changed.
+//
+// The types call each other in a circle, once for every list and every
+// object of the tree. Each of them asks one question:
+//
+// 1. `Leaves`: one tree, or several?
+// 2. `LeavesOfFields`: what do all fields of an object give?
+// 3. `LeavesOfTree`: is this tree a leaf? Then it is the only one.
+// 4. `LeavesOfBranch`: is the branch a list or an object? Both are
+//    gone into.
+//
+// One type reads the list:
+//
+// 5. `LeafPaths`: the paths to the leaves that count.
+// ---------------------------------------------------------------------
+
+/**
+ * LeafWithPath<Path, Leaf>
+ * ------------------------
+ * One leaf of a tree, with the path that leads to it.
+ *
+ * 1. `path` is the steps to the leaf, in order: the name of a field for
+ *    an object, `number` for a list.
+ * 2. A path of names only leads to one leaf. A path with `number` in it
+ *    leads to one leaf per element of the list.
+ *
+ * Type parameters:
+ * - `Path`: the path to the leaf
+ * - `Leaf`: the leaf
+ *
+ * Example:
+ *   // The owner in `meta: { owner: 'users' }`.
+ *   type Owner = LeafWithPath<['meta', 'owner'], 'users'>;
+ *   // => { path: ['meta', 'owner']; leaf: 'users' }
+ *
+ *   // A comment in `comments: 'comments'[]`.
+ *   type Comment = LeafWithPath<['comments', number], 'comments'>;
+ *   // => { path: ['comments', number]; leaf: 'comments' }
+ */
+type LeafWithPath<Path extends readonly PropertyKey[], Leaf> = {
+  path: Path;
+  leaf: Leaf;
+};
+
+/**
+ * LeavesOfBranch<Node, Leaf, Path>
+ * --------------------------------
+ * The leaves of a branch of the tree (`TreeBranch`): a list or an
+ * object, and both are gone into.
+ *
+ * 1. A list: the leaves of its element. The path gets the step `number`.
+ * 2. An object: the leaves of its fields. The path gets the name of each
+ *    field (`LeavesOfFields`).
+ *
+ * Type parameters:
+ * - `Node`: the list or the object
+ * - `Leaf`: the type of a leaf
+ * - `Path`: the path to the node
+ *
+ * Example:
+ *   type Comments = LeavesOfBranch<'comments'[], Bucket, ['comments']>;
+ *   // => LeafWithPath<['comments', number], 'comments'>
+ *
+ *   type Meta = LeavesOfBranch<
+ *     { owner: 'users'; topic: 'tags' },
+ *     Bucket,
+ *     ['meta']
+ *   >;
+ *   // => LeafWithPath<['meta', 'owner'], 'users'>
+ *   //  | LeafWithPath<['meta', 'topic'], 'tags'>
+ */
+type LeavesOfBranch<
+  Node,
+  Leaf,
+  Path extends readonly PropertyKey[]
+> = Node extends UnknownArray
+  ? LeavesOfTree<ArrayElement<Node>, Leaf, [...Path, number]>
+  : LeavesOfFields<Node, Leaf, Path>;
+
+/**
+ * LeavesOfTree<Node, Leaf, Path>
+ * ------------------------------
+ * The leaves of one tree. A tree is a leaf or a branch (`Tree`): a leaf
+ * gives itself, a branch gives the leaves inside it
+ * (`LeavesOfBranch`).
+ *
+ * Type parameters:
+ * - `Node`: the tree
+ * - `Leaf`: the type of a leaf
+ * - `Path`: the path to the node
+ *
+ * Example:
+ *   type Author = LeavesOfTree<'users', Bucket, ['author']>;
+ *   // => LeafWithPath<['author'], 'users'>
+ */
+type LeavesOfTree<
+  Node,
+  Leaf,
+  Path extends readonly PropertyKey[]
+> = Node extends Leaf
+  ? LeafWithPath<Path, Node>
+  : LeavesOfBranch<Node, Leaf, Path>;
+
+/**
+ * LeavesOfFields<Fields, Leaf, Path>
+ * ----------------------------------
+ * The leaves of an object of the tree: what every field gives, all of
+ * them together.
+ *
+ * Type parameters:
+ * - `Fields`: the object; its fields are trees
+ * - `Leaf`: the type of a leaf
+ * - `Path`: the path to the object: empty at the top, `['meta']` inside
+ *   `meta`. The path of a field is this path and the name of the field.
+ *
+ * Example:
+ *   type InMeta = LeavesOfFields<
+ *     { owner: 'users'; topic: 'tags' },
+ *     Bucket,
+ *     ['meta']
+ *   >;
+ *   // => LeafWithPath<['meta', 'owner'], 'users'>
+ *   //  | LeafWithPath<['meta', 'topic'], 'tags'>
+ */
+type LeavesOfFields<Fields, Leaf, Path extends readonly PropertyKey[]> = {
+  [Field in keyof Fields & string]: LeavesOfTree<
+    Fields[Field],
+    Leaf,
+    [...Path, Field]
+  >;
+}[keyof Fields & string];
+
+/**
+ * Leaves<Fields, Leaf>
+ * --------------------
+ * The leaves of a tree, each with the path that leads to it
+ * (`LeafWithPath`).
+ *
+ * 1. It builds no result of its own. A type that reads the tree picks
+ *    from this list what it needs, and needs no recursion for it
+ *    (`LeafPaths`).
+ * 2. A leaf is found by its type (`Leaf`). So a leaf that is an object is
+ *    not gone into.
+ * 3. Lists and objects are gone into, to any depth.
+ * 4. A union of trees is several trees. The leaves of all of them are
+ *    the result.
+ * 5. The tree has to name its fields. A tree that is only known as "some
+ *    tree" (`TreeFields<Leaf>`) has no list of leaves, and a type that
+ *    reads the list asks for that first.
+ *
+ * Type parameters:
+ * - `Fields`: the tree, an object of trees, or a union of such objects
+ * - `Leaf`: the type of a leaf
+ *
+ * Example:
+ *   type Bucket = 'users' | 'comments' | 'tags';
+ *
+ *   // Where the relations of a post stand. A leaf names the bucket its
+ *   // relation leads to.
+ *   type Relations = {
+ *     author: 'users';
+ *     comments: 'comments'[];
+ *     meta: { owner: 'users'; topic: 'tags' };
+ *   };
+ *
+ *   type PostLeaves = Leaves<Relations, Bucket>;
+ *   // => LeafWithPath<['author'], 'users'>
+ *   //  | LeafWithPath<['comments', number], 'comments'>
+ *   //  | LeafWithPath<['meta', 'owner'], 'users'>
+ *   //  | LeafWithPath<['meta', 'topic'], 'tags'>
+ */
+type Leaves<Fields, Leaf> = Fields extends unknown
+  ? LeavesOfFields<Fields, Leaf, []>
+  : never;
+
+/**
+ * PathOfLeaf<OneLeaf, Condition>
+ * ------------------------------
+ * The path one leaf of the list gives, written as one string: the names
+ * of its path, joined with dots.
+ *
+ * 1. A leaf that does not count gives nothing.
+ * 2. A leaf inside a list gives nothing. Its path has the step `number`
+ *    and is not made of names only.
+ * 3. The names are joined by `Join` of type-fest.
+ *
+ * Type parameters:
+ * - `OneLeaf`: the leaf with its path, or a union of them; each is asked
+ *   by itself
+ * - `Condition`: the type a leaf has to be to count
+ *
+ * Example:
+ *   type Owner = PathOfLeaf<LeafWithPath<['meta', 'owner'], 'users'>, 'users'>;
+ *   // => 'meta.owner'
+ *
+ *   // Not a leaf that counts.
+ *   type Topic = PathOfLeaf<LeafWithPath<['meta', 'topic'], 'tags'>, 'users'>;
+ *   // => never
+ *
+ *   // Inside a list.
+ *   type Comments = PathOfLeaf<
+ *     LeafWithPath<['comments', number], 'comments'>,
+ *     'comments'
+ *   >;
+ *   // => never
+ */
+type PathOfLeaf<OneLeaf, Condition> =
+  OneLeaf extends LeafWithPath<infer Path extends readonly string[], Condition>
+    ? Join<Path, '.'>
+    : never;
+
+/**
+ * LeafPathsOfFields<Fields, Leaf, Condition>
+ * ------------------------------------------
+ * The paths of one tree.
+ *
+ * 1. A tree that is only known as "some tree" has no finite list of
+ *    fields, so any path may be one: `string`.
+ * 2. Every other tree has a list of leaves (`Leaves`), and each
+ *    leaf is asked for its path (`PathOfLeaf`).
+ *
+ * Type parameters:
+ * - `Fields`: the tree, an object of trees
+ * - `Leaf`: the type of a leaf
+ * - `Condition`: the type a leaf has to be to count
+ *
+ * Example:
+ *   type None = LeafPathsOfFields<{}, Bucket, Bucket>; // => never
+ *   type Any = LeafPathsOfFields<TreeFields<Bucket>, Bucket, Bucket>;
+ *   // => string
+ */
+type LeafPathsOfFields<Fields, Leaf, Condition> = string extends keyof Fields
+  ? string
+  : PathOfLeaf<Leaves<Fields, Leaf>, Condition>;
+
+/**
+ * LeafPaths<Fields, Leaf, Condition>
+ * ----------------------------------
+ * The paths to the leaves of a tree that count: for each of them the
+ * names of the fields that lead to it, joined with dots.
+ *
+ * 1. It is read off the list of leaves (`Leaves`) and has no
+ *    recursion of its own.
+ * 2. Which of the leaves count (`Condition`) is said apart from what a
+ *    leaf is (`Leaf`). So a leaf that does not count is still known as a
+ *    leaf and is not gone into.
+ * 3. A leaf inside a list has no path here. A path leads to one leaf, and
+ *    inside a list there is one leaf per element (`PathOfLeaf`).
+ * 4. A union of trees is several trees. The paths of all of them are the
+ *    result.
+ *
+ * Type parameters:
+ * - `Fields`: the tree, an object of trees, or a union of such objects
+ * - `Leaf`: the type of a leaf
+ * - `Condition`: the type a leaf has to be to count, a part of `Leaf`
+ *
+ * Example:
+ *   type Bucket = 'users' | 'comments' | 'tags';
+ *
+ *   type Relations = {
+ *     author: 'users';
+ *     comments: 'comments'[];
+ *     meta: { owner: 'users'; topic: 'tags' };
+ *   };
+ *
+ *   // The paths to every leaf. `comments` is a list: no path.
+ *   type All = LeafPaths<Relations, Bucket, Bucket>;
+ *   // => 'author' | 'meta.owner' | 'meta.topic'
+ *
+ *   // The paths to the leaves that lead to users.
+ *   type ToUsers = LeafPaths<Relations, Bucket, 'users'>;
+ *   // => 'author' | 'meta.owner'
+ *
+ *   // Two trees: the paths of both.
+ *   type OfBoth = LeafPaths<{ a: 'users' } | { b: 'users' }, Bucket, Bucket>;
+ *   // => 'a' | 'b'
+ */
+export type LeafPaths<Fields, Leaf, Condition> = Fields extends unknown
+  ? LeafPathsOfFields<Fields, Leaf, Condition>
+  : never;
 
 // ---------------------------------------------------------------------
 // Projection
