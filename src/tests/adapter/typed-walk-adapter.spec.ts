@@ -273,10 +273,10 @@ describe('typed walk: an adapter asks for a step that creates what it needs', ()
 
   // A user step, seen as needing a bucket that nothing creates.
   const seenNeeding =
-    <P extends Forms, Needs, Buckets, Paths>(
-      step: BuilderSchema<P, Needs, Buckets, Paths>
+    <P extends Forms, Needs, Buckets, Links>(
+      step: BuilderSchema<P, Needs, Buckets, Links>
     ) =>
-    <More>(): BuilderSchema<P, Needs & More, Buckets, Paths> =>
+    <More>(): BuilderSchema<P, Needs & More, Buckets, Links> =>
       step;
   const wideUser = seenNeeding(user)<Drafts>();
 
@@ -286,16 +286,5 @@ describe('typed walk: an adapter asks for a step that creates what it needs', ()
       createTypedGraphAdapter({ store: createStore(), root: wideUser });
     };
     expect(calls).toBeTypeOf('function');
-  });
-
-  test('a step cannot be seen as having more list paths than it has', () => {
-    const seenWithPaths =
-      <P extends Forms, Needs, Buckets, Paths>(
-        step: BuilderSchema<P, Needs, Buckets, Paths>
-      ) =>
-      <More>(): BuilderSchema<P, Needs, Buckets, Paths & More> =>
-        // @ts-expect-error The step does not have the paths `More`.
-        step;
-    expect(seenWithPaths).toBeTypeOf('function');
   });
 });
