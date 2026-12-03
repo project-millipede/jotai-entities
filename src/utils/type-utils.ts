@@ -213,6 +213,181 @@ export type SetFieldTypes<Base, NewTypes> = {
 };
 
 // ---------------------------------------------------------------------
+// Key records
+//
+// WARNING: finish first, read the results after.
+//
+// This section is about the work of the compiler, not about a result. A
+// type that breaks the rule below is still correct. Nothing reports it: no
+// error, no warning. Only the type check gets slower, a little more with
+// every function that is added.
+//
+// The problem, in general:
+//
+// 1. An object type can carry a calculation in its body: for every key,
+//    the value is worked out from a source.
+//
+//      type Values = { [Key in keyof Source]: Calculation<Source[Key]> };
+//
+// 2. A function can read such an object with a key that is a type
+//    parameter. Inside the function the key is not known.
+//
+//      declare function read<K extends keyof Values>(
+//        key: K,
+//        value: Values[K]
+//      ): void;
+//
+// 3. To say what `Values[K]` is, the compiler puts `K` into the body:
+//    `Calculation<Source[K]>`. The calculation runs on a key that is not
+//    known, and it runs again for every function that reads the object
+//    this way.
+//
+// The rule:
+//
+// 1. Work every value out first, each with its key known, and keep the
+//    results: one record per key (`KeyRecords`).
+// 2. Hand the records on, not the object. A reader with an open key
+//    looks its value up in them (`ValueOfKey`).
+// 3. No reader can break the rule. A union of records cannot be read
+//    directly: `Records[K]` is an error.
+//
+// Read directly, every function runs the calculation:
+//
+//    the calculation                  the object             a function <K>
+//           |                              |                        |
+//           |                              | readA: value of K?     |
+//           |                              |<-----------------------|
+//           |  K is put into the body      |                        |
+//           |<-----------------------------|                        |
+//           |  runs, key not known         |                        |
+//           |                              |                        |
+//           |                              | readB: value of K?     |
+//           |                              |<-----------------------|
+//           |  K is put into the body      |                        |
+//           |<-----------------------------|                        |
+//           |  runs again                  |                        |
+//
+// Kept as records, the calculation runs once and the functions look up:
+//
+//    the calculation                  the records            a function <K>
+//           |                              |                        |
+//           |  per key, key known          |                        |
+//           |----------------------------->|                        |
+//           |                              |                        |
+//           |                              | readA: value of K?     |
+//           |                              |<-----------------------|
+//           |                              | one look-up            |
+//           |                              |                        |
+//           |                              | readB: value of K?     |
+//           |                              |<-----------------------|
+//           |                              | one look-up            |
+//
+// The example of this section: two buckets and where their relations
+// stand. A list of bucket names is a list relation.
+//
+//   type Links = {
+//     posts: { author: 'users'; comments: 'comments'[] };
+//     users: {};
+//   };
+//
+//   // The calculation: the fields that hold a list.
+//   type ListFields<Fields> = {
+//     [Field in keyof Fields]: Fields[Field] extends readonly unknown[]
+//       ? Field
+//       : never;
+//   }[keyof Fields];
+//
+//   // An object with the calculation in its body.
+//   type ListFieldsByBucket = {
+//     [Bucket in keyof Links]: ListFields<Links[Bucket]>;
+//   };
+//   // => { posts: 'comments'; users: never }
+//
+//   // The same values, as records.
+//   type ListFieldRecords = KeyRecords<ListFieldsByBucket>;
+//   // => Record<'posts', 'comments'> | Record<'users', never>
+//
+// These are types only. Nothing runs, and no data is read or changed.
+// ---------------------------------------------------------------------
+
+/**
+ * KeyRecords<Source>
+ * ------------------
+ * The values of an object, worked out and kept as records with one key
+ * each.
+ *
+ * WARNING: an object that functions read with an open key is handed on as
+ * these records. The head of this section says why.
+ *
+ * 1. Each value is read with its key known (`Source[Key]`). A calculation
+ *    in the body of `Source` runs here, once per key.
+ * 2. Several keys give several records, as a union.
+ * 3. A value is read with `ValueOfKey`. A union of records cannot be read
+ *    directly: `Records[K]` is an error.
+ *
+ * Type parameters:
+ * - `Source`: an object type, with or without a calculation in its body
+ * - `Key`: the keys a record is made for; left out, all keys of `Source`
+ *
+ * Example outcomes:
+ * - `KeyRecords<ListFieldsByBucket>` ->
+ *   `Record<'posts', 'comments'> | Record<'users', never>`
+ * - `KeyRecords<ListFieldsByBucket, 'posts'>` ->
+ *   `Record<'posts', 'comments'>`
+ * - `KeyRecords<{ a: 1; b: 2 }>` -> `Record<'a', 1> | Record<'b', 2>`
+ * - `KeyRecords<Record<string, string>>` -> `Record<string, string>`
+ * - `KeyRecords<{}>` -> `never`
+ */
+export type KeyRecords<
+  Source,
+  Key extends keyof Source = keyof Source
+> = Key extends unknown ? Record<Key, Source[Key]> : never;
+
+/**
+ * ValueOfKey<Records, Key>
+ * ------------------------
+ * The value that records hold for one key.
+ *
+ * 1. It is one look-up. No calculation stands here, so it is the same
+ *    work with a key that is known and with one that is not.
+ * 2. A key that no record has gives `never`.
+ *
+ * Type parameters:
+ * - `Records`: a union of records with one key each (`KeyRecords`)
+ * - `Key`: the key that is looked up
+ *
+ * Example:
+ * ```ts
+ * type ListFieldRecords = KeyRecords<ListFieldsByBucket>;
+ *
+ * declare function appendIds<K extends keyof ListFieldsByBucket>(
+ *   bucket: K,
+ *   field: ValueOfKey<ListFieldRecords, K>
+ * ): void;
+ *
+ * appendIds('posts', 'comments'); // accepted
+ * appendIds('posts', 'author'); // error: `author` holds one entity
+ * appendIds('users', 'comments'); // error: `users` has no list
+ * ```
+ *
+ * What the type of `field` is inside `appendIds`, where `K` is not known:
+ *
+ *   // the object, read directly
+ *   ListFieldsByBucket[K]            ->  ListFields<Links[K]>
+ *   // the records, looked up
+ *   ValueOfKey<ListFieldRecords, K>  ->  one look-up in the records
+ *   // the records, read directly
+ *   ListFieldRecords[K]              ->  error, `K` cannot index them
+ *
+ * Example outcomes:
+ * - `ValueOfKey<Record<'posts', 'comments'> | Record<'users', never>,
+ *   'posts'>` -> `'comments'`
+ * - `ValueOfKey<Record<'posts', 'comments'>, 'tags'>` -> `never`
+ */
+export type ValueOfKey<Records, Key extends PropertyKey> =
+  Records extends Record<Key, infer Value> ? Value : never;
+
+// ---------------------------------------------------------------------
 // Tree
 //
 // A tree of any depth with leaves of one type. A tree is a leaf or a

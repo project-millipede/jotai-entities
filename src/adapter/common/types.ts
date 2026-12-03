@@ -2,7 +2,13 @@ import type { Atom, createStore } from 'jotai/vanilla';
 import type { ArrayElement, UnknownArray } from 'type-fest';
 import type { RelationLink } from '../../normalizer';
 import type { PlanKind } from '../../normalizer/schema-plan';
-import type { KeysOfUnion, Projected, Swap } from '../../utils/type-utils';
+import type {
+  KeyRecords,
+  KeysOfUnion,
+  Projected,
+  Swap,
+  ValueOfKey
+} from '../../utils/type-utils';
 
 export type AdapterStore = Pick<
   ReturnType<typeof createStore>,
@@ -37,9 +43,19 @@ declare const RELATION_PATHS: unique symbol;
  *
  * The adapters build their bucket maps this way, from the schema they are
  * bound to, so the types claim exactly what the runtime enforces.
+ *
+ * The paths are kept as records, one per bucket (`KeyRecords`), and not as
+ * the object that is passed in. The functions that take a bucket and one
+ * of its paths (`appendIds<K>`, `relationIdListAtom<K>`) ask for the paths
+ * of a bucket that is not known yet. Read from the object, whatever stands
+ * in its body would run again in every one of them. See "Key records" in
+ * `utils/type-utils`.
+ *
+ *   // passed in: { posts: 'comments'; users: never }
+ *   // kept:      Record<'posts', 'comments'> | Record<'users', never>
  */
 export type WithRelationPaths<TPaths> = {
-  readonly [RELATION_PATHS]: TPaths;
+  readonly [RELATION_PATHS]: KeyRecords<TPaths>;
 };
 
 /**
@@ -51,14 +67,18 @@ export type WithRelationPaths<TPaths> = {
  * - Untagged bucket map: any `string`. This is the string-keyed map the
  *   runtime itself is typed with; which paths are relations is decided there
  *   by the schema at runtime, never read off an entity's field types.
+ *
+ * The paths of the bucket are looked up in the records the tag keeps
+ * (`ValueOfKey`); see `WithRelationPaths`. A bucket that no record names
+ * has no path.
  */
 export type BucketRelationPath<
   TBuckets extends EntityBucketMap,
   K extends BucketKey<TBuckets>
 > =
-  TBuckets extends WithRelationPaths<infer TPaths>
-    ? K extends keyof TPaths
-      ? Extract<TPaths[K], string>
+  TBuckets extends { readonly [RELATION_PATHS]: infer TPathRecords }
+    ? K extends KeysOfUnion<TPathRecords>
+      ? Extract<ValueOfKey<TPathRecords, K>, string>
       : never
     : string;
 
