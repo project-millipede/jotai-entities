@@ -468,9 +468,6 @@ The schema you bind an adapter to describes the data you will load:
 | `post` | `Post` | `string` |
 | `schema<Feed>().object({ feed: listOf(post), me: user })` | `{ feed: Post[]; me: User }`, declared as `Feed` | `{ feed: string[]; me: string }` |
 
-`bound.ingestPayload` is not there with a builder schema. Data you
-normalized yourself is loaded with `bound.graph.ingest.normalized(payload)`.
-
 ### What the compiler reports for a builder schema
 
 - **A relation of the wrong kind is refused at the first use**, not where
@@ -529,7 +526,7 @@ The call is shown with each notation:
 | --- | --- |
 | `bound.graph` | reading and writing: `selectors`, `crud`, `relationOps`, `query`, `ingest`, `debug` |
 | `bound.ingest(data)` | loading nested data |
-| `bound.ingestPayload(payload)` | loading data you normalized yourself. Literal notation only |
+| `bound.ingestPayload(payload)` | loading data you normalized yourself |
 | `bound.normalize(data)` / `bound.denormalize(result, entities)` | nested to flat and back, without storing |
 
 `bound.graph` is the same with both: everything from [Load data](#load-data)
