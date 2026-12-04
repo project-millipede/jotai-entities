@@ -325,7 +325,7 @@ type Post = {
 | a misspelt relation field | does not compile | is not reported |
 | a relation of the wrong kind | does not compile, at the schema | does not compile, at the first use |
 | a circle | `define`, before the first use | `entityWithSelf`, when the schema is created |
-| the data `ingest` and `normalize` take | any object, so a part of an entity can be loaded | the whole declared type; a part of an entity does not compile |
+| the data `normalize` takes when you call it on its own, from `jotai-entities` | any object | the whole declared type |
 | a bucket the schema does not have, as in `graph.query.bucket('drafts')` | compiles, and is a `TypeError` at run time | does not compile |
 | `denormalize` with an id that is not among the entities | `undefined` in its place | a `TypeError` |
 | the name of the bucket map, for `LinkedAtomOf` | `GraphBucketMapFromSchema<[typeof post]>` | none yet, see [Name the types](#name-the-types) |
@@ -388,9 +388,10 @@ The schema you bind an adapter to describes the data you will load:
 - **A mistake in the schema is refused where you write it.** A misspelt
   field (`{ autor: user }`) and a relation of the wrong kind
   (`{ author: [user] }`) do not compile.
-- **The data you load is not held against your type.** `ingest` and
-  `normalize` take any object, so a part of an entity can be loaded, see
-  [Loading the same entity again](#loading-the-same-entity-again).
+- **The data you load is held against your type.** `bound.ingest` and
+  `bound.normalize` ask for the whole declared type, see
+  [Load a part of an entity](#load-a-part-of-an-entity). Only `normalize`
+  called on its own, from `jotai-entities`, takes any object.
 - **A bucket the schema does not have compiles.** `graph.query.bucket('drafts')`
   is a `TypeError` at run time.
 
@@ -482,12 +483,11 @@ The schema you bind an adapter to describes the data you will load:
 
 ### Load a part of an entity
 
-`ingest` and `normalize` ask for the whole declared type. A part of an
-entity is written through `crud`, which takes a part with either notation:
+With either notation, `ingest` and `normalize` of the adapter ask for the
+whole declared type. A part of an entity is written through `crud`:
 
 ```ts
-// Does not compile with a builder schema: `title`, `tags`, `author` and
-// `meta` are missing.
+// Does not compile: `title`, `tags`, `author` and `meta` are missing.
 bound.ingest([{ id: 'p1', comments: [] }]);
 
 // A part of an entity:
@@ -561,25 +561,23 @@ load wins:
 4. Plain nested objects are merged field by field.
 
 ```ts
-// stored: { id: 'p1', title: 'Post 1', comments: ['c1', 'c2'] }
+// stored: { id: 'p1', title: 'Post 1', comments: ['c1', 'c2'], … }
 
-bound.ingest([{ id: 'p1', comments: [{ id: 'c3', body: 'third' }] }]);
+bound.ingest([{ ...post1, title: 'Post 1, edited', comments: [comment3] }]);
 
-// stored: { id: 'p1', title: 'Post 1', comments: ['c3'] }
-// title:    not in the data, so it stays
-// comments: in the data, so the list is replaced
+// stored: { id: 'p1', title: 'Post 1, edited', comments: ['c3'], … }
+// title:    in the data, so it replaces the stored value
+// comments: in the data, so the list is replaced, not added to
 ```
 
-So a partial response is safe to load: it changes what it carries and leaves
-the rest. To add to a list, use `relationOps.appendIds`. To take an id out of
-a list, load the new list or use `relationOps.removeIds`. To clear a field,
-load `null`.
+Data can leave a field out only where your type marks it optional, as
+`replies` of a comment is. Such a field is kept. To add to a list, use
+`relationOps.appendIds`. To take an id out of a list, load the new list or
+use `relationOps.removeIds`. To clear a field, load `null`; the type of the
+field has to allow it.
 
-`crud.update` and `crud.upsert` follow the same rule.
-
-With a schema of the builder notation the rule is the same, but the call
-above does not compile: see
-[Load a part of an entity](#load-a-part-of-an-entity).
+`crud.update` and `crud.upsert` follow the same rule, and they take a part
+of an entity: see [Load a part of an entity](#load-a-part-of-an-entity).
 
 ## Read in components
 
