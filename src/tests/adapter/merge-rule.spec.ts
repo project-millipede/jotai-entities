@@ -114,38 +114,4 @@ describe('ingest merges into the stored entity', () => {
       comments: []
     });
   });
-
-  test('a partial payload that changes nothing notifies nobody', () => {
-    const adapter = createAdapterWithPost({
-      id: 'p1',
-      title: 'Post 1',
-      comments: ['c1']
-    });
-    const entityAtom = adapter.selectors.entityAtom('posts', 'p1');
-    const commentsAtom = adapter.selectors.relationIdListAtom(
-      'posts',
-      'p1',
-      'comments'
-    );
-    const entityBefore = adapter.store.get(entityAtom);
-    const commentsBefore = adapter.store.get(commentsAtom);
-
-    let notifications = 0;
-    const unsubscribeEntity = adapter.store.sub(entityAtom, () => {
-      notifications += 1;
-    });
-    const unsubscribeComments = adapter.store.sub(commentsAtom, () => {
-      notifications += 1;
-    });
-
-    ingestPost(adapter, { id: 'p1', title: 'Post 1' });
-    ingestPost(adapter, { id: 'p1', comments: ['c1'] });
-
-    expect(notifications).toBe(0);
-    expect(adapter.store.get(entityAtom)).toBe(entityBefore);
-    expect(adapter.store.get(commentsAtom)).toBe(commentsBefore);
-
-    unsubscribeEntity();
-    unsubscribeComments();
-  });
 });

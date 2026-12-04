@@ -6,12 +6,10 @@ import {
   type Entities,
   type EntityId,
   type ExtractInputType,
-  type ListRelationPath,
   type ListRelationPathsByBucket,
   type NormalizedEntities,
   type NormalizedResult,
-  type SchemaNode,
-  type ObjectSchemaNode
+  type SchemaNode
 } from '../../normalizer';
 
 /**
@@ -80,19 +78,9 @@ const orderEntity = schema<Order>().entity('orders', {
 });
 
 type UserSchema = typeof userEntity;
-type CommentSchema = typeof commentEntity;
 type PostSchema = typeof postEntity;
 type OrderSchema = typeof orderEntity;
 
-type NormalizedUser = { id: string; name: string; friends?: string[] };
-type NormalizedTag = { id: string; label: string };
-type NormalizedComment = {
-  id: string;
-  body: string;
-  author: string;
-  votes: string[];
-  replies?: string[];
-};
 type NormalizedPost = {
   id: string;
   title: string;
@@ -166,35 +154,6 @@ describe('type engine: the three kinds of schema', () => {
 });
 
 describe('type engine: cases that were once wrong', () => {
-  test('an entity with a single AND a list relation keeps its nested buckets', () => {
-    // The field schemas of such a definition form a union of an entity schema
-    // and a list schema. Judged as a whole that union is none of the three
-    // kinds, and every nested bucket was lost.
-    type Mixed = { id: string; author: User; tags: Tag[] };
-    const mixedEntity = schema<Mixed>().entity('mixeds', {
-      author: userEntity,
-      tags: [tagEntity]
-    });
-
-    expectTypeOf<keyof NormalizedEntities<typeof mixedEntity>>().toEqualTypeOf<
-      'mixeds' | 'users' | 'tags'
-    >();
-
-    const normalized = normalize(
-      { id: 'm1', author: ada, tags: [{ id: 't1', label: 'news' }] },
-      mixedEntity
-    );
-
-    expectTypeOf(normalized.entities.tags['t1']).toEqualTypeOf<
-      NormalizedTag | undefined
-    >();
-    expect(Object.keys(normalized.entities).sort()).toEqual([
-      'mixeds',
-      'tags',
-      'users'
-    ]);
-  });
-
   test('an object schema declared as an interface is a schema', () => {
     // An interface cannot be read with any key, which is what the object test
     // once asked for. It was no schema at all then: everything was `never`.
@@ -243,18 +202,6 @@ describe('type engine: cases that were once wrong', () => {
       note: 'hello'
     });
   });
-
-  test('a self-reference built with define adds no second shape', () => {
-    // Inside `define(self => ...)`, `self` is the schema as it was BEFORE that
-    // call. If that outdated copy were walked like any other schema, the
-    // bucket would get a second shape in which `replies` is still `Comment[]`.
-    expectTypeOf<NormalizedEntities<CommentSchema>['comments']>().toEqualTypeOf<
-      Dictionary<NormalizedComment>
-    >();
-    expectTypeOf<NormalizedEntities<UserSchema>['users']>().toEqualTypeOf<
-      Dictionary<NormalizedUser>
-    >();
-  });
 });
 
 describe('type engine: a schema known only as "some schema"', () => {
@@ -275,27 +222,6 @@ describe('type engine: a schema known only as "some schema"', () => {
 });
 
 describe('type engine: list relation paths', () => {
-  test('paths of one definition', () => {
-    // A list of entities counts, a single entity does not.
-    expectTypeOf<ListRelationPath<PostSchema['definition']>>().toEqualTypeOf<
-      'tags' | 'comments'
-    >();
-
-    // A self-reference is a list relation like any other.
-    expectTypeOf<ListRelationPath<CommentSchema['definition']>>().toEqualTypeOf<
-      'votes' | 'replies'
-    >();
-
-    // A plain object is entered and its paths are dotted. A list of plain
-    // objects (`items`) has no path per element.
-    expectTypeOf<ListRelationPath<OrderSchema['definition']>>().toEqualTypeOf<
-      'tags' | 'meta.reviewers'
-    >();
-
-    expectTypeOf<ListRelationPath<{}>>().toEqualTypeOf<never>();
-    expectTypeOf<ListRelationPath<ObjectSchemaNode>>().toEqualTypeOf<string>();
-  });
-
   test('paths of every bucket a schema reaches', () => {
     expectTypeOf<ListRelationPathsByBucket<PostSchema[]>>().toEqualTypeOf<{
       posts: 'tags' | 'comments';

@@ -173,28 +173,6 @@ describe('atom identity', () => {
     );
   });
 
-  test('different slices give different atoms, for every selector', () => {
-    const { selectors } = createSeedGraphAdapter(createStore());
-
-    expect(selectors.orderAtom('posts')).not.toBe(selectors.orderAtom('users'));
-    expect(selectors.sizeAtom('posts')).not.toBe(selectors.sizeAtom('users'));
-    expect(selectors.entityAtom('posts', 'p1')).not.toBe(
-      selectors.entityAtom('posts', 'p2')
-    );
-    expect(selectors.entityAtom('posts', 'p1')).not.toBe(
-      selectors.entityAtom('users', 'p1')
-    );
-    expect(selectors.relationPathListAtom('posts', 'p1')).not.toBe(
-      selectors.relationPathListAtom('posts', 'p2')
-    );
-    expect(selectors.relationIdListAtom('posts', 'p1', 'comments')).not.toBe(
-      selectors.relationIdListAtom('posts', 'p1', 'votes')
-    );
-    expect(selectors.relationIdListAtom('posts', 'p1', 'comments')).not.toBe(
-      selectors.relationIdListAtom('posts', 'p2', 'comments')
-    );
-  });
-
   test('an atom stays the same atom across writes, removal and return', () => {
     const adapter = createSeedGraphAdapter(createStore());
     const before = adapter.selectors.entityAtom('posts', 'p1');

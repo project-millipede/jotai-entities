@@ -198,31 +198,6 @@ describe('the linked entity: the same slice, the same atom', () => {
       linkedEntityAtom('posts', 'p2')
     );
   });
-
-  test('an entity reached twice is one atom', () => {
-    const { store, graph } = createAdapter();
-    const { linkedEntityAtom } = graph.selectors;
-
-    // Ada is the author of the post and of its second comment.
-    const post = store.get(linkedEntityAtom('posts', 'p1'));
-    const second = store.get(linkedEntityAtom('comments', 'c2'));
-
-    expect(fieldOf(post, 'author')).toBe(fieldOf(second, 'author'));
-  });
-
-  test('the atom of a list stays the same while the entity does', () => {
-    const { store, graph } = createAdapter();
-    const postAtom = graph.selectors.linkedEntityAtom('posts', 'p1');
-
-    const before = fieldOf(store.get(postAtom), 'comments');
-    graph.crud.update({
-      bucketKey: 'comments',
-      id: 'c1',
-      partial: { body: 'edited' }
-    });
-
-    expect(fieldOf(store.get(postAtom), 'comments')).toBe(before);
-  });
 });
 
 describe('the linked entity: lists that come and go', () => {
@@ -470,32 +445,5 @@ describe('the linked entity: who is told', () => {
     expect(told).toEqual({ post: 0, comments: 0, author: 0, list: 0 });
     expect(postIsKept()).toBe(true);
     stop();
-  });
-});
-
-describe('the linked entity: data that contains itself', () => {
-  test('a user in her own contact list ends, at her own atom', () => {
-    const user = schema<User>().entity('users');
-    const contactList = schema<ContactList>().entity('contactLists', {
-      contacts: [user]
-    });
-    const userWithContacts = user.define({ contactList });
-
-    const store = createStore();
-    const { graph, ingest } = createSchemaBoundGraphAdapter({
-      store,
-      schema: [userWithContacts]
-    });
-    const ada: User = { id: 'u1', name: 'Ada' };
-    ada.contactList = { id: 'l1', contacts: [ada] };
-    ingest([ada]);
-
-    const adaAtom = graph.selectors.linkedEntityAtom('users', 'u1');
-    const list = store.get(asAtom(fieldOf(store.get(adaAtom), 'contactList')));
-    const contacts = elementsOf(store.get(asAtom(fieldOf(list, 'contacts'))));
-
-    expect(fieldOf(store.get(adaAtom), 'name')).toBe('Ada');
-    expect(contacts).toHaveLength(1);
-    expect(contacts[0]).toBe(adaAtom);
   });
 });

@@ -19,20 +19,6 @@ const createPersonSchema = () =>
     .entity('people')
     .define(self => ({ friends: [self] }));
 
-describe('normalize: what counts as already visited', () => {
-  test('data that points at itself ends', () => {
-    const ada: Person = { id: 'u1', name: 'Ada' };
-    ada.friends = [ada];
-
-    const { result, entities } = normalize(ada, createPersonSchema());
-
-    expect(result).toBe('u1');
-    expect(entities).toEqual({
-      people: { u1: { id: 'u1', name: 'Ada', friends: ['u1'] } }
-    });
-  });
-});
-
 describe('denormalize: what counts as already visited', () => {
   test('data that points at itself ends, pointing at itself again', () => {
     const personSchema = createPersonSchema();

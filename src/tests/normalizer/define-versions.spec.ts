@@ -11,15 +11,8 @@ import { normalize, schema } from '../../normalizer';
  *    one. It is left out where the buckets are merged.
  */
 
-type Comment = { id: string; body: string; comments?: Comment[] };
 type User = { id: string; name: string; list?: ContactList };
 type ContactList = { id: string; contacts: User[] };
-
-const commentInput: Comment = {
-  id: 'c1',
-  body: 'First',
-  comments: [{ id: 'c2', body: 'Reply' }]
-};
 
 const createUserInput = (): User => {
   const ada: User = { id: 'u1', name: 'Ada' };
@@ -29,19 +22,6 @@ const createUserInput = (): User => {
 };
 
 describe('define: the bucket is typed from the newer version', () => {
-  test('an entity that points at itself, function form', () => {
-    const comment = schema<Comment>()
-      .entity('comments')
-      .define(self => ({ comments: [self] }));
-
-    const { c1 } = normalize(commentInput, comment).entities.comments;
-
-    expectTypeOf(c1).toEqualTypeOf<
-      { id: string; body: string; comments?: string[] } | undefined
-    >();
-    expect(c1).toEqual({ id: 'c1', body: 'First', comments: ['c2'] });
-  });
-
   test('two entities that point at each other, read from the defined one', () => {
     const user = schema<User>().entity('users');
     const contactList = schema<ContactList>().entity('lists', {

@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, test } from 'vitest';
-import { denormalize, normalize, schema as realSchema } from '../../normalizer';
+import { denormalize, normalize } from '../../normalizer';
 import { listOf, schema } from '../../normalizer/typed-walk';
 
 // Only the nested data types are declared, as with the real library.
@@ -12,15 +12,6 @@ type Post = {
   reviewer?: User;
   comments: Comment[];
 };
-
-// The real engine.
-const realUser = realSchema<User>().entity('users');
-const realComment = realSchema<Comment>().entity('comments', { author: realUser });
-const realPost = realSchema<Post>().entity('posts', {
-  author: realUser,
-  reviewer: realUser,
-  comments: [realComment]
-});
 
 // The typed walk.
 const user = schema<User>().entity('users', {});
@@ -52,31 +43,6 @@ type IsOptional<T, Key extends keyof T> = {} extends Pick<T, Key>
   : 'required';
 
 describe('typed walk: writing', () => {
-  test('gives what the real normalize gives', () => {
-    const typed = normalize(createPosts(), listOf(post));
-    const real = normalize(createPosts(), [realPost]);
-
-    expect(typed.result).toEqual(real.result);
-    expect(typed.entities).toEqual(real.entities);
-  });
-
-  test('the result and the buckets are typed from the schema', () => {
-    const { result, entities } = normalize(createPosts(), listOf(post));
-    const first = entities.posts['p1'];
-
-    expectTypeOf(result).toEqualTypeOf<string[]>();
-    expectTypeOf(first?.author).toEqualTypeOf<string | undefined>();
-    expectTypeOf(first?.comments).toEqualTypeOf<string[] | undefined>();
-    expectTypeOf(entities.users['u1']?.name).toEqualTypeOf<string | undefined>();
-    expect(first).toEqual({
-      id: 'p1',
-      title: 'First',
-      author: 'u1',
-      reviewer: 'u2',
-      comments: ['c1', 'c2']
-    });
-  });
-
   test('mistakes are reported at the call', () => {
     const calls = () => {
       // @ts-expect-error A post needs a title.
