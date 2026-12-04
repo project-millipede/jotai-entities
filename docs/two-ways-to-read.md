@@ -30,7 +30,7 @@ Every code block below uses these types, these schemas and this data.
 ```ts
 import { atom, createStore } from 'jotai/vanilla';
 import { denormalize, schema } from 'jotai-entities';
-import { createSchemaBoundGraphAdapter } from 'jotai-entities/adapter';
+import { createGraphAdapter } from 'jotai-entities/adapter';
 
 type User = { id: string; name: string };
 type Comment = { id: string; body: string; author: User };
@@ -44,7 +44,7 @@ const post = schema<Post>().entity('posts', {
 });
 
 const store = createStore();
-const { graph, ingest } = createSchemaBoundGraphAdapter({
+const { graph, ingest } = createGraphAdapter({
   store,
   schema: [post]
 });

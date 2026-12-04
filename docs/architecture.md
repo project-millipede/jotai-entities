@@ -78,6 +78,11 @@ type GraphWriteContext = {
 
 ### The public entry
 
+`createGraphAdapter` (`core/graph-adapter.ts`) is what a caller uses. It
+makes no adapter itself: it looks at the notation of the schema and calls
+the function of that notation, `createSchemaBoundGraphAdapter` for the
+literal notation and `createTypedGraphAdapter` for the builder notation.
+
 `createSchemaBoundGraphAdapter` (`core/schema-bound.ts`) compiles the plan
 of its schema, which locks the schema (see
 [The schema plan](#the-schema-plan)), and calls

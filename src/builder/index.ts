@@ -6,8 +6,9 @@
  *    entry it imports from.
  * 2. `normalize` and `denormalize` are not exported from here. They
  *    take a schema of either notation and come from the package entry.
- * 3. The adapter for a builder schema, `createTypedGraphAdapter`, comes
- *    from the adapter entry. This entry needs no store.
+ * 3. The adapter for a builder schema is created with
+ *    `createGraphAdapter`, which comes from the adapter entry. This
+ *    entry needs no store.
  * 4. The types are the ones the declarations of `normalize` and
  *    `denormalize` name for a builder schema.
  *
