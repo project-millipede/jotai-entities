@@ -5,7 +5,7 @@ import {
   removeValueAtPath,
   splitEntityRecord
 } from './entity-store';
-import { assertDeclaredLists, assertIngestPayload } from './input-rules';
+import { assertIngestPayload } from './input-rules';
 import { applyNormalizedRelationOps } from './relation-store';
 import {
   declaredListRelationPaths,
@@ -419,12 +419,12 @@ export const ingestNormalizedPayload = (
  *    stored one, compared by content, keeps its reference. So a partial
  *    whose values are already stored, a list with the same ids included,
  *    writes nothing and notifies nobody.
- * 3. The merged record is checked before anything is written
- *    (`assertDeclaredLists`). A record that breaks the rule throws and leaves
- *    the store as it was, also when the entity would have been new.
+ * 3. The record of the patch is not checked here. The entry points check
+ *    its declared lists before they call this (`AssertEntityRecordFn`), so a
+ *    record that breaks the rule never reaches the store.
  * 4. An entity that is not stored yet starts as `{ id }`: the partial is
- *    merged into that record, and once the check has passed the entity is
- *    created with it. The creation alone does not count as a change: a
+ *    merged into that record, and the entity is created with it. The
+ *    creation alone does not count as a change: a
  *    partial that adds nothing to `{ id }` gives `false`, and the entity
  *    exists afterwards.
  * 5. The merge itself is `mergeEntityRecord`. It works on the whole record:
@@ -437,8 +437,6 @@ export const ingestNormalizedPayload = (
  *   to merge in.
  * @returns `true` when a slice of the entity changed, `false` when every
  *   value of the partial was already stored.
- * @throws {TypeError} When a declared list relation of the merged record is
- *   not a list of string ids.
  *
  * @example
  * // stored: posts/p1 = { id: 'p1', title: 'Post 1', comments: ['c1'] }
@@ -484,13 +482,10 @@ export const applyEntityMergePatch = (
     patch.bucketKey
   );
 
-  // Merged and checked before the first write: a record that breaks an input
-  // rule leaves nothing behind, not even a new entity that holds only its id.
   const stored = readStoredEntity(store, patch.bucketKey, patch.id);
   const start = startingSlices(stored, patch.id);
   const existingEntity = overlayRelations(start.fields, [...start.lists]);
   const mergedEntity = mergeEntityRecord(existingEntity, patch.partial);
-  assertDeclaredLists(patch.bucketKey, mergedEntity, declaredPaths);
 
   const { changed, write } = prepareEntityWrite(
     patch.id,
