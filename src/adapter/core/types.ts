@@ -9,8 +9,7 @@ import type {
   EntityBucketMap,
   EntityFieldsOf,
   EntityMergePatch,
-  LinkedEntityOf,
-  NormalizedPayload
+  LinkedEntityOf
 } from '../common/types';
 import type { EntityCrudUtils } from '../common/crud-utils';
 
@@ -400,10 +399,6 @@ export type GraphAdapterOptions = AdapterOptions;
 export type GraphAdapterMutationEvent = AdapterMutationEvent;
 
 export type GraphAdapterStore = AdapterStore;
-export type GraphNormalizedPayload<
-  TBuckets extends GraphBucketMap = GraphBucketMap,
-  TResult = unknown
-> = NormalizedPayload<TBuckets, TResult>;
 export type GraphRelationOpsPatch<
   TBuckets extends GraphBucketMap = GraphBucketMap,
   K extends GraphBucketKey<TBuckets> = GraphBucketKey<TBuckets>

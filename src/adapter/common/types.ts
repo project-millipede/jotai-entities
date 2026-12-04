@@ -440,30 +440,15 @@ export type BucketKey<TBuckets extends EntityBucketMap> = Extract<
   string
 >;
 
-export type BucketDictionary<TEntity extends EntityRecord> = Record<
-  string,
-  TEntity | undefined
->;
-
-export type NormalizedPayload<
-  TBuckets extends EntityBucketMap = EntityBucketMap,
-  TResult = unknown
-> = {
-  entities: Partial<{
-    [K in BucketKey<TBuckets>]: BucketDictionary<TBuckets[K]> | undefined;
-  }>;
-  result: TResult;
-};
-
 /**
  * What ingest requires of a payload at compile time: an object of buckets and
  * a result. Nothing more.
  *
  * Ingest does not trust the payload beyond that. Every bucket and every entity
  * is checked with a guard before it is stored, and anything that is not an
- * entity record is skipped. Declaring the input this loosely is what lets a
- * payload typed from a schema (`NormalizedData<I, S>`) and a payload typed from
- * a bucket map (`NormalizedPayload<TBuckets>`) both be passed in as they are.
+ * entity record is skipped. Declaring the input this loosely is what lets the
+ * payload of a literal schema (`NormalizedData<I, S>`) and the payload of a
+ * builder schema (`BuilderPayload`) both be passed in as they are.
  */
 export type IngestPayload = {
   entities: object;
