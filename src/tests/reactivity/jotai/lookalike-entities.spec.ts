@@ -19,17 +19,17 @@ const createLookalikeAdapter = () => {
   const tag = schema<Tag>().entity('tags');
   const left = schema<Item>().entity('a', { tags: [tag] });
   const right = schema<Item>().entity('a:b', { tags: [tag] });
-  const { graph } = createSchemaBoundGraphAdapter({
+  const { graph, ingestPayload } = createSchemaBoundGraphAdapter({
     store: createStore(),
     schema: { left: [left], right: [right] }
   });
 
-  return graph;
+  return { graph, ingestPayload };
 };
 
 describe('entities whose bucket and id read alike', () => {
   test('each keeps its own record', () => {
-    const graph = createLookalikeAdapter();
+    const { graph } = createLookalikeAdapter();
 
     expect(
       graph.crud.create({
@@ -59,11 +59,12 @@ describe('entities whose bucket and id read alike', () => {
   });
 
   test('each keeps its own lists', () => {
-    const graph = createLookalikeAdapter();
-    graph.ingest.normalized({
+    const { graph, ingestPayload } = createLookalikeAdapter();
+    ingestPayload({
       entities: {
         a: { 'b:c': { id: 'b:c', label: 'left', tags: ['t1'] } },
-        'a:b': { c: { id: 'c', label: 'right', tags: ['t2'] } }
+        'a:b': { c: { id: 'c', label: 'right', tags: ['t2'] } },
+        tags: {}
       },
       result: { left: ['b:c'], right: ['c'] }
     });
@@ -85,11 +86,12 @@ describe('entities whose bucket and id read alike', () => {
   });
 
   test('removing one leaves the other', () => {
-    const graph = createLookalikeAdapter();
-    graph.ingest.normalized({
+    const { graph, ingestPayload } = createLookalikeAdapter();
+    ingestPayload({
       entities: {
         a: { 'b:c': { id: 'b:c', label: 'left', tags: [] } },
-        'a:b': { c: { id: 'c', label: 'right', tags: [] } }
+        'a:b': { c: { id: 'c', label: 'right', tags: [] } },
+        tags: {}
       },
       result: { left: ['b:c'], right: ['c'] }
     });
@@ -105,11 +107,12 @@ describe('entities whose bucket and id read alike', () => {
   });
 
   test('a write to one does not notify a reader of the other', () => {
-    const graph = createLookalikeAdapter();
-    graph.ingest.normalized({
+    const { graph, ingestPayload } = createLookalikeAdapter();
+    ingestPayload({
       entities: {
         a: { 'b:c': { id: 'b:c', label: 'left', tags: [] } },
-        'a:b': { c: { id: 'c', label: 'right', tags: [] } }
+        'a:b': { c: { id: 'c', label: 'right', tags: [] } },
+        tags: {}
       },
       result: { left: ['b:c'], right: ['c'] }
     });

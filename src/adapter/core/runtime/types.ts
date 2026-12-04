@@ -101,7 +101,7 @@ type IsListRelationPathFn = (bucketKey: string, relationPath: string) => boolean
 type AssertEntityRefFn = (bucketKey: string, id: unknown) => void;
 
 /**
- * A graph adapter handle together with its loosely typed ingest entry point.
+ * A graph adapter handle together with the ingest entry point.
  * Internal: the adapters of a schema hand the entry point out under the
  * payload type of their schema.
  */

@@ -89,9 +89,10 @@ an adapter together in this order:
 3. The write context from the port and the plan.
 4. The selectors: `createGraphSelectors(registry)` for the stored pieces,
    and `createLinkedSelectors` on top of them, with the plan.
-5. The functions of the handle (`core/runtime/api`): `ingest`, `crud`,
-   `relationOps`, `query`, `debug`. Each checks its input and then calls a
-   rule with the write context.
+5. The functions of the handle (`core/runtime/api`): `crud`, `relationOps`,
+   `query`, `debug`. Each checks its input and then calls a rule with the
+   write context. The ingest function is made here too; it is not on the
+   handle, the adapter hands it out as `ingestPayload`.
 
 A second entry, `createTypedGraphAdapter` (`core/typed-walk-bound.ts`), puts
 the same runtime around the schemas of the builder notation. It is exported

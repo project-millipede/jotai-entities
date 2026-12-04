@@ -54,7 +54,7 @@ const createAdapter = () => {
     meta: { editors: [user] }
   });
   const events: GraphAdapterMutationEvent[] = [];
-  const { graph } = createSchemaBoundGraphAdapter({
+  const { graph, ingestPayload } = createSchemaBoundGraphAdapter({
     store: createStore(),
     schema: [post],
     options: {
@@ -64,13 +64,13 @@ const createAdapter = () => {
     }
   });
 
-  graph.ingest.normalized({
-    entities: { posts: { p1: createPostP1() } },
+  ingestPayload({
+    entities: { posts: { p1: createPostP1() }, comments: {}, users: {} },
     result: ['p1']
   });
   events.length = 0;
 
-  return { graph, events };
+  return { graph, events, ingestPayload };
 };
 
 type SliceCounts = {
@@ -202,13 +202,15 @@ describe('the slices of an entity', () => {
 
 describe('what is stored for a slice', () => {
   test('duplicate ids in a list are stored once, in the list and in the whole entity', () => {
-    const { graph } = createAdapter();
+    const { graph, ingestPayload } = createAdapter();
     const { atoms } = watchP1(graph);
     const { store } = graph;
 
-    graph.ingest.normalized({
+    ingestPayload({
       entities: {
-        posts: { p1: { ...createPostP1(), comments: ['c1', 'c1', 'c2'] } }
+        posts: { p1: { ...createPostP1(), comments: ['c1', 'c1', 'c2'] } },
+        comments: {},
+        users: {}
       },
       result: ['p1']
     });
@@ -309,16 +311,18 @@ describe('a write notifies the slices it changes, and only those', () => {
   });
 
   test('a field and a list in one write: the whole entity once, never half written', () => {
-    const { graph } = createAdapter();
+    const { graph, ingestPayload } = createAdapter();
     const { atoms, counts } = watchP1(graph);
     const seen: unknown[] = [];
     graph.store.sub(atoms.whole, () => {
       seen.push(graph.store.get(atoms.whole));
     });
 
-    graph.ingest.normalized({
+    ingestPayload({
       entities: {
-        posts: { p1: { ...createPostP1(), title: 'New', comments: ['c9'] } }
+        posts: { p1: { ...createPostP1(), title: 'New', comments: ['c9'] } },
+        comments: {},
+        users: {}
       },
       result: ['p1']
     });
@@ -378,11 +382,11 @@ describe('a write notifies the slices it changes, and only those', () => {
 
 describe('values that are already stored notify nobody, on every way in', () => {
   test('ingest of the stored entity', () => {
-    const { graph } = createAdapter();
+    const { graph, ingestPayload } = createAdapter();
     const { counts } = watchP1(graph);
 
-    graph.ingest.normalized({
-      entities: { posts: { p1: createPostP1() } },
+    ingestPayload({
+      entities: { posts: { p1: createPostP1() }, comments: {}, users: {} },
       result: ['p1']
     });
 

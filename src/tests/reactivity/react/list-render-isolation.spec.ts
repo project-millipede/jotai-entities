@@ -170,7 +170,7 @@ describe('rows on their own: what the store notifies', () => {
     resetCounts(counts);
 
     act(() => {
-      adapter.ingest.normalized({
+      adapter.ingestPayload({
         entities: {
           posts: {
             p3: { id: 'p3', title: 'Post 3', comments: [] },
@@ -273,7 +273,7 @@ describe('a list of plain rows: what React renders', () => {
     resetCounts(counts);
 
     act(() => {
-      adapter.ingest.normalized({
+      adapter.ingestPayload({
         entities: {
           posts: {
             p3: { id: 'p3', title: 'Post 3', comments: [] },
@@ -366,7 +366,7 @@ describe('a list of memoised rows: the recommended pattern', () => {
     resetCounts(counts);
 
     act(() => {
-      adapter.ingest.normalized({
+      adapter.ingestPayload({
         entities: {
           posts: {
             p3: { id: 'p3', title: 'Post 3', comments: [] },
@@ -403,7 +403,7 @@ describe('a list of memoised rows: the recommended pattern', () => {
     resetCounts(counts);
 
     act(() => {
-      adapter.ingest.normalized({
+      adapter.ingestPayload({
         entities: {
           posts: {
             p1: { id: 'p1', title: 'Post 1 updated' },

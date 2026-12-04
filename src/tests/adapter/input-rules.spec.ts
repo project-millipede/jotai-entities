@@ -36,7 +36,7 @@ const createSeededAdapter = (): SeededAdapter => {
       events.push(event);
     }
   });
-  adapter.ingest.normalized(createGraphSeedPayload());
+  adapter.ingestPayload(createGraphSeedPayload());
   events.length = 0;
 
   const snapshot = (): unknown => {
@@ -290,12 +290,12 @@ describe('a bucket the schema does not describe', () => {
     expect(events).toEqual([]);
   });
 
-  test('[ingest.normalized] rejects it and stores nothing of the payload', () => {
+  test('[ingestPayload] rejects it and stores nothing of the payload', () => {
     const { adapter, events, snapshot } = createSeededAdapter();
     const before = snapshot();
 
     expect(() =>
-      adapter.ingest.normalized({
+      adapter.ingestPayload({
         entities: {
           // A described bucket first: it must not be stored either.
           posts: { p9: { id: 'p9', title: 'Post 9', comments: [] } },
@@ -340,7 +340,7 @@ describe('a bucket the schema does not describe', () => {
 
     expect(adapter.crud.read({ bucketKey: 'users', id: 'u1' })).toBeUndefined();
     expect(() =>
-      adapter.ingest.normalized({ entities: { users: {} }, result: undefined })
+      adapter.ingestPayload({ entities: { users: {} }, result: undefined })
     ).not.toThrow();
   });
 });
@@ -416,7 +416,7 @@ describe('the entities of an ingested payload', () => {
       const before = snapshot();
 
       expect(() =>
-        adapter.ingest.normalized({
+        adapter.ingestPayload({
           entities: {
             // Valid entities before the faulty one: not stored either.
             users: { u9: { id: 'u9', name: 'Grace' } },
@@ -437,7 +437,7 @@ describe('the entities of an ingested payload', () => {
   test('a declared list that is missing or null means "no list"', () => {
     const { adapter } = createSeededAdapter();
 
-    adapter.ingest.normalized({
+    adapter.ingestPayload({
       entities: {
         posts: {
           p8: { id: 'p8', title: 'Post 8' },
@@ -461,7 +461,7 @@ describe('the entities of an ingested payload', () => {
   test('a field the schema does not declare as a list may hold anything', () => {
     const { adapter } = createSeededAdapter();
 
-    adapter.ingest.normalized({
+    adapter.ingestPayload({
       entities: {
         posts: {
           p9: { id: 'p9', title: 'Post 9', comments: [], tags: [1, 'a', 'a', null] }

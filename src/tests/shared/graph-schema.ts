@@ -6,10 +6,15 @@ import {
   type GraphAdapterOptions,
   type GraphAdapterStore,
   type GraphBucketMapFromSchema,
-  type GraphNormalizedPayload,
-  type GraphResultFromSchema
+  type GraphResultFromSchema,
+  type SchemaBoundGraphAdapter
 } from '../../adapter';
-import { schema, type SchemaNode } from '../../normalizer';
+import {
+  schema,
+  type ExtractInputType,
+  type NormalizedData,
+  type SchemaNode
+} from '../../normalizer';
 
 /**
  * The schema behind the canonical seed in `graph-seed.ts`: posts with a list
@@ -40,16 +45,21 @@ type SeedGraphBuckets = GraphBucketMapFromSchema<SchemaNode>;
 
 type SeedGraphResult = GraphResultFromSchema<SchemaNode>;
 
-/** The handle `createSeedGraphAdapter` returns. */
+/**
+ * What `createSeedGraphAdapter` returns: the `graph` of the adapter, and
+ * with it the adapter's `ingestPayload`, so that a test loads a flat payload
+ * through the one object it holds.
+ */
 export type SeedGraphAdapter = GraphAdapterHandle<
   SeedGraphBuckets,
   SeedGraphResult
->;
+> &
+  Pick<SchemaBoundGraphAdapter<SchemaNode>, 'ingestPayload'>;
 
-/** A payload that handle's `ingest.normalized` accepts. */
-export type SeedGraphPayload = GraphNormalizedPayload<
-  SeedGraphBuckets,
-  SeedGraphResult
+/** A payload that `ingestPayload` of that adapter accepts. */
+export type SeedGraphPayload = NormalizedData<
+  ExtractInputType<SchemaNode>,
+  SchemaNode
 >;
 
 /** The debug tools of that handle. */
@@ -83,7 +93,11 @@ export const createSeedGraphAdapter = (
   options?: GraphAdapterOptions
 ): SeedGraphAdapter => {
   const { post, user } = createSeedSchemas();
-  const { graph } = bindWide({ posts: [post], users: [user] }, store, options);
+  const { graph, ingestPayload } = bindWide(
+    { posts: [post], users: [user] },
+    store,
+    options
+  );
 
-  return graph;
+  return { ...graph, ingestPayload };
 };

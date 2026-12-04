@@ -73,7 +73,7 @@ describe('adapter writes leave unchanged slices silent', () => {
       description: 'ingesting the payload that is already stored notifies nobody',
       input: {
         runWrite: adapter => {
-          adapter.ingest.normalized(createSeedPayload());
+          adapter.ingestPayload(createSeedPayload());
         }
       },
       expected: {
@@ -115,7 +115,7 @@ describe('adapter writes leave unchanged slices silent', () => {
     const commentsBefore = adapter.store.get(p1CommentsAtom);
 
     // The same payload again: nothing changed, so both references stay.
-    adapter.ingest.normalized(createSeedPayload());
+    adapter.ingestPayload(createSeedPayload());
 
     expect(adapter.store.get(p1EntityAtom)).toBe(entityBefore);
     expect(adapter.store.get(p1CommentsAtom)).toBe(commentsBefore);

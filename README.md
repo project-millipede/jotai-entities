@@ -524,7 +524,7 @@ The call is shown with each notation:
 
 | You get | For |
 | --- | --- |
-| `bound.graph` | reading and writing: `selectors`, `crud`, `relationOps`, `query`, `ingest`, `debug` |
+| `bound.graph` | reading and writing: `selectors`, `crud`, `relationOps`, `query`, `debug` |
 | `bound.ingest(data)` | loading nested data |
 | `bound.ingestPayload(payload)` | loading data you normalized yourself |
 | `bound.normalize(data)` / `bound.denormalize(result, entities)` | nested to flat and back, without storing |
@@ -872,10 +872,10 @@ Input that cannot be right is not repaired and not ignored. The call throws a
 | an id that is not a string | `ingest`, `normalize`, `crud`, `relationOps` | `Entity "posts": the id must be a string, got number.` |
 | the empty string as an id | same | `Entity "posts": the id must not be an empty string.` |
 | an object without an `id` where the schema says an entity belongs | `ingest`, `normalize` | `Entity "users": the id must be a string, got undefined.` |
-| a bucket the schema does not describe | `ingest.normalized`, `crud`, `relationOps` | `Bucket "drafts": the schema does not describe this bucket.` |
+| a bucket the schema does not describe | `ingestPayload`, `crud`, `relationOps` | `Bucket "drafts": the schema does not describe this bucket.` |
 | an entry of `ids` that is not a string with content | `relationOps` | `Entity "posts": the list "comments" must hold string ids, got number at index 1.` |
-| a list relation that is not a list of string ids | `ingest.normalized`, `crud` | same, or `Entity "posts": the list "comments" must be a list of string ids, got string.` |
-| an entity whose `id` differs from the key it sits under | `ingest.normalized` | `Entity "posts": the id "p8" does not match its key "p9".` |
+| a list relation that is not a list of string ids | `ingestPayload`, `crud` | same, or `Entity "posts": the list "comments" must be a list of string ids, got string.` |
+| an entity whose `id` differs from the key it sits under | `ingestPayload` | `Entity "posts": the id "p8" does not match its key "p9".` |
 | a `define` that changes the relations of a schema already in use | `define` | `Bucket "posts": its definition is locked, because the schema is in use (added: "comments"). Define all relations before the schema is first used.` |
 
 - A load is all or nothing: one faulty entity, and nothing of that payload is

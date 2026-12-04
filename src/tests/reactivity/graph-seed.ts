@@ -18,5 +18,5 @@ export const createSeedPayload = (): SeedGraphPayload => {
  * Seeds the adapter graph with the canonical payload.
  */
 export const seedGraph = (adapter: SeedGraphAdapter): void => {
-  adapter.ingest.normalized(createSeedPayload());
+  adapter.ingestPayload(createSeedPayload());
 };

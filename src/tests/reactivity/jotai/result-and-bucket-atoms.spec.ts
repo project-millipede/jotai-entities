@@ -22,10 +22,10 @@ describe('resultAtom', () => {
 
     expect(adapter.store.get(resultAtom)).toBeUndefined();
 
-    adapter.ingest.normalized(createGraphSeedPayload());
+    adapter.ingestPayload(createGraphSeedPayload());
     expect(adapter.store.get(resultAtom)).toBe('p1');
 
-    adapter.ingest.normalized({ entities: {}, result: 'p2' });
+    adapter.ingestPayload({ entities: {}, result: 'p2' });
     expect(adapter.store.get(resultAtom)).toBe('p2');
     expect(adapter.store.get(resultAtom)).toBe(adapter.query.result());
   });
@@ -39,7 +39,7 @@ describe('resultAtom', () => {
       notifications += 1;
     });
 
-    adapter.ingest.normalized(createGraphSeedPayload());
+    adapter.ingestPayload(createGraphSeedPayload());
     expect(notifications).toBe(1);
 
     // A write that leaves the result alone.
@@ -50,7 +50,7 @@ describe('resultAtom', () => {
     });
     expect(notifications).toBe(1);
 
-    adapter.ingest.normalized({ entities: {}, result: 'p2' });
+    adapter.ingestPayload({ entities: {}, result: 'p2' });
     expect(notifications).toBe(2);
 
     unsubscribe();
@@ -66,7 +66,7 @@ describe('resultAtom', () => {
     const adapter = createSeedGraphAdapter(createStore());
     const { resultAtom } = adapter.selectors;
 
-    adapter.ingest.normalized({ entities: {}, result: ['p1', 'p2'] });
+    adapter.ingestPayload({ entities: {}, result: ['p1', 'p2'] });
     const resultBefore = adapter.store.get(resultAtom);
 
     let notifications = 0;
@@ -75,13 +75,13 @@ describe('resultAtom', () => {
     });
 
     // A new array with the same ids: the same result.
-    adapter.ingest.normalized({ entities: {}, result: ['p1', 'p2'] });
+    adapter.ingestPayload({ entities: {}, result: ['p1', 'p2'] });
 
     expect(notifications).toBe(0);
     expect(adapter.store.get(resultAtom)).toBe(resultBefore);
 
     // Another order is another result.
-    adapter.ingest.normalized({ entities: {}, result: ['p2', 'p1'] });
+    adapter.ingestPayload({ entities: {}, result: ['p2', 'p1'] });
 
     expect(notifications).toBe(1);
     expect(adapter.store.get(resultAtom)).toEqual(['p2', 'p1']);
@@ -109,7 +109,7 @@ describe('bucketKeysAtom', () => {
 
     expect(adapter.store.get(bucketKeysAtom)).toEqual([]);
 
-    adapter.ingest.normalized(createGraphSeedPayload());
+    adapter.ingestPayload(createGraphSeedPayload());
 
     expect(adapter.store.get(bucketKeysAtom)).toEqual([
       'posts',
@@ -121,7 +121,7 @@ describe('bucketKeysAtom', () => {
   test('drops a bucket that loses its last entity and takes it back', () => {
     const adapter = createSeedGraphAdapter(createStore());
     const { bucketKeysAtom } = adapter.selectors;
-    adapter.ingest.normalized(createGraphSeedPayload());
+    adapter.ingestPayload(createGraphSeedPayload());
 
     adapter.crud.remove({ bucketKey: 'users', id: 'u1' });
     expect(adapter.store.get(bucketKeysAtom)).toEqual(['posts', 'comments']);
@@ -141,7 +141,7 @@ describe('bucketKeysAtom', () => {
   test('notifies only when the list of buckets changes', () => {
     const adapter = createSeedGraphAdapter(createStore());
     const { bucketKeysAtom } = adapter.selectors;
-    adapter.ingest.normalized(createGraphSeedPayload());
+    adapter.ingestPayload(createGraphSeedPayload());
     const keysBefore = adapter.store.get(bucketKeysAtom);
 
     let notifications = 0;

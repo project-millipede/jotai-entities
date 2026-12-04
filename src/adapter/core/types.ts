@@ -44,8 +44,8 @@ export type GraphAtomSelectors<
    *    atom.
    *
    * @example
-   * adapter.ingest.normalized({ entities, result: ['p1', 'p2'] });
-   * store.get(adapter.selectors.resultAtom);
+   * bound.ingestPayload({ entities, result: ['p1', 'p2'] });
+   * store.get(bound.graph.selectors.resultAtom);
    * // => ['p1', 'p2']
    */
   resultAtom: Atom<TResult | undefined>;
@@ -276,7 +276,7 @@ export type GraphRelationOpsApi<
 
 /**
  * `TResult` (here and on the types below) is the type of a payload's `result`:
- * what `ingest.normalized` accepts and `query.result()` gives back.
+ * what `ingestPayload` accepts and `query.result()` gives back.
  *
  * An adapter derives it from the schema it is bound to. The default,
  * `unknown`, is what the runtime itself is typed with.
@@ -289,13 +289,6 @@ export type GraphAdapterRuntime<
   entityTypeKeysAtom: Atom<string[]>;
   resultAtom: Atom<TResult | undefined>;
   selectors: GraphSelectors<TBuckets, TResult>;
-};
-
-export type GraphAdapterIngestApi<
-  TBuckets extends GraphBucketMap = GraphBucketMap,
-  TResult = unknown
-> = {
-  normalized: (payload: NormalizedPayload<TBuckets, TResult>) => void;
 };
 
 export type GraphAdapterQueryApi<
@@ -324,7 +317,6 @@ export type GraphAdapterHandle<
   TResult = unknown
 > = {
   store: AdapterStore;
-  ingest: GraphAdapterIngestApi<TBuckets, TResult>;
 
   /**
    * Snapshot read API (imperative mode).

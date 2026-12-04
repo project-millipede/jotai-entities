@@ -23,10 +23,10 @@ import { getCurrentTimeMs } from '../utils';
  * hands the payload back with the atom of the adapter's result (see
  * `IngestedPayload`).
  *
- * The public `ingest.normalized` is this same function with a narrower
- * parameter type. The adapters of a schema hand this one out directly,
- * because a payload typed from a schema cannot be shown to match a bucket map
- * at compile time (and does not need to: see `IngestPayload`).
+ * The adapters of a schema hand this function out as `ingestPayload`, under
+ * the payload type of their schema. It is declared this loosely because a
+ * payload typed from a schema cannot be shown to match a bucket map at
+ * compile time (and does not need to: see `IngestPayload`).
  */
 type IngestPayloadFn<TResult = unknown> = <TPayload extends IngestPayload>(
   payload: TPayload

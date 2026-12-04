@@ -128,9 +128,10 @@ function buildGraphRuntime({
 }
 
 /**
- * Builds the adapter handle and also returns its loosely typed ingest entry
- * point. Internal: the adapters of a schema need the latter to take payloads
- * that are typed from a schema instead of from a bucket map.
+ * Builds the adapter handle and, next to it, the ingest entry point.
+ * Internal: the adapters of a schema hand the entry point out as
+ * `ingestPayload`, under the payload type of their schema. The handle itself
+ * has no ingest.
  */
 export function buildGraphAdapterWithIngest<
   TBuckets extends GraphBucketMap,
@@ -219,9 +220,6 @@ export function buildGraphAdapterWithIngest<
 
   const graph: GraphAdapterHandle<TBuckets, TResult> = {
     store: runtime.store,
-    ingest: {
-      normalized: ingestPayload
-    },
     query,
     selectors: runtime.selectors,
     crud,
