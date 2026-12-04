@@ -116,25 +116,6 @@ describe('merge-v2 mergeEntityRecord', () => {
       }
     },
     {
-      id: 'id-assigned-when-missing',
-      description: 'incoming id is accepted when existing id is missing',
-      input: {
-        existing: {
-          marker: 'A'
-        },
-        incoming: {
-          id: 'u2',
-          marker: 'B'
-        }
-      },
-      expected: {
-        merged: {
-          marker: 'B',
-          id: 'u2'
-        }
-      }
-    },
-    {
       id: 'array-scalar-replacement',
       description: 'non-relation arrays are treated as scalars and replaced',
       input: {

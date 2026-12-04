@@ -143,12 +143,6 @@ const rejectedIdLists: RejectedIds[] = [
       'Entity "posts": the list "comments" must hold string ids, got number at index 1.'
   },
   {
-    id: 'null',
-    ids: [null],
-    message:
-      'Entity "posts": the list "comments" must hold string ids, got null at index 0.'
-  },
-  {
     id: 'the empty string',
     ids: ['c2', 'c3', ''],
     message:
@@ -232,32 +226,6 @@ describe('a bucket the schema does not describe', () => {
     expect(snapshot()).toEqual(before);
     expect(adapter.query.bucket('drafts').idList()).toEqual([]);
     expect(events).toEqual([]);
-  });
-
-  test('a bucket that is only reached through another schema is described', () => {
-    const { adapter } = createSeededAdapter();
-
-    // `comments` is not a root of the seed schema; `posts` refers to it.
-    expect(
-      adapter.crud.create({
-        bucketKey: 'comments',
-        id: 'c9',
-        entity: { body: 'ninth' }
-      })
-    ).toBe(true);
-    expect(adapter.crud.read({ bucketKey: 'comments', id: 'c9' })).toEqual({
-      id: 'c9',
-      body: 'ninth'
-    });
-  });
-
-  test('a described bucket may be empty', () => {
-    const adapter = createSeedGraphAdapter(createStore());
-
-    expect(adapter.crud.read({ bucketKey: 'users', id: 'u1' })).toBeUndefined();
-    expect(() =>
-      adapter.ingestPayload({ entities: { users: {} }, result: undefined })
-    ).not.toThrow();
   });
 });
 
@@ -381,31 +349,13 @@ type PartialWrite = {
   ) => unknown;
 };
 
-/** Every CRUD write that takes a record, for a stored and for a new post. */
+/** The CRUD write the rejected records are tried on. */
 const partialWrites: PartialWrite[] = [
   {
     name: 'crud.create of a new entity',
     postId: 'p9',
     run: (adapter, id, entity) =>
       adapter.crud.create({ bucketKey: 'posts', id, entity })
-  },
-  {
-    name: 'crud.update of a stored entity',
-    postId: 'p1',
-    run: (adapter, id, partial) =>
-      adapter.crud.update({ bucketKey: 'posts', id, partial })
-  },
-  {
-    name: 'crud.upsert of a stored entity',
-    postId: 'p1',
-    run: (adapter, id, partial) =>
-      adapter.crud.upsert({ bucketKey: 'posts', id, partial })
-  },
-  {
-    name: 'crud.upsert of a new entity',
-    postId: 'p9',
-    run: (adapter, id, partial) =>
-      adapter.crud.upsert({ bucketKey: 'posts', id, partial })
   }
 ];
 

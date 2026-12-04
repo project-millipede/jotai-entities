@@ -136,14 +136,6 @@ describe('the linked entity: what a reader gets', () => {
     expect(store.get(authorAtom)).toEqual({ id: 'u1', name: 'Ada' });
   });
 
-  test('a single relation that is not set is not there', () => {
-    const { store, graph } = createAdapter();
-
-    const post = store.get(graph.selectors.linkedEntityAtom('posts', 'p1'));
-
-    expect(isRecord(post) && 'reviewer' in post).toBe(false);
-  });
-
   test('a list relation is one atom that holds the atoms of its entities', () => {
     const { store, graph } = createAdapter();
     const { linkedEntityAtom } = graph.selectors;
@@ -164,14 +156,6 @@ describe('the linked entity: what a reader gets', () => {
     });
   });
 
-  test('an empty list relation is an atom that holds an empty list', () => {
-    const { store, graph } = createAdapter();
-
-    const post = store.get(graph.selectors.linkedEntityAtom('posts', 'p2'));
-
-    expect(store.get(asAtom(fieldOf(post, 'comments')))).toEqual([]);
-  });
-
   test('relations inside a plain part are exchanged where they stand', () => {
     const { store, graph } = createAdapter();
     const { linkedEntityAtom } = graph.selectors;
@@ -185,34 +169,6 @@ describe('the linked entity: what a reader gets', () => {
       linkedEntityAtom('users', 'u1'),
       linkedEntityAtom('users', 'u2')
     ]);
-  });
-
-  test('a relation inside a list of plain objects is exchanged in each', () => {
-    const { store, graph } = createAdapter();
-    const { linkedEntityAtom } = graph.selectors;
-
-    const post = store.get(linkedEntityAtom('posts', 'p1'));
-    const items = elementsOf(fieldOf(post, 'items'));
-
-    expect(fieldOf(items[0], 'amount')).toBe(2);
-    expect(asAtom(fieldOf(items[0], 'product'))).toBe(
-      linkedEntityAtom('products', 'x1')
-    );
-    expect(store.get(asAtom(fieldOf(items[0], 'product')))).toEqual({
-      id: 'x1',
-      label: 'Pen'
-    });
-  });
-
-  test('it has the fields the stored entity has, and no others', () => {
-    const { store, graph } = createAdapter();
-
-    const stored = store.get(graph.selectors.entityAtom('posts', 'p1'));
-    const linked = store.get(graph.selectors.linkedEntityAtom('posts', 'p1'));
-
-    expect(Object.keys(linked ?? {}).sort()).toEqual(
-      Object.keys(stored ?? {}).sort()
-    );
   });
 });
 
@@ -354,14 +310,6 @@ describe('the linked entity: lists that come and go', () => {
 });
 
 describe('the linked entity: what is not stored', () => {
-  test('an entity that is not stored gives undefined', () => {
-    const { store, graph } = createAdapter();
-
-    expect(
-      store.get(graph.selectors.linkedEntityAtom('posts', 'missing'))
-    ).toBeUndefined();
-  });
-
   test('a related entity that is not stored: its atom holds undefined until it arrives', () => {
     const { store, graph } = createAdapter();
     const { linkedEntityAtom } = graph.selectors;

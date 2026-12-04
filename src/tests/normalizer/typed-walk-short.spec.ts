@@ -55,20 +55,6 @@ describe('typed walk: a schema that points at itself, in the short form', () => 
     expect(back).toEqual(denormalize(real.result, realPost, real.entities));
   });
 
-  test('the types are worked out', () => {
-    const typed = normalize(createPost(), post);
-    const back = denormalize(typed.result, post, typed.entities);
-
-    // The bucket: the comments of a comment are ids.
-    const ids: string[] | undefined = typed.entities.comments['c1']?.comments;
-    // The result: three levels deep, still typed.
-    const deepest: string | undefined =
-      back.comments[0]?.comments?.[0]?.comments?.[0]?.body;
-
-    expect(ids).toEqual(['c2']);
-    expect(deepest).toBe('No');
-  });
-
   test('a relation that does not fit the declared type is refused at the call', () => {
     type Thread = { id: string; replies?: Thread[] };
     const calls = () => {

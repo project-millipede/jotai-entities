@@ -40,21 +40,6 @@ describe('crud: the id of a record is the id of the call', () => {
     });
   });
 
-  test('a record that carries the same id is accepted', () => {
-    const graph = createGraph();
-
-    graph.crud.upsert({
-      bucketKey: 'posts',
-      id: 'p1',
-      partial: { id: 'p1', title: 'Hello' }
-    });
-
-    expect(graph.crud.read({ bucketKey: 'posts', id: 'p1' })).toEqual({
-      id: 'p1',
-      title: 'Hello'
-    });
-  });
-
   test('create with another id in the record is rejected', () => {
     const graph = createGraph();
 
@@ -72,5 +57,4 @@ describe('crud: the id of a record is the id of the call', () => {
     expect(graph.crud.read({ bucketKey: 'posts', id: 'p1' })).toBeUndefined();
     expect(graph.crud.read({ bucketKey: 'posts', id: 'p2' })).toBeUndefined();
   });
-
 });

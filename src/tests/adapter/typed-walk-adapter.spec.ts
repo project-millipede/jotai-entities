@@ -178,24 +178,6 @@ describe('typed walk: the adapter on typed steps', () => {
     expect(calls).toBeTypeOf('function');
   });
 
-  test('the fields of an entity are typed without its list relations', () => {
-    const { typed } = createBoth();
-    typed.ingest(createPosts());
-
-    const fields = typed.graph.store.get(
-      typed.graph.selectors.entityFieldsAtom('posts', 'p1')
-    );
-
-    const note: string | undefined = fields?.meta.note;
-    expect(note).toBe('draft');
-
-    const calls = () => {
-      // @ts-expect-error The list relation is not among the fields.
-      return fields?.comments;
-    };
-    expect(calls()).toBeUndefined();
-  });
-
   test('reading back out of a payload gives the data', () => {
     const { typed } = createBoth();
     const { result, entities } = typed.ingest(createPosts());

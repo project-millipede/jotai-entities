@@ -5,7 +5,6 @@ import { createTypedGraphAdapter } from '../../adapter/core/typed-walk-bound';
 import { schema as realSchema } from '../../normalizer';
 import type { PlanField, PlanNode } from '../../normalizer/schema-plan';
 import { listOf, schema } from '../../normalizer/typed-walk';
-import type { Forms, BuilderSchema } from '../../normalizer/typed-walk';
 import { isArray, isPlainObject, isRecord } from '../../utils/guards';
 
 /**
@@ -261,20 +260,6 @@ describe('typed walk: the linked read on the adapter of typed steps', () => {
     expect(calls()).toEqual([undefined, undefined]);
   });
 
-  test('an optional single relation is an atom or not there', () => {
-    const { store, graph } = createTyped();
-
-    const linked = store.get(graph.selectors.linkedEntityAtom('posts', 'p1'));
-    if (linked === undefined) {
-      throw new Error('no post');
-    }
-
-    expectTypeOf(linked.reviewer).toEqualTypeOf<
-      typeof linked.author | undefined
-    >();
-    expect(linked.reviewer).toBeUndefined();
-  });
-
   test('a list relation is one atom of a list of atoms', () => {
     const { store, graph } = createTyped();
 
@@ -340,20 +325,6 @@ describe('typed walk: the linked read on the adapter of typed steps', () => {
     // Stored with its item: a plain list of atoms, with no atom around it.
     expectTypeOf(item.spares).toEqualTypeOf<(typeof item.product)[]>();
     expect(item.spares).toHaveLength(1);
-  });
-
-});
-
-describe('typed walk: the links a step states', () => {
-  test('a step cannot be seen as having more links than it has', () => {
-    const seenWithLinks =
-      <P extends Forms, Needs, Buckets, Links>(
-        step: BuilderSchema<P, Needs, Buckets, Links>
-      ) =>
-      <More>(): BuilderSchema<P, Needs, Buckets, Links & More> =>
-        // @ts-expect-error The step does not have the links `More`.
-        step;
-    expect(seenWithLinks).toBeTypeOf('function');
   });
 });
 

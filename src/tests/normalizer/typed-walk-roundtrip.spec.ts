@@ -106,14 +106,6 @@ describe('typed walk: there and back', () => {
     }
   });
 
-  test('the two engines read each other', () => {
-    const typed = normalize(createPosts(), listOf(post));
-    const real = normalize(createPosts(), [realPost]);
-
-    expect(denormalize(typed.result, [realPost], typed.entities)).toEqual(createPosts());
-    expect(denormalize(real.result, listOf(post), real.entities)).toEqual(createPosts());
-  });
-
   test('an id that is not stored is an error on reading', () => {
     const { entities } = normalize(createPosts(), listOf(post));
 

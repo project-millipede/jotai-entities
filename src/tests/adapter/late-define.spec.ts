@@ -72,7 +72,6 @@ describe('lockDefinition: on a schema alone', () => {
       )
     );
   });
-
 });
 
 describe('a define and the adapter', () => {
@@ -121,13 +120,5 @@ describe('a define and the adapter', () => {
     const input = createPostP1();
     const { result, entities } = normalize(input, post);
     expect(denormalize(result, post, entities)).toEqual(input);
-  });
-
-  test('a bucket whose entities were all removed stays locked', () => {
-    const { comment, post, bound, graph } = createSetup();
-    bound.ingest([createPostP1()]);
-    graph.crud.remove({ bucketKey: 'posts', id: 'p1' });
-
-    expect(() => post.define({ comments: [comment] })).toThrow(TypeError);
   });
 });

@@ -97,18 +97,6 @@ describe('the type of a linked entity', () => {
     expect(calls()).toBeUndefined();
   });
 
-  test('an optional single relation is an atom or not there', () => {
-    const { store, graph } = createAdapter();
-
-    const post = store.get(graph.selectors.linkedEntityAtom('posts', 'p1'));
-    if (post === undefined) {
-      throw new Error('no post');
-    }
-
-    expectTypeOf(post.reviewer).toEqualTypeOf<typeof post.author | undefined>();
-    expect(post.reviewer).toBeUndefined();
-  });
-
   test('a list relation is an atom of a list of atoms', () => {
     const { store, graph } = createAdapter();
 

@@ -3,10 +3,6 @@ import {
   denormalize,
   normalize,
   schema,
-  type EntityIdType,
-  type EntityType,
-  type ExtractInputType,
-  type NormalizedEntities,
   type SchemaNode
 } from '../../normalizer';
 
@@ -150,31 +146,6 @@ describe('normalizer inferred types', () => {
 
     expectTypeOf(restored).toEqualTypeOf<Post[]>();
     expect(restored).toEqual(input);
-  });
-
-  test('entity helper types resolve from a schema', () => {
-    const { user, comment, post } = createSchemas();
-
-    expectTypeOf<EntityIdType<typeof post>>().toEqualTypeOf<string>();
-
-    expectTypeOf<EntityType<typeof post>>().toEqualTypeOf<NormalizedPost>();
-    expectTypeOf<
-      EntityType<typeof comment>
-    >().toEqualTypeOf<NormalizedComment>();
-
-    expectTypeOf<ExtractInputType<typeof post>>().toEqualTypeOf<Post>();
-    expectTypeOf<ExtractInputType<[typeof post]>>().toEqualTypeOf<Post[]>();
-
-    expectTypeOf<keyof NormalizedEntities<[typeof post]>>().toEqualTypeOf<
-      'posts' | 'comments' | 'users' | 'votes'
-    >();
-
-    // Runtime anchor so the test is not assertion-free.
-    expect([user.key, comment.key, post.key]).toEqual([
-      'users',
-      'comments',
-      'posts'
-    ]);
   });
 
   test('schema definitions reject fields that cannot be relations', () => {

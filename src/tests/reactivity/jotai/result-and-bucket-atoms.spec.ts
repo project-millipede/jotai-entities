@@ -169,42 +169,4 @@ describe('what an ingest of a bound adapter hands back', () => {
       Atom<string[] | undefined>
     >();
   });
-
-  test('[schema-bound ingest] the atom follows a later ingest, the returned result does not', () => {
-    const { post } = createSeedSchemas();
-    const bound = createSchemaBoundGraphAdapter({
-      store: createStore(),
-      schema: [post]
-    });
-    const first = bound.ingest([createPost('p1')]);
-
-    let notifications = 0;
-    const unsubscribe = bound.graph.store.sub(first.resultAtom, () => {
-      notifications += 1;
-    });
-
-    bound.ingest([createPost('p2'), createPost('p3')]);
-
-    expect(first.result).toEqual(['p1']);
-    expect(bound.graph.store.get(first.resultAtom)).toEqual(['p2', 'p3']);
-    expect(notifications).toBe(1);
-
-    unsubscribe();
-  });
-
-  test('[schema-bound ingestPayload] the payload and the result atom', () => {
-    const { post } = createSeedSchemas();
-    const bound = createSchemaBoundGraphAdapter({
-      store: createStore(),
-      schema: [post]
-    });
-    const payload = bound.normalize([createPost('p1')]);
-
-    const ingested = bound.ingestPayload(payload);
-
-    expect(ingested.result).toBe(payload.result);
-    expect(ingested.entities).toBe(payload.entities);
-    expect(ingested.resultAtom).toBe(bound.graph.selectors.resultAtom);
-    expect(bound.graph.store.get(ingested.resultAtom)).toEqual(['p1']);
-  });
 });

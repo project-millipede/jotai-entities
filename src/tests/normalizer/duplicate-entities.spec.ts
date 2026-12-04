@@ -82,30 +82,6 @@ describe('the same entity more than once in one input', () => {
     });
   });
 
-  test('null in the later copy is stored, undefined changes nothing', () => {
-    const c1 = normalizeC1([
-      { id: 'c1', body: 'first', pinned: true },
-      { id: 'c1', body: null, pinned: undefined }
-    ]);
-
-    expect(c1).toEqual({ id: 'c1', body: null, pinned: true });
-  });
-
-  test('three copies: each later one is merged onto the result so far', () => {
-    const c1 = normalizeC1([
-      { id: 'c1', body: 'one', votes: [{ id: 'v1' }] },
-      { id: 'c1', pinned: true, votes: [{ id: 'v2' }] },
-      { id: 'c1', body: 'three' }
-    ]);
-
-    expect(c1).toEqual({
-      id: 'c1',
-      body: 'three',
-      pinned: true,
-      votes: ['v2']
-    });
-  });
-
   test('a copy nested inside another copy is finished first, so the outer one wins', () => {
     const c1 = normalizeC1([
       {

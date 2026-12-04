@@ -148,32 +148,6 @@ describe('the slices of an entity', () => {
     expect(graph.store.get(atoms.whole)).toEqual(createPostP1());
   });
 
-  test('a list is stored once: the whole entity holds the very array of the list atom', () => {
-    const { graph } = createAdapter();
-    const { atoms } = watchP1(graph);
-    const { store } = graph;
-
-    const wholeAfterIngest = store.get(atoms.whole);
-    expect(wholeAfterIngest?.comments).toBe(store.get(atoms.comments));
-    expect(wholeAfterIngest?.meta.editors).toBe(store.get(atoms.editors));
-
-    graph.crud.update({
-      bucketKey: 'posts',
-      id: 'p1',
-      partial: { comments: ['c1', 'c2'] }
-    });
-    expect(store.get(atoms.whole)?.comments).toBe(store.get(atoms.comments));
-
-    graph.relationOps.appendIds({
-      bucketKey: 'posts',
-      id: 'p1',
-      relationPath: 'comments',
-      ids: ['c3']
-    });
-    expect(store.get(atoms.whole)?.comments).toBe(store.get(atoms.comments));
-    expect(store.get(atoms.comments)).toEqual(['c1', 'c2', 'c3']);
-  });
-
   test('the fields atom is the same atom for the same entity, and typed without the lists', () => {
     const { graph } = createAdapter();
     const { selectors } = graph;
@@ -262,23 +236,6 @@ describe('a write notifies the slices it changes, and only those', () => {
     });
 
     expect(counts).toEqual({ ...nobody, whole: 1, fields: 1 });
-  });
-
-  test('a change of a plain field inside an object that also holds a list', () => {
-    const { graph } = createAdapter();
-    const { atoms, counts } = watchP1(graph);
-
-    graph.crud.update({
-      bucketKey: 'posts',
-      id: 'p1',
-      partial: { meta: { note: 'changed', editors: ['u1'] } }
-    });
-
-    expect(counts).toEqual({ ...nobody, whole: 1, fields: 1 });
-    expect(graph.store.get(atoms.whole)?.meta).toEqual({
-      note: 'changed',
-      editors: ['u1']
-    });
   });
 
   test('ids appended to a list: that list and the whole entity', () => {

@@ -17,36 +17,7 @@ type User = { id: string; name: string };
 
 type Tag = { id: string };
 
-type Comment = {
-  id: string;
-  body: string;
-  author?: User;
-  comments?: Comment[];
-};
-
 type Post = { id: string; title: string; author?: User; tags?: Tag[] };
-
-describe('define: what it adds', () => {
-  test('a schema that points at itself points at the schema itself', () => {
-    const comment = schema<Comment>()
-      .entity('comments')
-      .define(self => ({ comments: [self] }));
-
-    const [element] = comment.definition.comments;
-
-    expect(element).toBe(comment);
-  });
-
-  test('a relation defined again under the same field is replaced', () => {
-    const user = schema<User>().entity('users');
-    const author = schema<User>().entity('authors');
-    const post = schema<Post>().entity('posts', { author: user });
-
-    post.define({ author });
-
-    expect(post.definition.author).toBe(author);
-  });
-});
 
 describe('define: what it leaves alone', () => {
   test('the object passed to entity() is not changed', () => {

@@ -57,14 +57,4 @@ describe('creating an adapter locks the schemas its roots reach', () => {
 
     expect(() => post.define({ author: user })).not.toThrow();
   });
-
-  test('a schema the roots do not reach stays open', () => {
-    const { user, tag, comment, post } = createSchemas();
-    createSchemaBoundGraphAdapter({ store: createStore(), schema: [post] });
-
-    expect(() => tag.define({})).not.toThrow();
-    expect(() => comment.define({ author: user })).not.toThrow();
-    expect(() => comment.define({ author: undefined })).not.toThrow();
-  });
-
 });

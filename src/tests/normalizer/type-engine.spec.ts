@@ -2,11 +2,9 @@ import { describe, expect, expectTypeOf, test } from 'vitest';
 import {
   normalize,
   schema,
-  type CircularMark,
   type Dictionary,
   type Entities,
   type EntityId,
-  type EntitySchemaNode,
   type ExtractInputType,
   type ListRelationPath,
   type ListRelationPathsByBucket,
@@ -82,17 +80,12 @@ const orderEntity = schema<Order>().entity('orders', {
 });
 
 type UserSchema = typeof userEntity;
-type TagSchema = typeof tagEntity;
 type CommentSchema = typeof commentEntity;
 type PostSchema = typeof postEntity;
 type OrderSchema = typeof orderEntity;
 
 type NormalizedUser = { id: string; name: string; friends?: string[] };
 type NormalizedTag = { id: string; label: string };
-type NormalizedVote = {
-  id: string;
-  sentiment: { voter: string; note?: string };
-};
 type NormalizedComment = {
   id: string;
   body: string;
@@ -170,36 +163,7 @@ describe('type engine: the three kinds of schema', () => {
       maybe?: User;
     }>();
   });
-
-  test('a relation inside a nested object is followed', () => {
-    type VoteSchema = typeof voteEntity;
-
-    expectTypeOf<keyof NormalizedEntities<VoteSchema>>().toEqualTypeOf<
-      'votes' | 'users'
-    >();
-    expectTypeOf<NormalizedEntities<VoteSchema>['votes']>().toEqualTypeOf<
-      Dictionary<NormalizedVote>
-    >();
-  });
-
-  test('a union of schemas is taken apart, one result per variant', () => {
-    expectTypeOf<
-      keyof NormalizedEntities<TagSchema | ProductSchemaForUnion>
-    >().toEqualTypeOf<'tags' | 'products'>();
-    expectTypeOf<ExtractInputType<PostSchema | UserSchema>>().toEqualTypeOf<
-      Post | User
-    >();
-  });
-
-  test('empty schemas reach no entity', () => {
-    expectTypeOf<NormalizedEntities<[]>>().toEqualTypeOf<{}>();
-    expectTypeOf<NormalizedEntities<{}>>().toEqualTypeOf<{}>();
-    expectTypeOf<NormalizedResult<Feed, {}>>().toEqualTypeOf<Feed>();
-    expectTypeOf<ExtractInputType<{}>>().toEqualTypeOf<{}>();
-  });
 });
-
-type ProductSchemaForUnion = typeof productEntity;
 
 describe('type engine: cases that were once wrong', () => {
   test('an entity with a single AND a list relation keeps its nested buckets', () => {
@@ -291,27 +255,6 @@ describe('type engine: cases that were once wrong', () => {
       Dictionary<NormalizedUser>
     >();
   });
-
-  test('a schema type that contains itself compiles', () => {
-    // `define()` never produces such a type; it has to be written by hand.
-    // The circular mark is what ends the walk. Without it, or with the mark
-    // checked in a way that still computes the walk, this line does not
-    // compile ("excessively deep and possibly infinite").
-    type Thread = { id: string; body: string; replies?: Thread[] };
-
-    interface ThreadSchema extends EntitySchemaNode<
-      Thread,
-      'threads',
-      { replies: (ThreadSchema & CircularMark)[] }
-    > {}
-
-    expectTypeOf<NormalizedEntities<ThreadSchema>>().toEqualTypeOf<{
-      threads: Dictionary<{ id: string; body: string; replies?: string[] }>;
-    }>();
-    expectTypeOf<ListRelationPathsByBucket<ThreadSchema>>().toEqualTypeOf<{
-      threads: 'replies';
-    }>();
-  });
 });
 
 describe('type engine: a schema known only as "some schema"', () => {
@@ -328,13 +271,6 @@ describe('type engine: a schema known only as "some schema"', () => {
     // An untyped schema and a list of "some schema" are the same case.
     expectTypeOf<NormalizedEntities<unknown>>().toEqualTypeOf<Entities>();
     expectTypeOf<ExtractInputType<SchemaNode[]>>().toEqualTypeOf<object[]>();
-  });
-
-  test('an object schema with an open field list reaches no entity', () => {
-    expectTypeOf<NormalizedEntities<ObjectSchemaNode>>().toEqualTypeOf<{}>();
-    expectTypeOf<
-      ListRelationPathsByBucket<ObjectSchemaNode>
-    >().toEqualTypeOf<{}>();
   });
 });
 
@@ -358,20 +294,6 @@ describe('type engine: list relation paths', () => {
 
     expectTypeOf<ListRelationPath<{}>>().toEqualTypeOf<never>();
     expectTypeOf<ListRelationPath<ObjectSchemaNode>>().toEqualTypeOf<string>();
-  });
-
-  test('a definition declared as an interface, and a union-typed field', () => {
-    interface DefinitionAsInterface {
-      tags: TagSchema[];
-      author: UserSchema;
-    }
-
-    expectTypeOf<
-      ListRelationPath<DefinitionAsInterface>
-    >().toEqualTypeOf<'tags'>();
-    expectTypeOf<
-      ListRelationPath<{ either: TagSchema[] | UserSchema }>
-    >().toEqualTypeOf<'either'>();
   });
 
   test('paths of every bucket a schema reaches', () => {

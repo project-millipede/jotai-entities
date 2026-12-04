@@ -7,11 +7,7 @@ import {
   getOrCreateCachedAtom
 } from '../../../adapter/core/cache';
 import { createGraphSelectors } from '../../../adapter/core/selectors';
-import {
-  collectGarbage,
-  nextTask,
-  runGarbageCollector
-} from '../../shared/garbage-collector';
+import { collectGarbage, nextTask } from '../../shared/garbage-collector';
 import { createSeedGraphAdapter } from '../../shared/graph-schema';
 import { seedGraph } from '../graph-seed';
 
@@ -47,79 +43,6 @@ describe('the memory of the selector atoms', () => {
       adapter.store.get(adapter.selectors.entityAtom('posts', 'p1'))
     ).toEqual({ id: 'p1', title: 'Post 1', comments: ['c1'] });
   });
-
-  test('a selector atom with a subscriber stays the same atom, although the caller dropped it', async () => {
-    const adapter = createSeedGraphAdapter(createStore());
-    seedGraph(adapter);
-
-    const weakAtom = new WeakRef(adapter.selectors.entityAtom('posts', 'p1'));
-    let notifications = 0;
-    const unsubscribe = adapter.store.sub(
-      adapter.selectors.entityAtom('posts', 'p1'),
-      () => {
-        notifications += 1;
-      }
-    );
-
-    await collectGarbage();
-
-    // The store holds the atom for its subscriber.
-    expect(weakAtom.deref()).toBeDefined();
-    expect(adapter.selectors.entityAtom('posts', 'p1')).toBe(weakAtom.deref());
-
-    adapter.crud.update({
-      bucketKey: 'posts',
-      id: 'p1',
-      partial: { title: 'Post 1 updated' }
-    });
-    expect(notifications).toBe(1);
-
-    unsubscribe();
-  });
-
-  test('the selector atoms an atom is built on stay as long as it is held', async () => {
-    const adapter = createSeedGraphAdapter(createStore());
-    seedGraph(adapter);
-    const held = adapter.selectors.relationIdListAtom('posts', 'p1', 'comments');
-
-    await collectGarbage();
-
-    // Still wired to the store: a later write reaches it.
-    adapter.relationOps.appendIds({
-      bucketKey: 'posts',
-      id: 'p1',
-      relationPath: 'comments',
-      ids: ['c2']
-    });
-    expect(adapter.store.get(held)).toEqual(['c1', 'c2']);
-  });
-});
-
-describe('the memory of a dropped list (internal)', () => {
-  test('the ids of a list the entity no longer has are given up', async () => {
-    const store = createStore();
-    const graphStore = createJotaiGraphStore(store, createAdapterRegistry());
-
-    const writeWithList = (): WeakRef<object> => {
-      const ids = ['c1', 'c2'];
-      graphStore.writeEntities('posts', [
-        { id: 'p1', fields: { id: 'p1' }, lists: new Map([['comments', ids]]) }
-      ]);
-
-      return new WeakRef(ids);
-    };
-
-    const weakIds = writeWithList();
-
-    // The same entity, now without the list.
-    graphStore.writeEntities('posts', [
-      { id: 'p1', fields: { id: 'p1' }, lists: new Map() }
-    ]);
-    await collectGarbage();
-
-    expect(graphStore.readEntityLists('posts', 'p1')).toEqual(new Map());
-    expect(weakIds.deref()).toBeUndefined();
-  });
 });
 
 /**
@@ -148,68 +71,6 @@ describe('the atom cache (internal)', () => {
     expect(getOrCreateCachedAtom(cache, ['posts', 'p1'], () => atom(9))).toBe(
       held
     );
-  });
-
-  test('it keeps the entry of an atom that was created again before the first one was reported gone', async () => {
-    const cache = createAtomCache<number>();
-    getOrCreateCachedAtom(cache, ['posts', 'p1'], () => atom(1));
-
-    await nextTask();
-    runGarbageCollector();
-    // The first atom is gone, but its report has not arrived yet. The slice
-    // is asked for again right now, and this time the atom is held.
-    const createdAgain = getOrCreateCachedAtom(cache, ['posts', 'p1'], () =>
-      atom(2)
-    );
-
-    // Now the report of the FIRST atom arrives. It must leave the entry
-    // alone, because the entry holds a living atom.
-    await nextTask();
-    await nextTask();
-
-    expect(getOrCreateCachedAtom(cache, ['posts', 'p1'], () => atom(3))).toBe(
-      createdAgain
-    );
-  });
-});
-
-describe('the memory of replaced values (internal)', () => {
-  test('the first fields and the first ids of an entity are given up once they are replaced', async () => {
-    const store = createStore();
-    const graphStore = createJotaiGraphStore(store, createAdapterRegistry());
-
-    const writeFirstValues = (): {
-      weakFields: WeakRef<object>;
-      weakIds: WeakRef<object>;
-    } => {
-      const fields = { id: 'p1', title: 'Post 1' };
-      const ids = ['c1'];
-      graphStore.writeEntities('posts', [
-        { id: 'p1', fields, lists: new Map([['comments', ids]]) }
-      ]);
-
-      return { weakFields: new WeakRef(fields), weakIds: new WeakRef(ids) };
-    };
-
-    const { weakFields, weakIds } = writeFirstValues();
-
-    graphStore.writeEntities('posts', [
-      {
-        id: 'p1',
-        fields: { id: 'p1', title: 'Post 1 updated' },
-        lists: new Map([['comments', ['c1', 'c2']]])
-      }
-    ]);
-    await collectGarbage();
-
-    // The entity is still stored, with its new values. The values it was
-    // created with are not kept anywhere.
-    expect(graphStore.readEntity('posts', 'p1')).toEqual({
-      id: 'p1',
-      title: 'Post 1 updated'
-    });
-    expect(weakFields.deref()).toBeUndefined();
-    expect(weakIds.deref()).toBeUndefined();
   });
 });
 

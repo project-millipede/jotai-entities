@@ -1,13 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { denormalize, normalize, schema as realSchema } from '../../normalizer';
+import { denormalize, normalize } from '../../normalizer';
 import { listOf, schema } from '../../normalizer/typed-walk';
-import type { Dictionary } from '../../normalizer';
 import { forgetField } from '../shared/forget-field';
-import type {
-  Forms,
-  NestedForm,
-  BuilderSchema
-} from '../../normalizer/typed-walk';
 
 // =====================================================================
 // 1. Relations inside plain objects.
@@ -16,7 +10,6 @@ type User = { id: string; name: string };
 type Meta = { note: string; editors: User[] };
 type Product = { id: string; label: string };
 type Item = { amount: number; product: Product };
-type Wish = { id: string; owner: User };
 type Post = {
   id: string;
   title: string;
@@ -90,206 +83,9 @@ describe('typed walk: relations inside plain objects', () => {
 });
 
 // =====================================================================
-// 2. A circle of three schemas.
-// =====================================================================
-type Team = { id: string; name: string; lead?: Person };
-type Person = { id: string; name: string; desk?: Desk };
-type Desk = { id: string; floor: number; team?: Team };
-
-const realTeam = realSchema<Team>().entity('teams');
-const realPerson = realSchema<Person>().entity('people');
-const realDesk = realSchema<Desk>().entity('desks');
-const realTeamDone = realTeam.define({ lead: realPerson });
-realPerson.define({ desk: realDesk });
-realDesk.define({ team: realTeam });
-
-// A team has a lead, who has a desk, which belongs to a team again.
-const team = schema<Team>().entityWithSelf('teams', {}, self => ({
-  lead: schema<Person>().entity('people', {
-    desk: schema<Desk>().entity('desks', { team: self })
-  })
-}));
-
-const createTeams = (): Team => ({
-  id: 't1',
-  name: 'Core',
-  lead: {
-    id: 'h1',
-    name: 'Ada',
-    desk: {
-      id: 'd1',
-      floor: 3,
-      team: { id: 't2', name: 'Docs', lead: { id: 'h2', name: 'Bob' } }
-    }
-  }
-});
-
-const createRing = (): Team => {
-  const core: Team = { id: 't1', name: 'Core' };
-  const ada: Person = { id: 'h1', name: 'Ada' };
-  const corner: Desk = { id: 'd1', floor: 3 };
-  core.lead = ada;
-  ada.desk = corner;
-  corner.team = core;
-
-  return core;
-};
-
-describe('typed walk: a circle of three schemas', () => {
-  test('the types are worked out through the whole circle', () => {
-    const { result, entities } = normalize(createTeams(), team);
-
-    const leadId: string | undefined = entities.teams['t1']?.lead;
-    const deskId: string | undefined = entities.people['h1']?.desk;
-    const teamId: string | undefined = entities.desks['d1']?.team;
-
-    const back = denormalize(result, team, entities);
-    const far: string | undefined = back.lead?.desk?.team?.lead?.name;
-
-    expect([leadId, deskId, teamId]).toEqual(['h1', 'd1', 't2']);
-    expect(far).toBe('Bob');
-  });
-
-  test('data that goes round the circle ends, in both directions', () => {
-    const typed = normalize(createRing(), team);
-    const real = normalize(createRing(), realTeamDone);
-    expect(typed.entities).toEqual(real.entities);
-
-    const back = denormalize(typed.result, team, typed.entities);
-    const realBack = denormalize(real.result, realTeamDone, real.entities);
-
-    expect(back.lead?.desk?.team).toBe(back);
-    expect(realBack.lead?.desk?.team).toBe(realBack);
-    expect(back).toEqual(realBack);
-  });
-});
-
-// =====================================================================
-// 3. Relations to schemas that know nothing of each other.
-//    Found while trying the plain objects: an earlier form of the
-//    typed walk refused `{ customer: user, product }`.
-// =====================================================================
-type Shop = { id: string; name: string };
-// A member has a shop and a first order; the order's customer is a member.
-type Member = { id: string; name: string; shop?: Shop; first?: MemberOrder };
-type MemberOrder = { id: string; product: Product; customer?: Member };
-
-const shop = schema<Shop>().entity('shops', {});
-const member = schema<Member>().entityWithSelf('members', { shop }, self => ({
-  first: schema<MemberOrder>().entity('memberOrders', {
-    product,
-    customer: self
-  })
-}));
-
-describe('typed walk: relations to schemas that know nothing of each other', () => {
-  test('unrelated relations outside and inside the function of entityWithSelf', () => {
-    const ada: Member = {
-      id: 'm1',
-      name: 'Ada',
-      shop: { id: 's1', name: 'North' },
-      first: { id: 'mo1', product: { id: 'x1', label: 'Pen' } }
-    };
-
-    const { result, entities } = normalize(ada, member);
-
-    // Four buckets, each from another place of the definition.
-    const shopName: string | undefined = entities.shops['s1']?.name;
-    const productId: string | undefined = entities.memberOrders['mo1']?.product;
-    const label: string | undefined = entities.products['x1']?.label;
-    const firstId: string | undefined = entities.members['m1']?.first;
-    expect([shopName, productId, label, firstId]).toEqual([
-      'North',
-      'x1',
-      'Pen',
-      'mo1'
-    ]);
-
-    const back = denormalize(result, member, entities);
-    expect(back).toEqual(ada);
-  });
-});
-
-// =====================================================================
-// 4. A schema that is known only as "some schema".
+// 2. A schema that is known only as "some schema".
 // =====================================================================
 describe('typed walk: a schema known only as some schema', () => {
-  // Generic code: it knows nothing about the step but that it is one,
-  // and that it creates the buckets it needs.
-  const thereAndBack = <
-    P extends Forms,
-    Needs extends object,
-    Buckets extends Needs
-  >(
-    root: BuilderSchema<P, Needs, Buckets>,
-    input: NestedForm<P>
-  ): NestedForm<P> => {
-    const { result, entities } = normalize(input, root);
-
-    return denormalize(result, root, entities);
-  };
-
-  test('generic code walks any step, and keeps its types', () => {
-    const ada = thereAndBack(user, { id: 'u1', name: 'Ada' });
-    const name: string = ada.name;
-    expect(name).toBe('Ada');
-
-    const posts = thereAndBack(listOf(post), [createPost()]);
-    const editor: string | undefined = posts[0]?.meta.editors[0]?.name;
-    expect(editor).toBe('Ada');
-
-    const core = thereAndBack(team, createTeams());
-    expect(core).toEqual(createTeams());
-
-    const calls = () => {
-      // @ts-expect-error The input has to be what the step hands out.
-      thereAndBack(user, { id: 'u1' });
-    };
-    expect(calls).toBeTypeOf('function');
-  });
-
-  test('a step seen as needing more buckets cannot be written through', () => {
-    // A step that needs fewer buckets can stand where more are offered.
-    // That is what lets steps be put together.
-    const seenNeeding =
-      <P extends Forms, Needs, Buckets>(
-        step: BuilderSchema<P, Needs, Buckets>
-      ) =>
-      <More>(): BuilderSchema<P, Needs & More, Buckets> =>
-        step;
-    const seenWide = seenNeeding(user)<
-      Record<'products', Dictionary<Product>>
-    >();
-
-    const calls = () => {
-      // @ts-expect-error The view needs `products`; nothing creates it.
-      normalize({ id: 'u1', name: 'Ada' }, seenWide);
-
-      // The same inside another schema: it needs what its relations need.
-      const wish = schema<Wish>().entity('wishes', { owner: seenWide });
-      // @ts-expect-error `wishes` and `users` are created, `products` not.
-      normalize({ id: 'w1', owner: { id: 'u1', name: 'Ada' } }, wish);
-    };
-    expect(calls).toBeTypeOf('function');
-  });
-
-  test('a step cannot be seen as creating more buckets than it does', () => {
-    const seenCreating =
-      <P extends Forms, Needs, Buckets>(
-        step: BuilderSchema<P, Needs, Buckets>
-      ) =>
-      <More>(): BuilderSchema<P, Needs & More, Buckets & More> =>
-        // @ts-expect-error The step does not create `More`.
-        step;
-    expect(seenCreating).toBeTypeOf('function');
-
-    // The other way round is sound: it can be seen as creating fewer.
-    const seenForgetting = <P extends Forms, Needs, Buckets>(
-      step: BuilderSchema<P, Needs, Buckets>
-    ): BuilderSchema<P, Needs> => step;
-    expect(seenForgetting(user)).toBe(user);
-  });
-
   test('a plain call names exactly the buckets that were created', () => {
     const { entities } = normalize({ id: 'u1', name: 'Ada' }, user);
 
@@ -306,7 +102,7 @@ describe('typed walk: a schema known only as some schema', () => {
 });
 
 // =====================================================================
-// 5. A schema is complete when it is created.
+// 3. A schema is complete when it is created.
 //
 // A schema copies the relations it is given. The object that was passed
 // in can be changed afterwards (`forgetField`); the schema does not

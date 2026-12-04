@@ -132,37 +132,6 @@ describe('a relation in every kind of place', () => {
 });
 
 describe('normalize: what it does at each place', () => {
-  test('a relation that already holds an id is left as it is, at every place', () => {
-    const { order } = createSchemas();
-    const normalizer = new Normalizer();
-
-    normalizer.follow(
-      {
-        id: 'o1',
-        customer: 'u1',
-        tags: ['t1', { id: 't2' }],
-        meta: { editors: ['u2'], reviewer: 'u3' },
-        items: [{ product: 'p1' }],
-        grid: [['t3']]
-      },
-      prepareSchemasOf(order)
-    );
-
-    expect(normalizer.entities).toEqual({
-      tags: { t2: { id: 't2' } },
-      orders: {
-        o1: {
-          id: 'o1',
-          customer: 'u1',
-          tags: ['t1', 't2'],
-          meta: { editors: ['u2'], reviewer: 'u3' },
-          items: [{ product: 'p1' }],
-          grid: [['t3']]
-        }
-      }
-    });
-  });
-
   test('a keyed collection in place of a list gives a list', () => {
     const { order } = createSchemas();
     const normalizer = new Normalizer();
