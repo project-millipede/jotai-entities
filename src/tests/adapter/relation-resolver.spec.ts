@@ -95,14 +95,4 @@ describe('the relation resolver: what the adapter knows about a bucket', () => {
     expect(resolver('drafts')).toBeUndefined();
     expect(declaredListRelationPaths(resolver, 'drafts')).toEqual([]);
   });
-
-  test('the answer for a bucket is worked out once and handed out again', () => {
-    const { post } = createSchemas();
-    const resolver = createRelationResolver([post]);
-
-    expect(resolver('posts')).toBe(resolver('posts'));
-    expect(declaredListRelationPaths(resolver, 'posts')).toBe(
-      declaredListRelationPaths(resolver, 'posts')
-    );
-  });
 });

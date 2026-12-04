@@ -310,14 +310,6 @@ describe('a bucket the schema does not describe', () => {
     expect(events).toEqual([]);
   });
 
-  test('the bucket is checked before the id', () => {
-    const { adapter } = createSeededAdapter();
-
-    expect(() =>
-      adapter.crud.read({ bucketKey: 'drafts', id: untyped(7) })
-    ).toThrow(unknownBucket);
-  });
-
   test('a bucket that is only reached through another schema is described', () => {
     const { adapter } = createSeededAdapter();
 

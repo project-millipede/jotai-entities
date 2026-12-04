@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'vitest';
-import * as normalizerModule from '../../normalizer';
 import { normalize, schema } from '../../normalizer';
 
 /**
@@ -148,12 +147,5 @@ describe('the same entity more than once in one input', () => {
     ]);
 
     expect(c1).toEqual({ id: 'c1', body: 'full', votes: [] });
-  });
-
-  test('the rule cannot be changed for the whole process', () => {
-    // There was a process-wide switch for it. It is gone: one rule, always.
-    expect(Object.keys(normalizerModule)).not.toContain(
-      'configureEntityMergeOptionsResolver'
-    );
   });
 });

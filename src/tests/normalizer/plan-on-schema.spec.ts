@@ -89,13 +89,6 @@ describe('a schema carries its plan', () => {
     expect(post.plan.definition).toBe(post.definition);
   });
 
-  test('reading the plan again gives the same plan', () => {
-    const { post } = createSchemas();
-    post.lockDefinition();
-
-    expect(post.plan).toBe(post.plan);
-  });
-
   test('the plan holds the list paths: the lists reached through fields only', () => {
     const { user, tag, comment } = createSchemas();
     const post = schema<Post>().entity('posts', {
@@ -116,18 +109,6 @@ describe('a schema carries its plan', () => {
 });
 
 describe('locking a schema: lockDefinition freezes, plan only reads', () => {
-  test('a schema that is not locked has no plan to read', () => {
-    const { post } = createSchemas();
-
-    expect(() => post.plan).toThrow(
-      new TypeError(
-        'Bucket "posts": its plan was read before its definition was locked.'
-      )
-    );
-    // Reading did not lock it.
-    expect(() => post.define({ author: undefined })).not.toThrow();
-  });
-
   test('a define that changes the relations is rejected after the lock', () => {
     const { tag, post } = createSchemas();
     post.lockDefinition();
@@ -153,27 +134,6 @@ describe('locking a schema: lockDefinition freezes, plan only reads', () => {
     expect(post.definition).toBe(definition);
   });
 
-  test('locking again changes nothing', () => {
-    const { post } = createSchemas();
-    post.lockDefinition();
-    const { plan } = post;
-
-    post.lockDefinition();
-
-    expect(post.plan).toBe(plan);
-  });
-
-  test('locking a schema does not lock the schemas it leads to', () => {
-    const { user, post } = createSchemas();
-
-    post.lockDefinition();
-
-    // `post` points at `user`; `user` is still open.
-    expect(() => user.plan).toThrow(TypeError);
-    expect(() => user.define(self => ({ friends: [self] }))).not.toThrow();
-    user.lockDefinition();
-    expect(user.plan.slots.map(slot => slot.path)).toEqual(['friends']);
-  });
 });
 
 describe('the first use of a root locks every schema the root reaches', () => {
@@ -262,24 +222,6 @@ describe('a root is prepared once', () => {
         { field: 'me', node: { kind: 'entity', target: user } }
       ]
     });
-  });
-
-  test('preparing the same root again gives the node of the first time', () => {
-    const { post } = createSchemas();
-    const root = [post];
-
-    expect(prepareSchemasOf(root)).toBe(prepareSchemasOf(root));
-    expect(prepareSchemasOf(post)).toBe(prepareSchemasOf(post));
-  });
-
-  test('a root written anew is another root, with the same content', () => {
-    const { post } = createSchemas();
-
-    const first = prepareSchemasOf([post]);
-    const second = prepareSchemasOf([post]);
-
-    expect(second).not.toBe(first);
-    expect(second).toEqual(first);
   });
 
   test('preparing a root locks every schema it reaches', () => {

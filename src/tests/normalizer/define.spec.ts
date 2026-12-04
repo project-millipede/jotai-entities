@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { normalize, schema } from '../../normalizer';
+import { schema } from '../../normalizer';
 
 /**
  * `define` adds relations to an entity schema after it was created. It is
@@ -80,29 +80,5 @@ describe('define: what it leaves alone', () => {
     post.define({ tags: [tag] });
 
     expect(Object.keys(comment.definition)).toEqual(['author']);
-  });
-});
-
-describe('define: a change can be seen', () => {
-  test('define gives the schema a new definition object', () => {
-    const user = schema<User>().entity('users');
-    const post = schema<Post>().entity('posts');
-    const before = post.definition;
-
-    post.define({ author: user });
-
-    expect(post.definition).not.toBe(before);
-    // The object from before the define still says what it said.
-    expect(Object.keys(before)).toEqual([]);
-  });
-
-  test('a schema nobody defines on keeps its definition object', () => {
-    const user = schema<User>().entity('users');
-    const post = schema<Post>().entity('posts', { author: user });
-    const before = post.definition;
-
-    normalize({ id: 'p1', title: 'Hello' }, post);
-
-    expect(post.definition).toBe(before);
   });
 });

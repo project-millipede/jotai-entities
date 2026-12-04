@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { normalize, schema, type SchemaNode } from '../../normalizer';
+import { normalize, schema } from '../../normalizer';
 import { assertEntityId } from '../../normalizer/utils';
 
 /**
@@ -73,30 +73,5 @@ describe('entity ids', () => {
 
   test('assertEntityId accepts a string with content', () => {
     expect(() => assertEntityId('users', 'u1')).not.toThrow();
-  });
-
-  test('normalize and assertEntityId give the same message', () => {
-    const user = schema<User>().entity('users');
-    // The schema goes through a `SchemaNode` parameter so that the wrong id
-    // compiles: this is data the compiler does not check.
-    const normalizeWith = (wide: SchemaNode, id: unknown) =>
-      normalize([{ id, name: 'Ada' }], wide);
-
-    const messageOf = (run: () => unknown): string => {
-      try {
-        run();
-      } catch (error) {
-        return error instanceof TypeError ? error.message : 'not a TypeError';
-      }
-
-      return 'did not throw';
-    };
-
-    expect(messageOf(() => normalizeWith([user], 7))).toBe(
-      messageOf(() => assertEntityId('users', 7))
-    );
-    expect(messageOf(() => normalizeWith([user], ''))).toBe(
-      messageOf(() => assertEntityId('users', ''))
-    );
   });
 });

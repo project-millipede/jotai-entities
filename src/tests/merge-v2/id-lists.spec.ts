@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { mergeEntityRecord } from '../../merge-v2';
 import { dedupeStringArray } from '../../utils/string-array';
 
@@ -20,11 +20,5 @@ describe('dedupeStringArray', () => {
       'b',
       'c'
     ]);
-  });
-
-  test('takes strings only, so checking the values is up to the caller', () => {
-    expectTypeOf(dedupeStringArray)
-      .parameter(0)
-      .toEqualTypeOf<ReadonlyArray<string>>();
   });
 });

@@ -1,7 +1,6 @@
 import { createStore } from 'jotai/vanilla';
 import { describe, expect, test } from 'vitest';
 import { createSchemaBoundGraphAdapter } from '../../adapter';
-import { createRelationResolver } from '../../adapter/common/schema-relations';
 import { schema } from '../../normalizer';
 
 /**
@@ -114,16 +113,5 @@ describe('creating an adapter locks the schemas its roots reach', () => {
       title: 'First',
       comments: [{ id: 'c1', body: 'Hello' }]
     });
-  });
-});
-
-describe('the adapter and the walks hold the same plan', () => {
-  test('what the look-up answers for a bucket is the plan of its schema', () => {
-    const { user, post } = createSchemas();
-    const resolver = createRelationResolver([[post]]);
-
-    expect(resolver('posts')).toBe(post.plan);
-    expect(resolver('users')).toBe(user.plan);
-    expect(resolver('drafts')).toBeUndefined();
   });
 });

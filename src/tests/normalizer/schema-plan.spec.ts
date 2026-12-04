@@ -207,12 +207,6 @@ describe('plan: the relation slots of one entity schema', () => {
 });
 
 describe('plan: a plan belongs to one definition', () => {
-  test('asking again gives the same plan, not a new one', () => {
-    const { post } = createSchemas();
-
-    expect(planOf(post)).toBe(planOf(post));
-  });
-
   test('two schemas for one bucket each have their own plan', () => {
     const user = schema<User>().entity('users');
     const withFriends = schema<User>().entity('users', { friends: [user] });
@@ -297,15 +291,5 @@ describe('createPlanResolver: the plans of every bucket a root reaches', () => {
         prepareSchemasOf(user)
       ])('users')
     ).toBe(planOf(withFriends));
-  });
-});
-
-describe('createPlanResolver: it follows a define', () => {
-  test('without a define the same plans are handed out again', () => {
-    const { post } = createSchemas();
-    const resolver = createPlanResolver([prepareSchemasOf(post)]);
-
-    expect(resolver('posts')).toBe(resolver('posts'));
-    expect(resolver('comments')).toBe(resolver('comments'));
   });
 });

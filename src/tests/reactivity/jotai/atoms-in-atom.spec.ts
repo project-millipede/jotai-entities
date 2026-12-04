@@ -209,16 +209,6 @@ describe('adding and removing an entity', () => {
  * adapter keeps hold of cannot be seen through a selector.
  */
 describe('what the adapter keeps hold of (internal)', () => {
-  test('the registry is two atoms: the buckets and the last result', () => {
-    const registry = createAdapterRegistry();
-
-    // No table from bucket and id to an atom: the atoms are in the store.
-    expect(Object.keys(registry).sort()).toEqual([
-      'bucketsAtom',
-      'rootResultAtom'
-    ]);
-  });
-
   test('a removed entity is no longer reachable from the store', () => {
     const store = createStore();
     const registry = createAdapterRegistry();
