@@ -62,25 +62,25 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p src/tests/tsconfig.json --noEmit"
   },
   "dependencies": {
-    "jotai": "^3.0.2",
+    "jotai": "^3.1.0",
     "type-fest": "^6.0.3"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "happy-dom": "^21.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tsdown": "^0.23.7",
+    "tsdown": "^0.23.8",
     "typescript": "^7.0.2",
-    "vite": "^8.3.8",
-    "vitest": "^5.1.1"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "^12.23.0",
+      "version": "^12.26.0",
       "onFail": "download"
     }
   }
