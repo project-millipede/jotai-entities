@@ -22,7 +22,7 @@ variable or type is declared with `interface`:
 
 | Place                                                                                 | Checked against                                         |
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| A schema object passed to `normalize`, `denormalize`, `createSchemaBoundGraphAdapter` | `SchemaNode` (its object form has `[field: string]: …`) |
+| A schema object passed to `normalize`, `denormalize`, `createGraphAdapter`            | `SchemaNode` (its object form has `[field: string]: …`) |
 | A definition passed to `entity()` or `define()`                                       | `EntityDefinition` (an `ObjectSchemaNode`)              |
 | A bucket map given to an adapter type, such as `GraphAdapterHandle<TBuckets>`         | `Record<string, Record<string, unknown>>`               |
 | The value written by `crud.create`, `crud.update`, `crud.upsert`                      | `… & Record<string, unknown>`                           |

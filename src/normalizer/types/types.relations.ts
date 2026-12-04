@@ -6,8 +6,8 @@
 // paths. The schema-bound adapters use it to say which relation paths a
 // bucket has:
 //
-//   bound.graph.query.bucket('posts').relationIdList('p1', 'comments');
-//   //                                                     ^ only 'comments'
+//   adapter.graph.query.bucket('posts').relationIdList('p1', 'comments');
+//   //                                                       ^ only 'comments'
 //
 // This is the type-level twin of `createRelationResolver` in the adapter,
 // which reads the same information from the schema at runtime.

@@ -121,14 +121,18 @@ type BuilderPayload<F extends Forms, WrittenEntities> = {
  * const ada: User = { id: 'u1', name: 'Ada' };
  *
  * const store = createStore();
- * const bound = createTypedGraphAdapter({ store, schema: listOf(post) });
+ * const adapter = createTypedGraphAdapter({ store, schema: listOf(post) });
  *
  * // Nested data: normalized with the schema, then stored.
- * const { result } = bound.ingest([{ id: 'p1', title: 'Hello', author: ada }]);
+ * const { result } = adapter.ingest([
+ *   { id: 'p1', title: 'Hello', author: ada }
+ * ]);
  * // result => ['p1']
  *
  * // Flat data: stored as it is.
- * const payload = bound.normalize([{ id: 'p2', title: 'Again', author: ada }]);
+ * const payload = adapter.normalize([
+ *   { id: 'p2', title: 'Again', author: ada }
+ * ]);
  * // payload => {
  * //   result: ['p2'],
  * //   entities: {
@@ -136,11 +140,11 @@ type BuilderPayload<F extends Forms, WrittenEntities> = {
  * //     posts: { p2: { id: 'p2', title: 'Again', author: 'u1' } }
  * //   }
  * // }
- * const stored = bound.ingestPayload(payload);
+ * const stored = adapter.ingestPayload(payload);
  * // stored => the payload, with `resultAtom` added
  *
- * bound.graph.query.bucket('posts').idList(); // ['p1', 'p2']
- * bound.graph.query.result(); // ['p2'], the result of the last load
+ * adapter.graph.query.bucket('posts').idList(); // ['p1', 'p2']
+ * adapter.graph.query.result(); // ['p2'], the result of the last load
  */
 export type BuilderGraphAdapter<
   F extends Forms,
@@ -164,13 +168,13 @@ export type BuilderGraphAdapter<
  * The adapter around one typed root step.
  *
  * @example
- * const bound = createTypedGraphAdapter({ store, schema: listOf(post) });
- * bound.ingest([{ id: 'p1', title: 'Hello', author: ada, comments: [] }]);
- * bound.graph.query.bucket('posts').entityRecord('p1');
+ * const adapter = createTypedGraphAdapter({ store, schema: listOf(post) });
+ * adapter.ingest([{ id: 'p1', title: 'Hello', author: ada, comments: [] }]);
+ * adapter.graph.query.bucket('posts').entityRecord('p1');
  *
  * @example
  * // Every relation as an atom, typed from the steps.
- * const { linkedEntityAtom } = bound.graph.selectors;
+ * const { linkedEntityAtom } = adapter.graph.selectors;
  * const post = store.get(linkedEntityAtom('posts', 'p1'));
  * // post.author   => the atom of users/u1
  * // post.comments => one atom; its value is the atoms of the comments

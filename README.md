@@ -71,7 +71,7 @@ Read [why this exists](#why-this-exists).
 | --- | --- |
 | `jotai-entities` | `schema`, `normalize`, `denormalize` and the schema types |
 | `jotai-entities/builder` | `schema` and `listOf` of the [builder notation](#the-builder-notation) |
-| `jotai-entities/adapter` | `createSchemaBoundGraphAdapter`, `createTypedGraphAdapter` and the adapter types |
+| `jotai-entities/adapter` | `createGraphAdapter` and the adapter types |
 | `jotai-entities/merge-v2` | `mergeEntityRecord`, the merge function on its own |
 
 The library works on a Jotai 3 store. Your components read its atoms with
@@ -85,7 +85,7 @@ import { Provider, useAtomValue } from 'jotai';
 import { createStore, type Atom } from 'jotai/vanilla';
 import { schema } from 'jotai-entities';
 import {
-  createSchemaBoundGraphAdapter,
+  createGraphAdapter,
   type GraphBucketMapFromSchema,
   type LinkedAtomOf
 } from 'jotai-entities/adapter';
@@ -104,7 +104,7 @@ const post = schema<Post>().entity('posts', {
 
 // 2. Create the adapter, once, for your store.
 const store = createStore();
-const { graph, ingest } = createSchemaBoundGraphAdapter({
+const { graph, ingest } = createGraphAdapter({
   store,
   schema: [post]
 });
@@ -248,8 +248,8 @@ rows in turn.
 | say what an entity is, and where its relations lead | `schema<Post>().entity('posts', { author: user, comments: [comment] })` | `jotai-entities` |
 | close a circle | `.define(self => ({ replies: [self] }))` | the schema |
 | the same in the [builder notation](#the-builder-notation) | `schema<Post>().entity('posts', { author: user, comments: listOf(comment) })`, and `entityWithSelf` for a circle | `jotai-entities/builder` |
-| **[Set up](#create-the-adapter), once per store** | `createSchemaBoundGraphAdapter({ store, schema: [post] })`, which gives `graph` and `ingest` | `jotai-entities/adapter` |
-| the same for a builder schema | `createTypedGraphAdapter({ store, schema: listOf(post) })` | `jotai-entities/adapter` |
+| **[Set up](#create-the-adapter), once per store** | `createGraphAdapter({ store, schema: [post] })`, which gives `graph` and `ingest` | `jotai-entities/adapter` |
+| the same for a builder schema | `createGraphAdapter({ store, schema: listOf(post) })` | `jotai-entities/adapter` |
 | **[Load](#load-data)** | `ingest(data)` | the adapter |
 | **[Read in a component](#read-in-components)** | | `graph.selectors` |
 | an entity, with its relations as atoms | `linkedEntityAtom(bucket, id)` | |
@@ -282,7 +282,6 @@ the same data is stored the same way with either.
 | --- | --- | --- |
 | a relation is written as | a shape: `[comment]` | a call: `listOf(comment)` |
 | `schema` comes from | `jotai-entities` | `jotai-entities/builder` |
-| the adapter is created with | `createSchemaBoundGraphAdapter` | `createTypedGraphAdapter` |
 
 Both notations are shown below on the same types:
 
@@ -369,9 +368,9 @@ Afterwards a `define` that adds, removes or re-points a relation throws a
 ### Bind a literal schema to the adapter
 
 ```ts
-import { createSchemaBoundGraphAdapter } from 'jotai-entities/adapter';
+import { createGraphAdapter } from 'jotai-entities/adapter';
 
-const bound = createSchemaBoundGraphAdapter({ store, schema: [post] });
+const adapter = createGraphAdapter({ store, schema: [post] });
 ```
 
 The schema you bind an adapter to describes the data you will load:
@@ -387,8 +386,8 @@ The schema you bind an adapter to describes the data you will load:
 - **A mistake in the schema is refused where you write it.** A misspelt
   field (`{ autor: user }`) and a relation of the wrong kind
   (`{ author: [user] }`) do not compile.
-- **The data you load is held against your type.** `bound.ingest` and
-  `bound.normalize` ask for the whole declared type, see
+- **The data you load is held against your type.** `adapter.ingest` and
+  `adapter.normalize` ask for the whole declared type, see
   [Load a part of an entity](#load-a-part-of-an-entity). Only `normalize`
   called on its own, from `jotai-entities`, takes any object.
 - **A bucket the schema does not have compiles.** `graph.query.bucket('drafts')`
@@ -455,9 +454,9 @@ const user = schema<User>().entityWithSelf('users', {}, self => ({
 ### Bind a builder schema to the adapter
 
 ```ts
-import { createTypedGraphAdapter } from 'jotai-entities/adapter';
+import { createGraphAdapter } from 'jotai-entities/adapter';
 
-const bound = createTypedGraphAdapter({ store, schema: listOf(post) });
+const adapter = createGraphAdapter({ store, schema: listOf(post) });
 ```
 
 The schema you bind an adapter to describes the data you will load:
@@ -487,10 +486,10 @@ whole declared type. A part of an entity is written through `crud`:
 
 ```ts
 // Does not compile: `title`, `tags`, `author` and `meta` are missing.
-bound.ingest([{ id: 'p1', comments: [] }]);
+adapter.ingest([{ id: 'p1', comments: [] }]);
 
 // A part of an entity:
-bound.graph.crud.update({
+adapter.graph.crud.update({
   bucketKey: 'posts',
   id: 'p1',
   partial: { title: 'New title' }
@@ -505,7 +504,7 @@ taken differently, from the selector:
 
 ```ts
 type PostAtom = ReturnType<
-  typeof bound.graph.selectors.linkedEntityAtom<'posts'>
+  typeof adapter.graph.selectors.linkedEntityAtom<'posts'>
 >;
 ```
 
@@ -517,18 +516,19 @@ it compiles and accepts every bucket name, so do not use it there.
 Create one adapter per Jotai store, in one place, and pass it down. Do not
 create adapters in leaf modules.
 
-The call is shown with each notation:
+`createGraphAdapter` takes a schema of either notation. The call is shown
+with each:
 [literal](#bind-a-literal-schema-to-the-adapter),
 [builder](#bind-a-builder-schema-to-the-adapter).
 
 | You get | For |
 | --- | --- |
-| `bound.graph` | reading and writing: `selectors`, `crud`, `relationOps`, `query` |
-| `bound.ingest(data)` | loading nested data |
-| `bound.ingestPayload(payload)` | loading data you normalized yourself |
-| `bound.normalize(data)` / `bound.denormalize(result, entities)` | nested to flat and back, without storing |
+| `adapter.graph` | reading and writing: `selectors`, `crud`, `relationOps`, `query` |
+| `adapter.ingest(data)` | loading nested data |
+| `adapter.ingestPayload(payload)` | loading data you normalized yourself |
+| `adapter.normalize(data)` / `adapter.denormalize(result, entities)` | nested to flat and back, without storing |
 
-`bound.graph` is the same with both: everything from [Load data](#load-data)
+`adapter.graph` is the same with both: everything from [Load data](#load-data)
 on reads the same for a schema of either notation.
 
 Every bucket the root schema reaches is known to the adapter: with `[post]`
@@ -538,7 +538,7 @@ the schema does not describe is refused (see [Errors](#errors)).
 ## Load data
 
 ```ts
-const { result, entities, resultAtom } = bound.ingest(postsFromServer);
+const { result, entities, resultAtom } = adapter.ingest(postsFromServer);
 // result     => ['p1', 'p2']        the ids, in the order of the data
 // entities   => { posts: { p1: … }, comments: { … }, users: { … } }
 // resultAtom => an atom of the ids, to read in a component
@@ -562,7 +562,7 @@ load wins:
 ```ts
 // stored: { id: 'p1', title: 'Post 1', comments: ['c1', 'c2'], … }
 
-bound.ingest([{ ...post1, title: 'Post 1, edited', comments: [comment3] }]);
+adapter.ingest([{ ...post1, title: 'Post 1, edited', comments: [comment3] }]);
 
 // stored: { id: 'p1', title: 'Post 1, edited', comments: ['c3'], … }
 // title:    in the data, so it replaces the stored value
@@ -956,7 +956,7 @@ reads it any more. You do not have to clean anything up.
 Two optional callbacks, given when the adapter is created:
 
 ```ts
-const bound = createSchemaBoundGraphAdapter({
+const adapter = createGraphAdapter({
   store,
   schema: [post],
   options: {
@@ -987,15 +987,15 @@ Everything is typed from the type of the schema you pass in: bucket keys,
 entity types, relation paths, results.
 
 ```ts
-const bound = createSchemaBoundGraphAdapter({ store, schema: [post] });
+const adapter = createGraphAdapter({ store, schema: [post] });
 
-bound.graph.selectors.entityAtom('posts', 'p1');
+adapter.graph.selectors.entityAtom('posts', 'p1');
 // Atom<{ id: string; title: string; comments: string[]; … } | undefined>
 
-bound.graph.selectors.entityFieldsAtom('posts', 'p1');
+adapter.graph.selectors.entityFieldsAtom('posts', 'p1');
 // Atom<{ id: string; title: string; … } | undefined>     no `comments`
 
-bound.graph.selectors.linkedEntityAtom('posts', 'p1');
+adapter.graph.selectors.linkedEntityAtom('posts', 'p1');
 // Atom<{ id: string; title: string; author: …; comments: …; … } | undefined>
 //   author:   an atom of a user
 //   comments: an atom of a list of atoms of comments
@@ -1004,7 +1004,7 @@ bound.graph.selectors.linkedEntityAtom('posts', 'p1');
 type Buckets = GraphBucketMapFromSchema<[typeof post]>;
 type PostAtom = LinkedAtomOf<Buckets, 'posts'>;
 
-bound.graph.relationOps.appendIds({
+adapter.graph.relationOps.appendIds({
   bucketKey: 'posts',
   id: 'p1',
   relationPath: 'comments', // only the list relations of posts are accepted

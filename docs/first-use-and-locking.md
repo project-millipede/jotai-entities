@@ -23,7 +23,7 @@ Every code block below uses these types, these schemas and this data.
 ```ts
 import { createStore } from 'jotai/vanilla';
 import { denormalize, normalize, schema } from 'jotai-entities';
-import { createSchemaBoundGraphAdapter } from 'jotai-entities/adapter';
+import { createGraphAdapter } from 'jotai-entities/adapter';
 
 type User = { id: string; name: string };
 type Comment = { id: string; text: string };
@@ -65,12 +65,12 @@ The same sequence as code:
 post.define({ author: user });        // define A: runs
 
 const store = createStore();
-const bound = createSchemaBoundGraphAdapter({ store, schema: [post] });
+const adapter = createGraphAdapter({ store, schema: [post] });
                                       // the first use: `post` is locked
 
 post.define({ tags: [tag] });         // define B: TypeError
 
-bound.ingest(data);
+adapter.ingest(data);
 
 post.define({ comments: [comment] }); // define C: TypeError
 ```

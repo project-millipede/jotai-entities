@@ -41,8 +41,8 @@ export type GraphAtomSelectors<
    *    atom.
    *
    * @example
-   * bound.ingestPayload({ entities, result: ['p1', 'p2'] });
-   * store.get(bound.graph.selectors.resultAtom);
+   * adapter.ingestPayload({ entities, result: ['p1', 'p2'] });
+   * store.get(adapter.graph.selectors.resultAtom);
    * // => ['p1', 'p2']
    */
   resultAtom: Atom<TResult | undefined>;
