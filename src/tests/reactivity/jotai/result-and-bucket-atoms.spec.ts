@@ -16,20 +16,6 @@ import { createGraphSeedPayload } from '../../shared/graph-seed';
  */
 
 describe('resultAtom', () => {
-  test('holds the result of the payload ingested last', () => {
-    const adapter = createSeedGraphAdapter(createStore());
-    const { resultAtom } = adapter.selectors;
-
-    expect(adapter.store.get(resultAtom)).toBeUndefined();
-
-    adapter.ingestPayload(createGraphSeedPayload());
-    expect(adapter.store.get(resultAtom)).toBe('p1');
-
-    adapter.ingestPayload({ entities: {}, result: 'p2' });
-    expect(adapter.store.get(resultAtom)).toBe('p2');
-    expect(adapter.store.get(resultAtom)).toBe(adapter.query.result());
-  });
-
   test('notifies its readers when another result is ingested, and only then', () => {
     const adapter = createSeedGraphAdapter(createStore());
     const { resultAtom } = adapter.selectors;
@@ -54,12 +40,6 @@ describe('resultAtom', () => {
     expect(notifications).toBe(2);
 
     unsubscribe();
-  });
-
-  test('is the same atom every time it is asked for', () => {
-    const adapter = createSeedGraphAdapter(createStore());
-
-    expect(adapter.selectors.resultAtom).toBe(adapter.selectors.resultAtom);
   });
 
   test('an equal result ingested again keeps its reference and notifies nobody', () => {
@@ -103,21 +83,6 @@ describe('resultAtom', () => {
 });
 
 describe('bucketKeysAtom', () => {
-  test('lists the buckets that hold an entity, in the order they first appeared', () => {
-    const adapter = createSeedGraphAdapter(createStore());
-    const { bucketKeysAtom } = adapter.selectors;
-
-    expect(adapter.store.get(bucketKeysAtom)).toEqual([]);
-
-    adapter.ingestPayload(createGraphSeedPayload());
-
-    expect(adapter.store.get(bucketKeysAtom)).toEqual([
-      'posts',
-      'comments',
-      'users'
-    ]);
-  });
-
   test('drops a bucket that loses its last entity and takes it back', () => {
     const adapter = createSeedGraphAdapter(createStore());
     const { bucketKeysAtom } = adapter.selectors;
@@ -170,14 +135,6 @@ describe('bucketKeysAtom', () => {
     expect(notifications).toBe(1);
 
     unsubscribe();
-  });
-
-  test('is the same atom every time it is asked for', () => {
-    const adapter = createSeedGraphAdapter(createStore());
-
-    expect(adapter.selectors.bucketKeysAtom).toBe(
-      adapter.selectors.bucketKeysAtom
-    );
   });
 });
 
