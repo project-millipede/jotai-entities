@@ -102,7 +102,7 @@ export type GraphResultFromSchema<S> = NormalizedResult<ExtractInputType<S>, S>;
  *    ingests, and a component can read the ids through it.
  *
  * @example
- * const { result, resultAtom } = bound.ingest([post]);
+ * const { result, resultAtom } = adapter.ingest([post]);
  * // result                => ['p1'], and stays ['p1']
  * // store.get(resultAtom) => ['p1'] now, the next ingest's result afterwards
  */
