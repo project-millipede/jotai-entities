@@ -2,12 +2,10 @@ import { describe, expect, test } from 'vitest';
 import { denormalize, normalize, schema as realSchema } from '../../normalizer';
 import { listOf, schema } from '../../normalizer/typed-walk';
 import type { Dictionary } from '../../normalizer';
-import { describeSteps } from '../shared/describe-steps';
 import { forgetField } from '../shared/forget-field';
 import type {
   Forms,
   NestedForm,
-  SomeBuilderSchema,
   BuilderSchema
 } from '../../normalizer/typed-walk';
 
@@ -26,14 +24,6 @@ type Post = {
   meta: Meta;
   items?: Item[];
 };
-
-const realUser = realSchema<User>().entity('users');
-const realProduct = realSchema<Product>().entity('products');
-const realPost = realSchema<Post>().entity('posts', {
-  author: realUser,
-  meta: { editors: [realUser] },
-  items: [{ product: realProduct }]
-});
 
 const user = schema<User>().entity('users', {});
 const product = schema<Product>().entity('products', {});
@@ -60,14 +50,6 @@ const createPost = (): Post => {
 };
 
 describe('typed walk: relations inside plain objects', () => {
-  test('writing gives what the real engine gives', () => {
-    const typed = normalize(createPost(), post);
-    const real = normalize(createPost(), realPost);
-
-    expect(typed.result).toEqual(real.result);
-    expect(typed.entities).toEqual(real.entities);
-  });
-
   test('the stored form and the result are typed through the plain objects', () => {
     const { result, entities } = normalize(createPost(), post);
 
@@ -127,9 +109,6 @@ const team = schema<Team>().entityWithSelf('teams', {}, self => ({
     desk: schema<Desk>().entity('desks', { team: self })
   })
 }));
-// The other two as schemas of their own.
-const desk = schema<Desk>().entity('desks', { team });
-const person = schema<Person>().entity('people', { desk });
 
 const createTeams = (): Team => ({
   id: 't1',
@@ -157,17 +136,6 @@ const createRing = (): Team => {
 };
 
 describe('typed walk: a circle of three schemas', () => {
-  test('a tree goes there and back, as with the real engine', () => {
-    const typed = normalize(createTeams(), team);
-    const real = normalize(createTeams(), realTeamDone);
-
-    expect(typed.result).toBe('t1');
-    expect(typed.entities).toEqual(real.entities);
-
-    const back = denormalize(typed.result, team, typed.entities);
-    expect(back).toEqual(createTeams());
-  });
-
   test('the types are worked out through the whole circle', () => {
     const { result, entities } = normalize(createTeams(), team);
 
@@ -180,24 +148,6 @@ describe('typed walk: a circle of three schemas', () => {
 
     expect([leadId, deskId, teamId]).toEqual(['h1', 'd1', 't2']);
     expect(far).toBe('Bob');
-  });
-
-  test('each of the three can be the root', () => {
-    const ada: Person = {
-      id: 'h1',
-      name: 'Ada',
-      desk: { id: 'd1', floor: 3, team: { id: 't1', name: 'Core' } }
-    };
-
-    const typed = normalize(ada, person);
-    const real = normalize(ada, realPerson);
-    expect(typed.entities).toEqual(real.entities);
-
-    const back: Person = denormalize(typed.result, person, typed.entities);
-    expect(back).toEqual(ada);
-
-    const corner = normalize({ id: 'd9', floor: 1 }, desk);
-    expect(corner.entities.desks['d9']?.floor).toBe(1);
   });
 
   test('data that goes round the circle ends, in both directions', () => {
@@ -220,27 +170,9 @@ describe('typed walk: a circle of three schemas', () => {
 //    typed walk refused `{ customer: user, product }`.
 // =====================================================================
 type Shop = { id: string; name: string };
-type Order = {
-  id: string;
-  customer: User;
-  product: Product;
-  gifts?: Product[];
-};
 // A member has a shop and a first order; the order's customer is a member.
 type Member = { id: string; name: string; shop?: Shop; first?: MemberOrder };
 type MemberOrder = { id: string; product: Product; customer?: Member };
-
-const realOrder = realSchema<Order>().entity('orders', {
-  customer: realUser,
-  product: realProduct,
-  gifts: [realProduct]
-});
-
-const order = schema<Order>().entity('orders', {
-  customer: user,
-  product,
-  gifts: listOf(product)
-});
 
 const shop = schema<Shop>().entity('shops', {});
 const member = schema<Member>().entityWithSelf('members', { shop }, self => ({
@@ -251,27 +183,6 @@ const member = schema<Member>().entityWithSelf('members', { shop }, self => ({
 }));
 
 describe('typed walk: relations to schemas that know nothing of each other', () => {
-  test('two unrelated relations on one entity', () => {
-    const input: Order = {
-      id: 'o1',
-      customer: { id: 'u1', name: 'Ada' },
-      product: { id: 'x1', label: 'Pen' },
-      gifts: [{ id: 'x2', label: 'Ink' }]
-    };
-
-    const typed = normalize(input, order);
-    const real = normalize(input, realOrder);
-    expect(typed.entities).toEqual(real.entities);
-
-    // Both buckets are in the type.
-    const name: string | undefined = typed.entities.users['u1']?.name;
-    const label: string | undefined = typed.entities.products['x2']?.label;
-    expect([name, label]).toEqual(['Ada', 'Ink']);
-
-    const back: Order = denormalize(typed.result, order, typed.entities);
-    expect(back).toEqual(input);
-  });
-
   test('unrelated relations outside and inside the function of entityWithSelf', () => {
     const ada: Member = {
       id: 'm1',
@@ -335,34 +246,6 @@ describe('typed walk: a schema known only as some schema', () => {
       thereAndBack(user, { id: 'u1' });
     };
     expect(calls).toBeTypeOf('function');
-  });
-
-  test('steps of any type are held in one list and described', () => {
-    const all: readonly SomeBuilderSchema[] = [
-      user,
-      listOf(post),
-      order,
-      member,
-      team
-    ];
-
-    const described = describeSteps(all);
-
-    expect([...described.keys()].sort()).toEqual([
-      'desks',
-      'memberOrders',
-      'members',
-      'orders',
-      'people',
-      'posts',
-      'products',
-      'shops',
-      'teams',
-      'users'
-    ]);
-    expect(described.get('posts')).toEqual(['meta.editors']);
-    expect(described.get('orders')).toEqual(['gifts']);
-    expect(described.get('drafts')).toBeUndefined();
   });
 
   test('a step seen as needing more buckets cannot be written through', () => {

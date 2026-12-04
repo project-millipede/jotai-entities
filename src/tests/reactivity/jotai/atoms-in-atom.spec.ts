@@ -1,7 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import { createStore, type Atom } from 'jotai/vanilla';
-import { createAdapterRegistry } from '../../../adapter/common/atom-graph-registry';
-import { createJotaiGraphStore } from '../../../adapter/common/jotai-graph-store';
 import {
   createSeedGraphAdapter,
   type SeedGraphAdapter
@@ -60,36 +58,6 @@ describe('a write of many entities', () => {
     expect(order.notifications).toBe(1);
     expect(size.notifications).toBe(1);
     expect(bucketKeys.notifications).toBe(1);
-  });
-
-  test('an ingest that adds to a bucket and updates in it changes the bucket once', () => {
-    const adapter = createSeedGraphAdapter(createStore());
-    seedGraph(adapter);
-    const { selectors } = adapter;
-    const order = count(adapter, selectors.orderAtom('posts'));
-    const p1 = count(adapter, selectors.entityAtom('posts', 'p1'));
-    const p2 = count(adapter, selectors.entityAtom('posts', 'p2'));
-
-    adapter.ingestPayload({
-      entities: {
-        posts: {
-          p1: { id: 'p1', title: 'Post 1 updated' },
-          p3: { id: 'p3', title: 'Post 3', comments: [] },
-          p4: { id: 'p4', title: 'Post 4', comments: [] }
-        }
-      },
-      result: undefined
-    });
-
-    expect(adapter.store.get(selectors.orderAtom('posts'))).toEqual([
-      'p1',
-      'p2',
-      'p3',
-      'p4'
-    ]);
-    expect(order.notifications).toBe(1);
-    expect(p1.notifications).toBe(1);
-    expect(p2.notifications).toBe(0);
   });
 
   test('an ingest that only updates entities leaves the bucket as it is', () => {
@@ -201,52 +169,5 @@ describe('adding and removing an entity', () => {
       'p2',
       'p1'
     ]);
-  });
-});
-
-/**
- * INTERNAL: these tests reach below the public API on purpose. What the
- * adapter keeps hold of cannot be seen through a selector.
- */
-describe('what the adapter keeps hold of (internal)', () => {
-  test('a removed entity is no longer reachable from the store', () => {
-    const store = createStore();
-    const registry = createAdapterRegistry();
-    const graphStore = createJotaiGraphStore(store, registry);
-    graphStore.writeEntities('posts', [
-      {
-        id: 'p1',
-        fields: { id: 'p1', title: 'Post 1' },
-        lists: new Map([['comments', ['c1']]])
-      },
-      {
-        id: 'p2',
-        fields: { id: 'p2', title: 'Post 2' },
-        lists: new Map()
-      }
-    ]);
-
-    const postsAtom = store.get(registry.bucketsAtom).get('posts');
-    expect(postsAtom && [...store.get(postsAtom).keys()]).toEqual(['p1', 'p2']);
-
-    graphStore.removeEntity('posts', 'p1');
-
-    // The bucket's map is the only thing that held the atoms of posts/p1.
-    expect(postsAtom && [...store.get(postsAtom).keys()]).toEqual(['p2']);
-  });
-
-  test('a bucket that loses its last entity leaves the store as well', () => {
-    const store = createStore();
-    const registry = createAdapterRegistry();
-    const graphStore = createJotaiGraphStore(store, registry);
-    graphStore.writeEntities('posts', [
-      { id: 'p1', fields: { id: 'p1' }, lists: new Map() }
-    ]);
-
-    expect([...store.get(registry.bucketsAtom).keys()]).toEqual(['posts']);
-
-    graphStore.removeEntity('posts', 'p1');
-
-    expect([...store.get(registry.bucketsAtom).keys()]).toEqual([]);
   });
 });

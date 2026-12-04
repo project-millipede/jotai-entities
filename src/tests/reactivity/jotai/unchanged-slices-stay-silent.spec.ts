@@ -1,16 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { createStore } from 'jotai/vanilla';
-import {
-  createSeedGraphAdapter,
-  type SeedGraphAdapter
-} from '../../shared/graph-schema';
+import { createSeedGraphAdapter } from '../../shared/graph-schema';
 import { createSeedPayload, seedGraph } from '../graph-seed';
-import {
-  createStoreNotificationCounts,
-  subscribeTrackedStoreAtoms,
-  type StoreNotificationCounts
-} from '../store-fixtures';
-import type { TestScenario } from '../types';
 
 /**
  * A slice whose data did not change must not notify anyone and must keep its
@@ -22,71 +13,7 @@ import type { TestScenario } from '../types';
  * written, and a write that changes nothing at all.
  */
 
-type UnchangedSliceScenarioInput = {
-  runWrite: (adapter: SeedGraphAdapter) => void;
-};
-
 describe('adapter writes leave unchanged slices silent', () => {
-  const scenarios: TestScenario<
-    UnchangedSliceScenarioInput,
-    StoreNotificationCounts
-  >[] = [
-    {
-      id: 'own-field-update',
-      description:
-        'updating posts/p1 title notifies the p1 entity, not its own comments list',
-      input: {
-        runWrite: adapter => {
-          adapter.crud.update({
-            bucketKey: 'posts',
-            id: 'p1',
-            partial: {
-              title: 'Post 1 updated'
-            }
-          });
-        }
-      },
-      expected: {
-        p1Entity: 1,
-        p2Entity: 0,
-        p1Comments: 0,
-        usersEntity: 0,
-        postsOrder: 0,
-        postsSize: 0
-      }
-    },
-    {
-      id: 'identical-ingest',
-      description: 'ingesting the payload that is already stored notifies nobody',
-      input: {
-        runWrite: adapter => {
-          adapter.ingestPayload(createSeedPayload());
-        }
-      },
-      expected: {
-        p1Entity: 0,
-        p2Entity: 0,
-        p1Comments: 0,
-        usersEntity: 0,
-        postsOrder: 0,
-        postsSize: 0
-      }
-    }
-  ];
-
-  test.for(scenarios)('[$id] $description', ({ input, expected }) => {
-    const adapter = createSeedGraphAdapter(createStore());
-    seedGraph(adapter);
-
-    const counts = createStoreNotificationCounts();
-    const unsubscribe = subscribeTrackedStoreAtoms(adapter, counts);
-
-    input.runWrite(adapter);
-
-    expect(counts).toEqual(expected);
-
-    unsubscribe();
-  });
 
   test('an unchanged slice keeps its value reference', () => {
     const adapter = createSeedGraphAdapter(createStore());

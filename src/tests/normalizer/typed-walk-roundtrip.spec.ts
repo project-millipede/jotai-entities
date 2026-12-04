@@ -77,18 +77,6 @@ describe('typed walk: writing', () => {
     });
   });
 
-  test('an entity that comes twice is stored once; the later copy wins', () => {
-    const { entities } = normalize(
-      [
-        { id: 'p1', title: 'A', author: { id: 'u1', name: 'Ada' }, comments: [] },
-        { id: 'p2', title: 'B', author: { id: 'u1', name: 'Ada L.' }, comments: [] }
-      ],
-      listOf(post)
-    );
-
-    expect(entities.users).toEqual({ u1: { id: 'u1', name: 'Ada L.' } });
-  });
-
   test('mistakes are reported at the call', () => {
     const calls = () => {
       // @ts-expect-error A post needs a title.

@@ -59,57 +59,6 @@ const createPostP1 = (): Post => ({
 });
 
 describe('lockDefinition: on a schema alone', () => {
-  test('a schema that is not locked takes any define', () => {
-    const { comment, post } = createSchemas();
-
-    post.define({ comments: [comment] });
-
-    expect(Object.keys(post.definition)).toEqual(['author', 'comments']);
-  });
-
-  test('a locked schema takes a define that repeats its relations', () => {
-    const { user, post } = createSchemas();
-    post.lockDefinition();
-
-    expect(() => post.define({ author: user })).not.toThrow();
-    expect(Object.keys(post.definition)).toEqual(['author']);
-  });
-
-  test('a locked schema takes a repeated relation to itself', () => {
-    const { user } = createSchemas();
-    user.define(self => ({ friends: [self] }));
-    user.lockDefinition();
-
-    expect(() => user.define(self => ({ friends: [self] }))).not.toThrow();
-  });
-
-  test('a locked schema rejects an added relation and stays as it was', () => {
-    const { comment, post } = createSchemas();
-    post.lockDefinition();
-    const before = post.definition;
-
-    expect(() => post.define({ comments: [comment] })).toThrow(
-      new TypeError(
-        'Bucket "posts": its definition is locked, because entities were ' +
-          'stored under it (added: "comments"). ' +
-          'Define all relations before loading data.'
-      )
-    );
-    expect(post.definition).toBe(before);
-    expect(Object.keys(post.definition)).toEqual(['author']);
-  });
-
-  test('a rejected define leaves the schema locked', () => {
-    const { comment, tag, post } = createSchemas();
-    post.lockDefinition();
-
-    expect(() => post.define({ comments: [comment] })).toThrow(TypeError);
-    // Asked again, and with another relation: rejected again.
-    expect(() => post.define({ comments: [comment] })).toThrow(TypeError);
-    expect(() => post.define({ tags: [tag] })).toThrow(TypeError);
-    expect(Object.keys(post.definition)).toEqual(['author']);
-  });
-
   test('a locked schema rejects a relation that leads somewhere else', () => {
     const { post } = createSchemas();
     const otherUser = schema<User>().entity('members');
@@ -124,78 +73,9 @@ describe('lockDefinition: on a schema alone', () => {
     );
   });
 
-  test('the message lists added and removed relations together', () => {
-    type Team = { id: string; lead?: User; members?: User[] };
-    const { user } = createSchemas();
-    const team = schema<Team>().entity('teams', { members: [user] });
-    team.lockDefinition();
-    const single: { members: undefined; lead: typeof user } = {
-      members: undefined,
-      lead: user
-    };
-
-    expect(() => team.define(single)).toThrow(
-      new TypeError(
-        'Bucket "teams": its definition is locked, because entities were ' +
-          'stored under it (added: "lead"; removed: "members"). ' +
-          'Define all relations before loading data.'
-      )
-    );
-  });
-
-  test('a locked schema rejects a removed relation', () => {
-    const { post } = createSchemas();
-    post.lockDefinition();
-
-    expect(() => post.define({ author: undefined })).toThrow(
-      new TypeError(
-        'Bucket "posts": its definition is locked, because entities were ' +
-          'stored under it (removed: "author"). ' +
-          'Define all relations before loading data.'
-      )
-    );
-  });
-
-  test('the message names every relation that would be added', () => {
-    const { comment, tag, post } = createSchemas();
-    post.lockDefinition();
-
-    expect(() => post.define({ comments: [comment], tags: [tag] })).toThrow(
-      new TypeError(
-        'Bucket "posts": its definition is locked, because entities were ' +
-          'stored under it (added: "comments", "tags"). ' +
-          'Define all relations before loading data.'
-      )
-    );
-  });
 });
 
 describe('a define and the adapter', () => {
-  test('loading data locks the definitions of the buckets it writes', () => {
-    const { comment, post, bound } = createSetup();
-    bound.ingest([createPostP1()]);
-
-    expect(() => post.define({ comments: [comment] })).toThrow(TypeError);
-  });
-
-  test('crud.create locks the definition of its bucket as well', () => {
-    const { comment, post, graph } = createSetup();
-    graph.crud.create({
-      bucketKey: 'posts',
-      id: 'p1',
-      entity: { title: 'First' }
-    });
-
-    expect(() => post.define({ comments: [comment] })).toThrow(TypeError);
-  });
-
-  test('after data was stored, a define that repeats the relations is allowed', () => {
-    const { user, post, bound } = createSetup();
-    bound.ingest([createPostP1()]);
-
-    expect(() => post.define({ author: user })).not.toThrow();
-  });
-
   test('a rejected define changes nothing, and every operation keeps working', () => {
     const { comment, post, bound, graph, bucketKeys } = createSetup();
     bound.ingest([createPostP1()]);

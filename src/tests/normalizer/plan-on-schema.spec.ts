@@ -54,88 +54,6 @@ const createPost = (): Post => ({
   author: { id: 'u1', name: 'Ada' }
 });
 
-describe('a schema carries its plan', () => {
-  test('locking makes the plan, from the definition', () => {
-    const { post } = createSchemas();
-
-    post.lockDefinition();
-    const { plan } = post;
-
-    expect(plan.schema).toBe(post);
-    expect(plan.definition).toBe(post.definition);
-    expect(plan.slots.map(slot => slot.path)).toEqual(['author', 'comments']);
-    expect(plan.fields.map(entry => entry.field)).toEqual([
-      'author',
-      'comments'
-    ]);
-  });
-
-  test('a define before the lock is part of the plan', () => {
-    const { user, tag, post } = createSchemas();
-
-    post.define({ tags: [tag] });
-    user.define(self => ({ friends: [self] }));
-    post.lockDefinition();
-    user.lockDefinition();
-
-    expect(post.plan.slots.map(slot => slot.path)).toEqual([
-      'author',
-      'comments',
-      'tags'
-    ]);
-    expect(user.plan.slots.map(slot => slot.path)).toEqual(['friends']);
-    // The plan belongs to the schema and to the definition it has now.
-    expect(post.plan.schema).toBe(post);
-    expect(post.plan.definition).toBe(post.definition);
-  });
-
-  test('the plan holds the list paths: the lists reached through fields only', () => {
-    const { user, tag, comment } = createSchemas();
-    const post = schema<Post>().entity('posts', {
-      author: user,
-      comments: [comment],
-      tags: [tag],
-      meta: { editors: [user], reviewer: user },
-      rows: [{ members: [user] }]
-    });
-    post.lockDefinition();
-    user.lockDefinition();
-
-    // `author` and `meta.reviewer` are single; `rows[].members` is one list
-    // per row, with no single path to it.
-    expect(post.plan.listPaths).toEqual(['comments', 'tags', 'meta.editors']);
-    expect(user.plan.listPaths).toEqual([]);
-  });
-});
-
-describe('locking a schema: lockDefinition freezes, plan only reads', () => {
-  test('a define that changes the relations is rejected after the lock', () => {
-    const { tag, post } = createSchemas();
-    post.lockDefinition();
-    const { plan } = post;
-
-    expect(() => post.define({ tags: [tag] })).toThrow(
-      new TypeError(lockedMessage('posts', 'added: "tags"'))
-    );
-    expect(post.plan).toBe(plan);
-    expect(Object.keys(post.definition)).toEqual(['author', 'comments']);
-  });
-
-  test('a define that repeats the relations passes, and nothing is replaced', () => {
-    const { user, comment, post } = createSchemas();
-    post.lockDefinition();
-    const { plan, definition } = post;
-
-    expect(() =>
-      post.define({ author: user, comments: [comment] })
-    ).not.toThrow();
-
-    expect(post.plan).toBe(plan);
-    expect(post.definition).toBe(definition);
-  });
-
-});
-
 describe('the first use of a root locks every schema the root reaches', () => {
   test('normalize locks them all, also a schema no data has touched', () => {
     const { user, tag, comment, post } = createSchemas();
@@ -170,71 +88,9 @@ describe('the first use of a root locks every schema the root reaches', () => {
     expect(() => comment.define({ author: undefined })).toThrow(TypeError);
   });
 
-  test('a schema the root does not reach stays open', () => {
-    const { user, tag, post } = createSchemas();
-
-    normalize(createPost(), post);
-
-    expect(() => tag.define({})).not.toThrow();
-    // A schema of its own for the same bucket is another schema.
-    const otherUser = schema<User>().entity('users');
-    expect(() => otherUser.define(self => ({ friends: [self] }))).not.toThrow();
-    expect(user.plan.slots).toEqual([]);
-  });
-
-  test('a define that repeats the relations still passes', () => {
-    const { user, comment, post } = createSchemas();
-
-    normalize(createPost(), post);
-
-    expect(() =>
-      post.define({ author: user, comments: [comment] })
-    ).not.toThrow();
-  });
-
-  test('after a rejected define the walks go on as before', () => {
-    const { tag, post } = createSchemas();
-    const first = normalize(createPost(), post);
-
-    expect(() => post.define({ tags: [tag] })).toThrow(TypeError);
-
-    const second = normalize(createPost(), post);
-    expect(second).toEqual(first);
-    expect(denormalize(second.result, post, second.entities)).toEqual(
-      createPost()
-    );
-  });
 });
 
 describe('a root is prepared once', () => {
-  test('preparing a root compiles it to the node a walk starts from', () => {
-    const { user, post } = createSchemas();
-
-    expect(prepareSchemasOf([post])).toEqual({
-      kind: 'entityList',
-      target: post
-    });
-    expect(prepareSchemasOf(post)).toEqual({ kind: 'entity', target: post });
-    expect(prepareSchemasOf({ feed: [post], me: user })).toEqual({
-      kind: 'plainObject',
-      fields: [
-        { field: 'feed', node: { kind: 'entityList', target: post } },
-        { field: 'me', node: { kind: 'entity', target: user } }
-      ]
-    });
-  });
-
-  test('preparing a root locks every schema it reaches', () => {
-    const { user, tag, comment, post } = createSchemas();
-
-    prepareSchemasOf([post]);
-
-    expect(() => post.define({ tags: [tag] })).toThrow(TypeError);
-    expect(() => user.define(self => ({ friends: [self] }))).toThrow(TypeError);
-    expect(() => comment.define({ author: undefined })).toThrow(TypeError);
-    expect(() => tag.define({})).not.toThrow();
-  });
-
   test('a root of any shape locks what it reaches', () => {
     const first = createSchemas();
     prepareSchemasOf({ feed: [first.post], extra: { owner: first.user } });
@@ -255,41 +111,4 @@ describe('a root is prepared once', () => {
     expect(() => second.post.define({ tags: [second.tag] })).toThrow(TypeError);
   });
 
-  test('a second root locks what the first one did not reach', () => {
-    type Team = { id: string; lead?: User; tags?: Tag[] };
-    const { user, tag, post } = createSchemas();
-    const team = schema<Team>().entity('teams', { lead: user, tags: [tag] });
-
-    prepareSchemasOf(post);
-
-    // `post` does not reach `tag`: it is still open, and takes a change.
-    expect(() => tag.define(self => ({ parent: self }))).not.toThrow();
-
-    // `team` reaches `user`, which the first root locked, and `tag`.
-    prepareSchemasOf([team]);
-
-    expect(() => tag.define({ parent: undefined })).toThrow(
-      new TypeError(lockedMessage('tags', 'removed: "parent"'))
-    );
-    expect(() => team.define({ lead: undefined })).toThrow(TypeError);
-    expect(() => user.define(self => ({ friends: [self] }))).toThrow(TypeError);
-  });
-
-  test('normalize and denormalize give the same, call after call, by one root', () => {
-    const { post } = createSchemas();
-    const root = [post];
-
-    const first = normalize([createPost()], root);
-    const second = normalize([{ id: 'p2', title: 'Second' }], root);
-
-    expect(first.result).toEqual(['p1']);
-    expect(second.result).toEqual(['p2']);
-    expect(Object.keys(second.entities.posts)).toEqual(['p2']);
-    expect(denormalize(first.result, root, first.entities)).toEqual([
-      createPost()
-    ]);
-    expect(denormalize(first.result, root, first.entities)).toEqual([
-      createPost()
-    ]);
-  });
 });

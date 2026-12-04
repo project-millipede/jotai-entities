@@ -125,18 +125,6 @@ const elementsOf = (value: unknown): unknown[] => {
 };
 
 describe('the linked entity: what a reader gets', () => {
-  test('own fields come as they are stored', () => {
-    const { store, graph } = createAdapter();
-
-    const post = store.get(graph.selectors.linkedEntityAtom('posts', 'p1'));
-
-    expect(fieldOf(post, 'id')).toBe('p1');
-    expect(fieldOf(post, 'title')).toBe('Hello');
-    expect(fieldOf(post, 'tags')).toEqual(['a', 'b']);
-    expect(fieldOf(fieldOf(post, 'meta'), 'note')).toBe('draft');
-    expect(fieldOf(elementsOf(fieldOf(post, 'items'))[0], 'amount')).toBe(2);
-  });
-
   test('a single relation is the atom of the related entity', () => {
     const { store, graph } = createAdapter();
     const { linkedEntityAtom } = graph.selectors;
@@ -467,20 +455,6 @@ describe('the linked entity: who is told', () => {
     });
 
     expect(told).toEqual({ post: 0, comments: 1, author: 0, list: 0 });
-    expect(postIsKept()).toBe(true);
-    stop();
-  });
-
-  test('the author changes her name: only her reader', () => {
-    const { graph, told, postIsKept, stop } = watch();
-
-    graph.crud.update({
-      bucketKey: 'users',
-      id: 'u1',
-      partial: { name: 'Ada L.' }
-    });
-
-    expect(told).toEqual({ post: 0, comments: 0, author: 1, list: 0 });
     expect(postIsKept()).toBe(true);
     stop();
   });

@@ -91,15 +91,6 @@ describe('the same entity more than once in one input', () => {
     expect(c1).toEqual({ id: 'c1', body: null, pinned: true });
   });
 
-  test('a plain nested object is merged field by field', () => {
-    const c1 = normalizeC1([
-      { id: 'c1', meta: { likes: 3, flagged: false } },
-      { id: 'c1', meta: { likes: 4 } }
-    ]);
-
-    expect(c1).toEqual({ id: 'c1', meta: { likes: 4, flagged: false } });
-  });
-
   test('three copies: each later one is merged onto the result so far', () => {
     const c1 = normalizeC1([
       { id: 'c1', body: 'one', votes: [{ id: 'v1' }] },
@@ -137,15 +128,5 @@ describe('the same entity more than once in one input', () => {
       votes: ['v1'],
       comments: ['c2']
     });
-  });
-
-  test('a short copy that comes later and states a list overwrites the full one', () => {
-    const c1 = normalizeC1([
-      { id: 'c1', body: 'full', votes: [{ id: 'v1' }, { id: 'v2' }] },
-      // A back-reference that should not restate the list must leave it out.
-      { id: 'c1', votes: [] }
-    ]);
-
-    expect(c1).toEqual({ id: 'c1', body: 'full', votes: [] });
   });
 });

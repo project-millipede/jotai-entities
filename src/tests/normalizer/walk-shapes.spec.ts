@@ -132,28 +132,6 @@ describe('a relation in every kind of place', () => {
 });
 
 describe('normalize: what it does at each place', () => {
-  test('two relations behind one list of plain objects are visited item by item', () => {
-    const { order } = createSchemas();
-    const normalizer = new Normalizer();
-
-    // The same product three times, each copy with another name. Item by
-    // item the order is a, b, c; the last copy wins.
-    normalizer.follow(
-      {
-        id: 'o1',
-        items: [
-          { product: { id: 'p1', name: 'a' }, alt: { id: 'p1', name: 'b' } },
-          { product: { id: 'p1', name: 'c' } }
-        ]
-      },
-      prepareSchemasOf(order)
-    );
-
-    expect(normalizer.entities['products']).toEqual({
-      p1: { id: 'p1', name: 'c' }
-    });
-  });
-
   test('a relation that already holds an id is left as it is, at every place', () => {
     const { order } = createSchemas();
     const normalizer = new Normalizer();

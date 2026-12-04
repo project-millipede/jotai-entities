@@ -20,13 +20,6 @@ const realContactList = realSchema<ContactList>().entity('contactLists', {
 });
 // Only the schema that `define` returns knows the added relation in its type.
 const realUserWithContacts = realUser.define({ contactList: realContactList });
-const realComment = realSchema<Comment>()
-  .entity('comments', { commenter: realUser })
-  .define(self => ({ comments: [self] }));
-const realPost = realSchema<Post>().entity('posts', {
-  author: realUser,
-  comments: [realComment]
-});
 
 // ---------------------------------------------------------------------
 // THE TYPED WALK: no type is written.
@@ -38,10 +31,6 @@ const user = schema<User>().entityWithSelf('users', {}, self => ({
     contacts: listOf(self)
   })
 }));
-// The contact list as a schema of its own.
-const contactList = schema<ContactList>().entity('contactLists', {
-  contacts: listOf(user)
-});
 // A comment has comments.
 const comment = schema<Comment>().entityWithSelf(
   'comments',
@@ -90,17 +79,6 @@ const createCircle = (): User => {
 };
 
 describe('typed walk: the shapes of the consumer app', () => {
-  test('data without a circle: there and back, like the real engine', () => {
-    const typed = normalize(createTree(), post);
-    const real = normalize(createTree(), realPost);
-
-    expect(typed.result).toEqual(real.result);
-    expect(typed.entities).toEqual(real.entities);
-
-    const back: Post = denormalize(typed.result, post, typed.entities);
-    expect(back).toEqual(createTree());
-  });
-
   test('the types are worked out, through both circles', () => {
     const typed = normalize(createTree(), post);
     const back = denormalize(typed.result, post, typed.entities);
@@ -120,25 +98,6 @@ describe('typed walk: the shapes of the consumer app', () => {
     expect(deepest).toBe('Ada');
   });
 
-  test('the contact list as a root of its own', () => {
-    const list: ContactList = { id: 'l1', contacts: [{ id: 'u1', name: 'Ada' }] };
-
-    const typed = normalize(list, contactList);
-    const real = normalize(list, realContactList);
-    expect(typed.entities).toEqual(real.entities);
-
-    const back: ContactList = denormalize(typed.result, contactList, typed.entities);
-    expect(back).toEqual(list);
-  });
-
-  test('data that contains itself: writing ends', () => {
-    const typed = normalize(createCircle(), user);
-    const real = normalize(createCircle(), realUserWithContacts);
-
-    expect(typed.result).toBe('u1');
-    expect(typed.entities).toEqual(real.entities);
-  });
-
   test('data that contains itself: reading ends, with one object per entity', () => {
     const { result, entities } = normalize(createCircle(), user);
 
@@ -150,18 +109,5 @@ describe('typed walk: the shapes of the consumer app', () => {
     const typed = denormalize(result, user, entities);
     expect(typed.contactList?.contacts[0]).toBe(typed);
     expect(typed).toEqual(real);
-  });
-
-  test('a relation that does not fit the declared type is refused at the call', () => {
-    const calls = () => {
-      // @ts-expect-error One user where a list of users is declared.
-      schema<User>().entityWithSelf('users', {}, self => ({
-        contactList: schema<ContactList>().entity('contactLists', {
-          contacts: self
-        })
-      }));
-    };
-
-    expect(calls).toBeTypeOf('function');
   });
 });

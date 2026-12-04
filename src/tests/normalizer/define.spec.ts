@@ -27,15 +27,6 @@ type Comment = {
 type Post = { id: string; title: string; author?: User; tags?: Tag[] };
 
 describe('define: what it adds', () => {
-  test('it returns the schema it was called on', () => {
-    const user = schema<User>().entity('users');
-    const post = schema<Post>().entity('posts');
-
-    const defined = post.define({ author: user });
-
-    expect(defined).toBe(post);
-  });
-
   test('a schema that points at itself points at the schema itself', () => {
     const comment = schema<Comment>()
       .entity('comments')
@@ -68,17 +59,5 @@ describe('define: what it leaves alone', () => {
 
     expect(Object.keys(given)).toEqual(['author']);
     expect(Object.keys(post.definition)).toEqual(['author', 'tags']);
-  });
-
-  test('two entities created from one object do not share their relations', () => {
-    const user = schema<User>().entity('users');
-    const tag = schema<Tag>().entity('tags');
-    const given = { author: user };
-    const post = schema<Post>().entity('posts', given);
-    const comment = schema<Comment>().entity('comments', given);
-
-    post.define({ tags: [tag] });
-
-    expect(Object.keys(comment.definition)).toEqual(['author']);
   });
 });

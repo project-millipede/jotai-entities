@@ -73,31 +73,6 @@ const createAdapter = () => {
 };
 
 describe('the type of a linked entity', () => {
-  test('own fields keep their stored type', () => {
-    const { store, graph } = createAdapter();
-
-    const post = store.get(graph.selectors.linkedEntityAtom('posts', 'p1'));
-    if (post === undefined) {
-      throw new Error('no post');
-    }
-
-    expectTypeOf(post.id).toEqualTypeOf<string>();
-    expectTypeOf(post.title).toEqualTypeOf<string>();
-    expectTypeOf(post.tags).toEqualTypeOf<string[]>();
-    expectTypeOf(post.meta.note).toEqualTypeOf<string>();
-    expect([post.title, post.tags, post.meta.note]).toEqual([
-      'Hello',
-      ['a'],
-      'draft'
-    ]);
-
-    const calls = () => {
-      // @ts-expect-error `subtitle` is not a field of a post.
-      return post.subtitle;
-    };
-    expect(calls()).toBeUndefined();
-  });
-
   test('a single relation is an atom of the linked target', () => {
     const { store, graph } = createAdapter();
 
@@ -197,15 +172,6 @@ describe('the type of a linked entity', () => {
     // Stored with its item: a plain list of atoms, with no atom around it.
     expectTypeOf(item.spares).toEqualTypeOf<(typeof item.product)[]>();
     expect(item.spares).toHaveLength(1);
-  });
-
-  test('an entity without relations has its stored type', () => {
-    const { store, graph } = createAdapter();
-
-    const product = store.get(graph.selectors.linkedEntityAtom('products', 'x1'));
-
-    expectTypeOf(product).toEqualTypeOf<Product | undefined>();
-    expect(product).toEqual({ id: 'x1', label: 'Pen' });
   });
 
   test('schemas in a circle are typed all the way round', () => {

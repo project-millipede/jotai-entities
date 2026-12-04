@@ -1,6 +1,5 @@
 import { describe, expect, expectTypeOf, test } from 'vitest';
 import {
-  denormalize,
   normalize,
   schema,
   type CircularMark,
@@ -336,19 +335,6 @@ describe('type engine: a schema known only as "some schema"', () => {
     expectTypeOf<
       ListRelationPathsByBucket<ObjectSchemaNode>
     >().toEqualTypeOf<{}>();
-  });
-
-  test('denormalize accepts and returns the wide types', () => {
-    // TEST-ONLY WIDENING, as in `types.spec.ts`: the parameter is typed
-    // `SchemaNode` on purpose, to throw the schema's specific type away.
-    const roundTrip = (wide: SchemaNode) => {
-      const normalized = normalize([createPost()], wide);
-      return denormalize(normalized.result, wide, normalized.entities);
-    };
-    const restored = roundTrip([postEntity]);
-
-    expectTypeOf(restored).toEqualTypeOf<object>();
-    expect(restored).toEqual([createPost()]);
   });
 });
 

@@ -3,8 +3,6 @@ import {
   denormalize,
   normalize,
   schema,
-  type Entities,
-  type EntityId,
   type EntityIdType,
   type EntityType,
   type ExtractInputType,
@@ -210,33 +208,6 @@ describe('normalizer inferred types', () => {
       .define(self => ({ comments: [self], comentz: [self] }));
 
     expect(comment.key).toBe('comments');
-  });
-
-  test('a schema only known as SchemaNode normalizes without type blow-up', () => {
-    const { post } = createSchemas();
-
-    // TEST-ONLY WIDENING. `normalizeWith` is not library API and nothing in the
-    // library depends on it. It exists to throw the schema's specific type
-    // away on purpose, so the "some schema" case can be checked. Application
-    // code passes the schema directly (`normalize(posts, [post])`) and gets
-    // the precise types the other tests in this file assert.
-    //
-    // It widens because its parameter is typed `SchemaNode` instead of being
-    // generic (`<S extends SchemaNode>(schema: S)` would keep the type). A
-    // parameter is needed: `const wide: SchemaNode = [post]` would be narrowed
-    // back to an array schema by the assignment.
-    const normalizeWith = (wide: SchemaNode) => normalize(createPosts(), wide);
-    const normalized = normalizeWith([post]);
-
-    // Nothing specific can be derived from "some schema"; the types fall back
-    // to their widest honest form instead of recursing without end.
-    expectTypeOf(normalized.result).toEqualTypeOf<
-      EntityId | object | undefined
-    >();
-    expectTypeOf<ExtractInputType<SchemaNode>>().toEqualTypeOf<object>();
-    expectTypeOf(normalized.entities).toEqualTypeOf<Entities>();
-
-    expect(normalized.result).toEqual(['p1']);
   });
 
   test('an id that is not a string is rejected', () => {

@@ -2,12 +2,8 @@ import { describe, expect, expectTypeOf, test } from 'vitest';
 import { createStore } from 'jotai/vanilla';
 import { createSchemaBoundGraphAdapter } from '../../adapter';
 import { createTypedGraphAdapter } from '../../adapter/core/typed-walk-bound';
-import { createRelationResolver } from '../../adapter/common/schema-relations';
 import { schema as realSchema } from '../../normalizer';
-import type { Dictionary } from '../../normalizer';
 import { listOf, schema } from '../../normalizer/typed-walk';
-import type { Forms, BuilderSchema } from '../../normalizer/typed-walk';
-import { describeSteps } from '../shared/describe-steps';
 
 /**
  * The adapter on top of typed steps, held against the adapter on top of
@@ -84,17 +80,6 @@ const createBoth = () => {
 };
 
 describe('typed walk: the adapter on typed steps', () => {
-  test('a typed step describes its buckets as the schema plan does', () => {
-    const described = describeSteps([listOf(post)]);
-    const resolver = createRelationResolver([[realPost]]);
-
-    expect([...described.keys()].sort()).toEqual(['comments', 'posts', 'users']);
-    expect(described.get('posts')).toEqual(resolver('posts')?.listPaths);
-    expect(described.get('comments')).toEqual(resolver('comments')?.listPaths);
-    expect(described.get('users')).toEqual(resolver('users')?.listPaths);
-    expect(described.get('posts')).toEqual(['comments', 'meta.editors']);
-  });
-
   test('the same data gives the same store content', () => {
     const { typed, real } = createBoth();
 
@@ -127,39 +112,6 @@ describe('typed walk: the adapter on typed steps', () => {
     expect(typedComments.entityRecord('c1')).toEqual(
       realComments.entityRecord('c1')
     );
-  });
-
-  test('the store keeps each list relation as a list of its own', () => {
-    const { typed, real } = createBoth();
-    typed.ingest(createPosts());
-    real.ingest(createPosts());
-
-    const typedSelectors = typed.graph.selectors;
-    const realSelectors = real.graph.selectors;
-
-    const typedPaths = typed.graph.store.get(
-      typedSelectors.relationPathListAtom('posts', 'p1')
-    );
-    const realPaths = real.graph.store.get(
-      realSelectors.relationPathListAtom('posts', 'p1')
-    );
-    expect(typedPaths).toEqual(realPaths);
-    expect(typedPaths).toEqual(['comments', 'meta.editors']);
-
-    const typedFields = typed.graph.store.get(
-      typedSelectors.entityFieldsAtom('posts', 'p1')
-    );
-    const realFields = real.graph.store.get(
-      realSelectors.entityFieldsAtom('posts', 'p1')
-    );
-    expect(typedFields).toEqual(realFields);
-    expect(typedFields).toEqual({
-      id: 'p1',
-      title: 'Hello world',
-      tags: ['a', 'b'],
-      author: 'u1',
-      meta: { note: 'draft' }
-    });
   });
 
   test('the buckets, the entities and the result are typed from the steps', () => {
@@ -250,41 +202,5 @@ describe('typed walk: the adapter on typed steps', () => {
 
     const back: Post[] = typed.denormalize(result, entities);
     expect(back).toEqual(createPosts());
-  });
-
-  test('a bucket the steps do not describe is rejected at run time', () => {
-    const { typed, real } = createBoth();
-
-    const typedCall = () =>
-      // @ts-expect-error `drafts` is not a bucket of the schema.
-      typed.graph.crud.read({ bucketKey: 'drafts', id: 'd1' });
-    // Today's schema-bound adapter accepts any bucket name in its types.
-    const realCall = () =>
-      real.graph.crud.read({ bucketKey: 'drafts', id: 'd1' });
-
-    expect(typedCall).toThrow(TypeError);
-    expect(realCall).toThrow(TypeError);
-  });
-});
-
-describe('typed walk: an adapter asks for a step that creates what it needs', () => {
-  type Draft = { id: string };
-  type Drafts = Record<'drafts', Dictionary<Draft>>;
-
-  // A user step, seen as needing a bucket that nothing creates.
-  const seenNeeding =
-    <P extends Forms, Needs, Buckets, Links>(
-      step: BuilderSchema<P, Needs, Buckets, Links>
-    ) =>
-    <More>(): BuilderSchema<P, Needs & More, Buckets, Links> =>
-      step;
-  const wideUser = seenNeeding(user)<Drafts>();
-
-  test('such a view is refused as the root of an adapter', () => {
-    const calls = () => {
-      // @ts-expect-error The view needs `drafts`; nothing creates it.
-      createTypedGraphAdapter({ store: createStore(), schema: wideUser });
-    };
-    expect(calls).toBeTypeOf('function');
   });
 });

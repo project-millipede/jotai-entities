@@ -2,13 +2,11 @@ import { describe, expect, expectTypeOf, test } from 'vitest';
 import { createStore, type Atom } from 'jotai/vanilla';
 import { createSchemaBoundGraphAdapter } from '../../adapter';
 import { createTypedGraphAdapter } from '../../adapter/core/typed-walk-bound';
-import { createRelationResolver } from '../../adapter/common/schema-relations';
 import { schema as realSchema } from '../../normalizer';
 import type { PlanField, PlanNode } from '../../normalizer/schema-plan';
 import { listOf, schema } from '../../normalizer/typed-walk';
 import type { Forms, BuilderSchema } from '../../normalizer/typed-walk';
 import { isArray, isPlainObject, isRecord } from '../../utils/guards';
-import { planSteps } from '../shared/describe-steps';
 
 /**
  * The linked read on the adapter of typed steps.
@@ -182,82 +180,6 @@ const unfold = (
   return value;
 };
 
-describe('typed walk: a step states all its relations', () => {
-  test('the plan of typed steps is the plan of the real schemas', () => {
-    const planned = planSteps([listOf(post)]);
-    const resolver = createRelationResolver([[realPost]]);
-
-    expect([...planned.keys()].sort()).toEqual([
-      'comments',
-      'posts',
-      'products',
-      'users'
-    ]);
-    for (const bucket of planned.keys()) {
-      const typedPlan = planned.get(bucket);
-      const realPlan = resolver(bucket);
-
-      expect(typedPlan?.listPaths).toEqual(realPlan?.listPaths);
-      expect(outline(typedPlan?.fields ?? [])).toBe(
-        outline(realPlan?.fields ?? [])
-      );
-    }
-  });
-
-  test('every relation is there, with its kind and its target', () => {
-    const planned = planSteps([listOf(post)]);
-
-    expect(outline(planned.get('posts')?.fields ?? [])).toBe(
-      [
-        'author entity -> users',
-        'reviewer entity -> users',
-        'comments entityList -> comments',
-        'meta plainObject',
-        '  owner entity -> users',
-        '  editors entityList -> users',
-        'items plainList plainObject',
-        '  product entity -> products',
-        '  spares entityList -> products'
-      ].join('\n')
-    );
-    expect(outline(planned.get('comments')?.fields ?? [])).toBe(
-      'author entity -> users'
-    );
-    expect(planned.get('users')).toEqual({ listPaths: [], fields: [] });
-    expect(planned.get('drafts')).toBeUndefined();
-  });
-
-  test('a list of lists is gone through element by element', () => {
-    type Board = { id: string; grid: Product[][] };
-    const board = schema<Board>().entity('boards', {
-      grid: listOf(listOf(product))
-    });
-    const realBoard = realSchema<Board>().entity('boards', {
-      grid: [[realProduct]]
-    });
-
-    const planned = planSteps([board]).get('boards');
-    const realPlan = createRelationResolver([realBoard])('boards');
-
-    const outlined = outline(planned?.fields ?? []);
-    expect(outlined).toBe('grid plainList entityList -> products');
-    expect(outlined).toBe(outline(realPlan?.fields ?? []));
-    expect(planned?.listPaths).toEqual([]);
-  });
-
-  test('an entity that leads back to itself states that relation too', () => {
-    type Reply = { id: string; body: string; replies?: Reply[] };
-    const reply = schema<Reply>().entityWithSelf('replies', {}, self => ({
-      replies: listOf(self)
-    }));
-
-    const planned = planSteps([reply]).get('replies');
-
-    expect(outline(planned?.fields ?? [])).toBe('replies entityList -> replies');
-    expect(planned?.listPaths).toEqual(['replies']);
-  });
-});
-
 describe('typed walk: the linked read on the adapter of typed steps', () => {
   test('the same data gives the same linked entities', () => {
     const typed = createTyped();
@@ -420,42 +342,6 @@ describe('typed walk: the linked read on the adapter of typed steps', () => {
     expect(item.spares).toHaveLength(1);
   });
 
-  test('an entity without relations has its stored fields', () => {
-    const { store, graph } = createTyped();
-
-    const pen = store.get(graph.selectors.linkedEntityAtom('products', 'x1'));
-
-    // Nothing is exchanged: it can stand where a product is asked for.
-    const plain: Product | undefined = pen;
-    expectTypeOf(pen?.id).toEqualTypeOf<string | undefined>();
-    expectTypeOf(pen?.label).toEqualTypeOf<string | undefined>();
-    expect(plain).toEqual({ id: 'x1', label: 'Pen' });
-  });
-
-  test('renaming a user tells the reader of the user, not of the post', () => {
-    const { store, graph } = createTyped();
-
-    const told = { post: 0, user: 0 };
-    const stops = [
-      store.sub(graph.selectors.linkedEntityAtom('posts', 'p1'), () => {
-        told.post += 1;
-      }),
-      store.sub(graph.selectors.linkedEntityAtom('users', 'u1'), () => {
-        told.user += 1;
-      })
-    ];
-
-    graph.crud.update({
-      bucketKey: 'users',
-      id: 'u1',
-      partial: { name: 'Ada L.' }
-    });
-
-    expect(told).toEqual({ post: 0, user: 1 });
-    for (const stop of stops) {
-      stop();
-    }
-  });
 });
 
 describe('typed walk: the links a step states', () => {

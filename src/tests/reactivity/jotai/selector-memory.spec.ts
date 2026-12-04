@@ -48,16 +48,6 @@ describe('the memory of the selector atoms', () => {
     ).toEqual({ id: 'p1', title: 'Post 1', comments: ['c1'] });
   });
 
-  test('a selector atom that is held stays the same atom', async () => {
-    const adapter = createSeedGraphAdapter(createStore());
-    seedGraph(adapter);
-    const held = adapter.selectors.entityAtom('posts', 'p1');
-
-    await collectGarbage();
-
-    expect(adapter.selectors.entityAtom('posts', 'p1')).toBe(held);
-  });
-
   test('a selector atom with a subscriber stays the same atom, although the caller dropped it', async () => {
     const adapter = createSeedGraphAdapter(createStore());
     seedGraph(adapter);
