@@ -164,60 +164,6 @@ export type GraphSelectors<
   TResult = unknown
 > = GraphAtomSelectors<TBuckets, TResult> & GraphLinkedSelectors<TBuckets>;
 
-export type GraphEntityAtomDebugEntry<
-  TBuckets extends GraphBucketMap = GraphBucketMap
-> = {
-  bucketKey: GraphBucketKey<TBuckets>;
-  id: string;
-  selectorAtomId: number;
-  recordAtomId?: number;
-  relationPaths: string[];
-  value: TBuckets[GraphBucketKey<TBuckets>] | undefined;
-};
-
-export type GraphEntityAtomReuse = {
-  recordAtomId: number;
-  entityKeys: string[];
-};
-
-export type GraphEntityAtomSummary = {
-  bucketKey: string;
-  entityCount: number;
-  uniqueEntityKeyCount: number;
-  uniqueSelectorAtomCount: number;
-  uniqueRecordAtomCount: number;
-  oneSelectorAtomPerEntity: boolean;
-  oneRecordAtomPerEntity: boolean;
-  reusedRecordAtoms: GraphEntityAtomReuse[];
-};
-
-export type GraphEntityAtomVerification = {
-  ok: boolean;
-  violations: string[];
-  summary: GraphEntityAtomSummary;
-};
-
-export type GraphAdapterDebug<
-  TBuckets extends GraphBucketMap = GraphBucketMap
-> = {
-  listEntityAtoms: (
-    bucketKey?: GraphBucketKey<TBuckets>
-  ) => GraphEntityAtomDebugEntry<TBuckets>[];
-  summarizeEntityAtoms: (
-    bucketKey?: GraphBucketKey<TBuckets>
-  ) => GraphEntityAtomSummary;
-  verifyEntityAtoms: (
-    bucketKey?: GraphBucketKey<TBuckets>
-  ) => GraphEntityAtomVerification;
-  logEntityAtoms: (bucketKey?: GraphBucketKey<TBuckets>) => void;
-  logEntityAtomSummary: (bucketKey?: GraphBucketKey<TBuckets>) => void;
-  subscribeEntity: <K extends GraphBucketKey<TBuckets>>(
-    bucketKey: K,
-    id: string,
-    listener: (value: TBuckets[K] | undefined) => void
-  ) => () => void;
-};
-
 export type GraphRelationIdsInput<
   TBuckets extends GraphBucketMap = GraphBucketMap,
   K extends GraphBucketKey<TBuckets> = GraphBucketKey<TBuckets>
@@ -397,7 +343,6 @@ export type GraphAdapterHandle<
    * ```
    */
   relationOps: GraphRelationOpsApi<TBuckets>;
-  debug: GraphAdapterDebug<TBuckets>;
 };
 
 export type GraphAdapterOptions = AdapterOptions;

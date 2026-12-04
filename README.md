@@ -62,7 +62,6 @@ Read [why this exists](#why-this-exists).
 - [Good to know](#good-to-know)
 - [React to writes](#react-to-writes)
 - [TypeScript](#typescript)
-- [Debugging](#debugging)
 - [Why this exists](#why-this-exists)
 - [Further reading](#further-reading)
 
@@ -267,7 +266,7 @@ rows in turn.
 Not in this table, because you rarely need them: `normalize` and
 `denormalize` on their own, `ingestPayload`, four more atoms
 (`entityAtom`, `relationPathListAtom`, `sizeAtom`, `bucketKeysAtom`),
-`crud.read`, the `debug` functions, the two callbacks and
+`crud.read`, the two callbacks and
 `mergeEntityRecord`. Each has its place further down.
 
 ## Describe your data
@@ -524,7 +523,7 @@ The call is shown with each notation:
 
 | You get | For |
 | --- | --- |
-| `bound.graph` | reading and writing: `selectors`, `crud`, `relationOps`, `query`, `debug` |
+| `bound.graph` | reading and writing: `selectors`, `crud`, `relationOps`, `query` |
 | `bound.ingest(data)` | loading nested data |
 | `bound.ingestPayload(payload)` | loading data you normalized yourself |
 | `bound.normalize(data)` / `bound.denormalize(result, entities)` | nested to flat and back, without storing |
@@ -1038,22 +1037,6 @@ In a few places an object type declared as an `interface` is rejected where
 the same shape declared as a `type` is accepted. This is a TypeScript rule
 about index signatures. Where it applies and what to do:
 [docs/issues/interfaces-rejected-by-index-signatures.md](docs/issues/interfaces-rejected-by-index-signatures.md).
-
-## Debugging
-
-`graph.debug` shows what the adapter holds:
-
-```ts
-graph.debug.logEntityAtoms('posts'); // the stored posts, to the console
-graph.debug.verifyEntityAtoms('posts'); // { ok, violations, summary }
-
-// Called right away with the current value, then on every change.
-const stop = graph.debug.subscribeEntity('posts', 'p1', value => {
-  console.log('posts/p1 is now', value);
-});
-
-stop();
-```
 
 ## Why this exists
 

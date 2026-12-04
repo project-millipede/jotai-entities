@@ -448,7 +448,6 @@ Checked on the last stage:
 
 ## Not tried
 
-- the adapter's debug functions on a typed adapter
 - the consumer app on top of it
 
 ## Where it stands

@@ -9,4 +9,3 @@ export { buildIngest } from './ingest';
 export { buildQuery } from './query';
 export { buildCrud } from './crud';
 export { buildRelationOps } from './relation-ops';
-export { buildDebug } from './debug';

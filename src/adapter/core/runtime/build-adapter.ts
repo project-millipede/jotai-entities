@@ -1,7 +1,7 @@
 /**
  * Main orchestrator for building the graph adapter.
  *
- * Assembles all runtime components (selectors, ingest, query, CRUD, relationOps, debug)
+ * Assembles all runtime components (selectors, ingest, query, CRUD, relationOps)
  * into a cohesive GraphAdapterHandle ready for use.
  */
 
@@ -28,8 +28,7 @@ import {
   buildIngest,
   buildQuery,
   buildCrud,
-  buildRelationOps,
-  buildDebug
+  buildRelationOps
 } from './api';
 import type {
   AssertEntityRecordFn,
@@ -62,14 +61,14 @@ import type {
  * 1. The Jotai side: a registry, and the store port on top of it.
  * 2. The write context: that port, the schema's relations and the options.
  *    It is all the write rules get.
- * 3. The read side: the selectors and the debug API, built on the registry.
+ * 3. The read side: the selectors, built on the registry.
  * 4. The write primitives and the ingest entry point, built on the write
  *    context.
  *
  * @param input - The Jotai store, the adapter options and the relations the
  *   bound schema declares.
  * @returns The runtime (store, selectors, the atoms for the bucket list and
- *   the last result), the debug API, the write primitives, the ingest entry
+ *   the last result), the write primitives, the ingest entry
  *   point and the check for declared list-relation paths.
  *
  * @example
@@ -102,7 +101,6 @@ function buildGraphRuntime({
     );
   };
   const selectors = buildSelectors(registry, relationResolver);
-  const debug = buildDebug({ store, registry, selectors });
 
   const emitMutation = (event: AdapterMutationEvent): void => {
     options?.onMutation?.(event);
@@ -125,7 +123,6 @@ function buildGraphRuntime({
 
   return {
     runtime,
-    debug,
     writePrimitives,
     ingestPayload,
     isListRelationPath
@@ -148,7 +145,7 @@ export function buildGraphAdapterWithIngest<
     relationResolver: input.relationResolver
   });
 
-  const { runtime, debug, writePrimitives, ingestPayload, isListRelationPath } =
+  const { runtime, writePrimitives, ingestPayload, isListRelationPath } =
     runtimeBuild;
 
   /**
@@ -240,8 +237,7 @@ export function buildGraphAdapterWithIngest<
     query,
     selectors: runtime.selectors,
     crud,
-    relationOps,
-    debug
+    relationOps
   };
 
   return { graph, ingestPayload };

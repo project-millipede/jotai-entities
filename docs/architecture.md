@@ -90,7 +90,7 @@ an adapter together in this order:
 4. The selectors: `createGraphSelectors(registry)` for the stored pieces,
    and `createLinkedSelectors` on top of them, with the plan.
 5. The functions of the handle (`core/runtime/api`): `crud`, `relationOps`,
-   `query`, `debug`. Each checks its input and then calls a rule with the
+   `query`. Each checks its input and then calls a rule with the
    write context. The ingest function is made here too; it is not on the
    handle, the adapter hands it out as `ingestPayload`.
 

@@ -1,7 +1,6 @@
 import { createStore } from 'jotai/vanilla';
 import {
   createSchemaBoundGraphAdapter,
-  type GraphAdapterDebug,
   type GraphAdapterHandle,
   type GraphAdapterOptions,
   type GraphAdapterStore,
@@ -61,9 +60,6 @@ export type SeedGraphPayload = NormalizedData<
   ExtractInputType<SchemaNode>,
   SchemaNode
 >;
-
-/** The debug tools of that handle. */
-export type SeedGraphDebug = GraphAdapterDebug<SeedGraphBuckets>;
 
 /**
  * TEST-ONLY WIDENING. Not library API; nothing in the library depends on it,

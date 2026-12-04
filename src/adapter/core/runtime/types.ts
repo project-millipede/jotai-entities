@@ -15,7 +15,6 @@ import type {
 } from '../../common/types';
 import type { IngestPayloadFn } from './api/ingest';
 import type {
-  GraphAdapterDebug,
   GraphAdapterHandle,
   GraphBucketMap,
   GraphBucketKey,
@@ -66,7 +65,6 @@ type BuildGraphRuntimeOutput<
   TResult = unknown
 > = {
   runtime: GraphAdapterRuntime<TBuckets, TResult>;
-  debug: GraphAdapterDebug<TBuckets>;
   writePrimitives: GraphAdapterWritePrimitives<TBuckets>;
   ingestPayload: IngestPayloadFn<TResult>;
   isListRelationPath: IsListRelationPathFn;
