@@ -7,7 +7,6 @@ describe('graph adapter handle API', () => {
   test('the adapter handle has its stable sections', () => {
     const adapter = createSeedGraphAdapter(createStore());
 
-    expect(typeof adapter.ingest.normalized).toBe('function');
     expect(typeof adapter.query.bucket).toBe('function');
     expect(typeof adapter.query.bucket('posts').entityRecord).toBe('function');
     expect(typeof adapter.query.bucket('posts').relationIdList).toBe('function');

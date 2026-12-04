@@ -25,7 +25,7 @@ type PostRecord = Record<string, unknown>;
 /** A fresh adapter that holds `posts/p1` as given. */
 const createAdapterWithPost = (post: PostRecord): SeedGraphAdapter => {
   const adapter = createSeedGraphAdapter(createStore());
-  adapter.ingest.normalized({
+  adapter.ingestPayload({
     entities: { posts: { p1: post } },
     result: 'p1'
   });
@@ -34,7 +34,7 @@ const createAdapterWithPost = (post: PostRecord): SeedGraphAdapter => {
 };
 
 const ingestPost = (adapter: SeedGraphAdapter, post: PostRecord): void => {
-  adapter.ingest.normalized({
+  adapter.ingestPayload({
     entities: { posts: { p1: post } },
     result: 'p1'
   });

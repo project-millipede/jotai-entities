@@ -5,12 +5,9 @@ import type {
   AdapterStore,
   BucketKey,
   BucketRelationPath,
-  DeleteEntityPatch,
   EntityBucketMap,
   EntityFieldsOf,
-  EntityMergePatch,
-  LinkedEntityOf,
-  NormalizedPayload
+  LinkedEntityOf
 } from '../common/types';
 import type { EntityCrudUtils } from '../common/crud-utils';
 
@@ -44,8 +41,8 @@ export type GraphAtomSelectors<
    *    atom.
    *
    * @example
-   * adapter.ingest.normalized({ entities, result: ['p1', 'p2'] });
-   * store.get(adapter.selectors.resultAtom);
+   * bound.ingestPayload({ entities, result: ['p1', 'p2'] });
+   * store.get(bound.graph.selectors.resultAtom);
    * // => ['p1', 'p2']
    */
   resultAtom: Atom<TResult | undefined>;
@@ -237,37 +234,49 @@ export type GraphRelationIdsWriteInput<
   ids: readonly string[];
 };
 
+/**
+ * The writes on the list relations of one entity.
+ *
+ * What each answers follows the rule of `crud` (see `EntityCrudUtils`):
+ * whether it was carried out.
+ *
+ * | Call                                   | Is carried out when            |
+ * | -------------------------------------- | ------------------------------ |
+ * | `appendIds`, `prependIds`, `removeIds` | the entity exists, the field   |
+ * |                                        | is a list relation of the      |
+ * |                                        | schema, and `ids` is not empty |
+ * | `replaceIds`                           | the entity exists and the      |
+ * |                                        | field is a list relation of    |
+ * |                                        | the schema                     |
+ *
+ * 1. Each answers `true` when it was carried out, otherwise `false`.
+ * 2. `true` does not say that the list changed: appending an id the list
+ *    holds is carried out, and the list keeps its reference.
+ * 3. `replaceIds` with an empty `ids` empties the list.
+ */
 export type GraphRelationOpsApi<
   TBuckets extends GraphBucketMap = GraphBucketMap
 > = {
   /**
    * Append new unique ids to a relation id list.
-   * Returns `true` only when operation was executed against an existing target entity.
-   * Returns `false` for missing target entity or empty `ids`.
    */
   appendIds: <K extends GraphBucketKey<TBuckets>>(
     input: GraphRelationIdsWriteInput<TBuckets, K>
   ) => boolean;
   /**
    * Prepend unique ids while preserving deterministic order.
-   * Returns `true` only when operation was executed against an existing target entity.
-   * Returns `false` for missing target entity or empty `ids`.
    */
   prependIds: <K extends GraphBucketKey<TBuckets>>(
     input: GraphRelationIdsWriteInput<TBuckets, K>
   ) => boolean;
   /**
    * Remove ids from a relation id list.
-   * Returns `true` only when operation was executed against an existing target entity.
-   * Returns `false` for missing target entity or empty `ids`.
    */
   removeIds: <K extends GraphBucketKey<TBuckets>>(
     input: GraphRelationIdsWriteInput<TBuckets, K>
   ) => boolean;
   /**
    * Replace full relation id list.
-   * Returns `true` only when operation was executed against an existing target entity.
-   * Returns `false` for missing target entity.
    */
   replaceIds: <K extends GraphBucketKey<TBuckets>>(
     input: GraphRelationIdsWriteInput<TBuckets, K>
@@ -276,7 +285,7 @@ export type GraphRelationOpsApi<
 
 /**
  * `TResult` (here and on the types below) is the type of a payload's `result`:
- * what `ingest.normalized` accepts and `query.result()` gives back.
+ * what `ingestPayload` accepts and `query.result()` gives back.
  *
  * An adapter derives it from the schema it is bound to. The default,
  * `unknown`, is what the runtime itself is typed with.
@@ -288,17 +297,7 @@ export type GraphAdapterRuntime<
   store: AdapterStore;
   entityTypeKeysAtom: Atom<string[]>;
   resultAtom: Atom<TResult | undefined>;
-  ingestNormalizedPayload: (
-    payload: NormalizedPayload<TBuckets, TResult>
-  ) => void;
   selectors: GraphSelectors<TBuckets, TResult>;
-};
-
-export type GraphAdapterIngestApi<
-  TBuckets extends GraphBucketMap = GraphBucketMap,
-  TResult = unknown
-> = {
-  normalized: (payload: NormalizedPayload<TBuckets, TResult>) => void;
 };
 
 export type GraphAdapterQueryApi<
@@ -327,7 +326,6 @@ export type GraphAdapterHandle<
   TResult = unknown
 > = {
   store: AdapterStore;
-  ingest: GraphAdapterIngestApi<TBuckets, TResult>;
 
   /**
    * Snapshot read API (imperative mode).
@@ -411,10 +409,6 @@ export type GraphAdapterOptions = AdapterOptions;
 export type GraphAdapterMutationEvent = AdapterMutationEvent;
 
 export type GraphAdapterStore = AdapterStore;
-export type GraphNormalizedPayload<
-  TBuckets extends GraphBucketMap = GraphBucketMap,
-  TResult = unknown
-> = NormalizedPayload<TBuckets, TResult>;
 export type GraphRelationOpsPatch<
   TBuckets extends GraphBucketMap = GraphBucketMap,
   K extends GraphBucketKey<TBuckets> = GraphBucketKey<TBuckets>
@@ -430,19 +424,3 @@ export type GraphRelationOpsPatch<
         ids: readonly string[];
       }
   );
-
-export type GraphRelationOpsPatchByDiff<
-  TBuckets extends GraphBucketMap = GraphBucketMap,
-  K extends GraphBucketKey<TBuckets> = GraphBucketKey<TBuckets>
-> = GraphRelationIdsInput<TBuckets, K> & {
-  add?: readonly string[];
-  remove?: readonly string[];
-};
-export type GraphDeleteEntityPatch<
-  TBuckets extends GraphBucketMap = GraphBucketMap,
-  K extends GraphBucketKey<TBuckets> = GraphBucketKey<TBuckets>
-> = DeleteEntityPatch<TBuckets, K>;
-export type GraphEntityMergePatch<
-  TBuckets extends GraphBucketMap = GraphBucketMap,
-  K extends GraphBucketKey<TBuckets> = GraphBucketKey<TBuckets>
-> = EntityMergePatch<TBuckets, K>;

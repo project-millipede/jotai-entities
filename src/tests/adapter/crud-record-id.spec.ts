@@ -65,7 +65,9 @@ describe('crud: the id of a record is the id of the call', () => {
         entity: { id: 'p2', title: 'Hello' }
       })
     ).toThrow(
-      new Error("create: id mismatch. Expected 'p1', received 'p2'.")
+      new TypeError(
+        'Entity "posts": the id "p2" of the record does not match the id "p1" of the call.'
+      )
     );
     expect(graph.crud.read({ bucketKey: 'posts', id: 'p1' })).toBeUndefined();
     expect(graph.crud.read({ bucketKey: 'posts', id: 'p2' })).toBeUndefined();
@@ -86,7 +88,9 @@ describe('crud: the id of a record is the id of the call', () => {
         partial: { id: 'p2', title: 'Changed' }
       })
     ).toThrow(
-      new Error("update: id mismatch. Expected 'p1', received 'p2'.")
+      new TypeError(
+        'Entity "posts": the id "p2" of the record does not match the id "p1" of the call.'
+      )
     );
     expect(graph.crud.read({ bucketKey: 'posts', id: 'p1' })).toEqual({
       id: 'p1',
@@ -104,7 +108,9 @@ describe('crud: the id of a record is the id of the call', () => {
         partial: { id: 'p2' }
       })
     ).toThrow(
-      new Error("upsert: id mismatch. Expected 'p1', received 'p2'.")
+      new TypeError(
+        'Entity "posts": the id "p2" of the record does not match the id "p1" of the call.'
+      )
     );
     expect(graph.crud.read({ bucketKey: 'posts', id: 'p1' })).toBeUndefined();
   });

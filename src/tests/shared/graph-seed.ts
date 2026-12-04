@@ -1,5 +1,4 @@
 import { isStringArray } from '../../utils/string-array';
-import type { SeedGraphPayload } from './graph-schema';
 
 /**
  * Canonical normalized graph seed used across adapter/reactivity tests.
@@ -7,7 +6,7 @@ import type { SeedGraphPayload } from './graph-schema';
  * A fresh object is created for every call so tests cannot share mutable
  * references through seed data.
  */
-export const createGraphSeedPayload = (): SeedGraphPayload => {
+export const createGraphSeedPayload = () => {
   return {
     entities: {
       posts: {

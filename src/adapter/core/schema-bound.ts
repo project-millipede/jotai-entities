@@ -122,20 +122,25 @@ export type SchemaBoundGraphAdapter<S extends SchemaNode> = {
     GraphBucketMapFromSchema<S>,
     GraphResultFromSchema<S>
   >;
-  normalize: <I extends object>(input: I) => NormalizedData<I, S>;
+  normalize: (
+    input: ExtractInputType<S>
+  ) => NormalizedData<ExtractInputType<S>, S>;
   denormalize: (
     input: NormalizedResult<ExtractInputType<S>, S>,
     entities: NormalizedEntities<S>
   ) => ExtractInputType<S>;
-  ingestNormalized: (
+  ingestPayload: (
     payload: NormalizedData<ExtractInputType<S>, S>
   ) => IngestedPayload<
     NormalizedData<ExtractInputType<S>, S>,
     GraphResultFromSchema<S>
   >;
-  ingest: <I extends object>(
-    input: I
-  ) => IngestedPayload<NormalizedData<I, S>, GraphResultFromSchema<S>>;
+  ingest: (
+    input: ExtractInputType<S>
+  ) => IngestedPayload<
+    NormalizedData<ExtractInputType<S>, S>,
+    GraphResultFromSchema<S>
+  >;
 };
 
 /**
@@ -162,7 +167,7 @@ export function createSchemaBoundGraphAdapter<S extends SchemaNode>(
     relationResolver
   });
 
-  const normalizeWithSchema = <I extends object>(value: I) => {
+  const normalizeWithSchema = (value: ExtractInputType<S>) => {
     return normalize(value, input.schema);
   };
 
@@ -173,21 +178,10 @@ export function createSchemaBoundGraphAdapter<S extends SchemaNode>(
     return denormalize(value, input.schema, entities);
   };
 
-  const { resultAtom } = graph.selectors;
-
-  const ingestNormalized = (
-    payload: NormalizedData<ExtractInputType<S>, S>
+  const ingest = (
+    value: ExtractInputType<S>
   ): IngestedPayload<NormalizedData<ExtractInputType<S>, S>, TResult> => {
-    ingestPayload(payload);
-    return { ...payload, resultAtom };
-  };
-
-  const ingest = <I extends object>(
-    value: I
-  ): IngestedPayload<NormalizedData<I, S>, TResult> => {
-    const payload = normalizeWithSchema(value);
-    ingestPayload(payload);
-    return { ...payload, resultAtom };
+    return ingestPayload(normalizeWithSchema(value));
   };
 
   return {
@@ -195,7 +189,7 @@ export function createSchemaBoundGraphAdapter<S extends SchemaNode>(
     graph,
     normalize: normalizeWithSchema,
     denormalize: denormalizeWithSchema,
-    ingestNormalized,
+    ingestPayload,
     ingest
   };
 }

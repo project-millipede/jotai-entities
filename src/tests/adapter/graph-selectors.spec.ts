@@ -69,7 +69,7 @@ type PostsOrderAtom = Atom<string[]>;
 type PostsSizeAtom = Atom<number>;
 
 const seedPostsGraph = (adapter: SeedGraphAdapter): void => {
-  adapter.ingest.normalized(createGraphSeedPayload());
+  adapter.ingestPayload(createGraphSeedPayload());
 };
 
 const createDerivedNotificationCounts = (): DerivedNotifications => {
@@ -468,7 +468,7 @@ describe('adapter selectors', () => {
 
     test.for(resultScenarios)('[$id] $description', ({ input, expected }) => {
       const adapter = createSeedGraphAdapter(createStore());
-      adapter.ingest.normalized(input.payload);
+      adapter.ingestPayload(input.payload);
 
       expect(adapter.query.result()).toEqual(expected.result);
       expect(adapter.query.bucket('users').idList()).toEqual(expected.userIds);
@@ -505,7 +505,7 @@ describe('adapter selectors', () => {
         }
       });
 
-      adapter.ingest.normalized(input.payload);
+      adapter.ingestPayload(input.payload);
 
       const ingestEvent = mutationEvents.find(event => event.kind === expected.kind);
 

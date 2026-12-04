@@ -7,7 +7,11 @@
 
 import { createAdapterRegistry } from '../../common/atom-graph-registry';
 import { getValueAtPath } from '../../common/entity-store';
-import { assertKnownBucket } from '../../common/input-rules';
+import {
+  assertDeclaredLists,
+  assertKnownBucket,
+  assertRecordId
+} from '../../common/input-rules';
 import { createJotaiGraphStore } from '../../common/jotai-graph-store';
 import type { GraphWriteContext } from '../../common/normalizer-core-adapter';
 import { declaredListRelationPaths } from '../../common/schema-relations';
@@ -28,6 +32,7 @@ import {
   buildDebug
 } from './api';
 import type {
+  AssertEntityRecordFn,
   AssertEntityRefFn,
   ReadEntityFn,
   ReadRelationIdsFn,
@@ -105,13 +110,16 @@ function buildGraphRuntime({
 
   const writePrimitives = buildWritePrimitives({ writeContext, emitMutation });
 
-  const ingest = buildIngest({ writeContext, emitMutation });
+  const ingestPayload = buildIngest({
+    writeContext,
+    emitMutation,
+    resultAtom: selectors.resultAtom
+  });
 
   const runtime = {
     store,
     entityTypeKeysAtom: selectors.bucketKeysAtom,
     resultAtom: registry.rootResultAtom,
-    ingestNormalizedPayload: ingest.api.normalized,
     selectors
   };
 
@@ -119,15 +127,16 @@ function buildGraphRuntime({
     runtime,
     debug,
     writePrimitives,
-    ingestPayload: ingest.ingestPayload,
+    ingestPayload,
     isListRelationPath
   };
 }
 
 /**
- * Builds the adapter handle and also returns its loosely typed ingest entry
- * point. Internal: the schema-bound wrappers need the latter to hand over
- * payloads that are typed from a schema instead of from a bucket map.
+ * Builds the adapter handle and, next to it, the ingest entry point.
+ * Internal: the adapters of a schema hand the entry point out as
+ * `ingestPayload`, under the payload type of their schema. The handle itself
+ * has no ingest.
  */
 export function buildGraphAdapterWithIngest<
   TBuckets extends GraphBucketMap,
@@ -195,10 +204,22 @@ export function buildGraphAdapterWithIngest<
     assertEntityId(bucketKey, id);
   };
 
+  // The check every CRUD write runs on its record, right after
+  // `assertEntityRef`.
+  const assertEntityRecord: AssertEntityRecordFn = (bucketKey, id, record) => {
+    assertRecordId(bucketKey, id, record);
+    assertDeclaredLists(
+      bucketKey,
+      record,
+      declaredListRelationPaths(input.relationResolver, bucketKey)
+    );
+  };
+
   const crud = buildCrud({
     readEntity,
     writePrimitives,
-    assertEntityRef
+    assertEntityRef,
+    assertEntityRecord
   });
 
   const query = buildQuery({
@@ -216,9 +237,6 @@ export function buildGraphAdapterWithIngest<
 
   const graph: GraphAdapterHandle<TBuckets, TResult> = {
     store: runtime.store,
-    ingest: {
-      normalized: runtime.ingestNormalizedPayload
-    },
     query,
     selectors: runtime.selectors,
     crud,

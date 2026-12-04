@@ -96,6 +96,44 @@ export const assertEntityKeyMatchesId = (
 };
 
 /**
+ * Checks that a record handed to a write carries no other id than the id of
+ * the call.
+ *
+ * 1. A record without an `id` is accepted. The id of the call names the
+ *    entity; the caller does not have to repeat it inside the record.
+ * 2. A record whose `id` differs from the id of the call is rejected. The id
+ *    of an entity cannot be changed by writing to it.
+ *
+ * @param bucketKey - The bucket of the entity the call names.
+ * @param id - The id of the call.
+ * @param record - The record handed to the write.
+ * @returns Nothing.
+ * @throws {TypeError} When the record carries another id.
+ *
+ * @example
+ * assertRecordId('posts', 'p1', { title: 'Hello' });
+ * // passes
+ * assertRecordId('posts', 'p1', { id: 'p1', title: 'Hello' });
+ * // passes
+ * assertRecordId('posts', 'p1', { id: 'p2', title: 'Hello' });
+ * // TypeError: Entity "posts": the id "p2" of the record does not match the
+ * // id "p1" of the call.
+ */
+export const assertRecordId = (
+  bucketKey: string,
+  id: string,
+  record: EntityRecord
+): void => {
+  const { id: recordId } = record;
+
+  if (recordId !== undefined && recordId !== id) {
+    throw new TypeError(
+      `Entity "${bucketKey}": the id "${String(recordId)}" of the record does not match the id "${id}" of the call.`
+    );
+  }
+};
+
+/**
  * Checks the fields of an entity that the schema declares as list relations.
  *
  * 1. A declared field that is missing, `undefined` or `null` means "no list"

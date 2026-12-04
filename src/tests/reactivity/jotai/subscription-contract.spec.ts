@@ -60,7 +60,7 @@ describe('Jotai sub subscription contract', () => {
             const adapter = createSeedGraphAdapter(createStore());
             const crud = adapter.crud;
             const debug = adapter.debug;
-            adapter.ingest.normalized(createSinglePostPayload());
+            adapter.ingestPayload(createSinglePostPayload());
             return { adapter, crud, debug };
           },
           runMutation: ({ crud }) => {
@@ -89,7 +89,7 @@ describe('Jotai sub subscription contract', () => {
             const adapter = createSeedGraphAdapter(createStore());
             const crud = adapter.crud;
             const debug = adapter.debug;
-            adapter.ingest.normalized(createSinglePostPayload());
+            adapter.ingestPayload(createSinglePostPayload());
             return { adapter, crud, debug };
           },
           beforeMutation: ({ unsubscribe }) => {

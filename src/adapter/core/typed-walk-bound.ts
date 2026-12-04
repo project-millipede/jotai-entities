@@ -14,7 +14,8 @@ import type {
   WithRelationLinks,
   WithRelationPaths
 } from '../common/types';
-import type { GraphAdapterOptions } from './types';
+import type { IngestedPayload } from './schema-bound';
+import type { GraphAdapterHandle, GraphAdapterOptions } from './types';
 import { buildGraphAdapterWithIngest } from './runtime';
 
 // =====================================================================
@@ -53,10 +54,117 @@ export type TypedBucketMap<ReachedEntities, Links> = {
   WithRelationLinks<Links>;
 
 /**
+ * The flat form of the data of a builder schema.
+ *
+ * 1. It is what `normalize` hands back for the schema, and what
+ *    `ingestPayload` of its adapter takes.
+ * 2. `result` is the data in its id form: an id where an entity stood.
+ * 3. `entities` is the buckets data is written into along the schema,
+ *    each a dictionary of stored entities.
+ *
+ * Type parameters:
+ * - `F`: the forms of the builder schema.
+ * - `WrittenEntities`: the buckets data is written into along the schema.
+ *
+ * @example
+ * type User = { id: string; name: string };
+ * type Post = { id: string; title: string; author: User };
+ *
+ * const user = schema<User>().entity('users', {});
+ * const post = schema<Post>().entity('posts', { author: user });
+ *
+ * // The payload of `listOf(post)`:
+ * // {
+ * //   result: string[];
+ * //   entities: {
+ * //     posts: Dictionary<{ id: string; title: string; author: string }>;
+ * //     users: Dictionary<User>;
+ * //   };
+ * // }
+ */
+type BuilderPayload<F extends Forms, WrittenEntities> = {
+  result: IdForm<F>;
+  entities: WrittenEntities;
+};
+
+/**
+ * The adapter around one builder schema: what `createTypedGraphAdapter`
+ * hands back.
+ *
+ * 1. `graph` reads and writes the store. It is typed from the buckets and
+ *    the relations the schema states (`TypedBucketMap`).
+ * 2. `ingest` takes nested data, normalizes it with the schema and stores
+ *    it.
+ * 3. `ingestPayload` stores data that is flat already: what `normalize`
+ *    hands back (`BuilderPayload`).
+ * 4. Both hand back what they stored, together with the atom of the
+ *    adapter's result (`IngestedPayload`).
+ * 5. `normalize` and `denormalize` go from nested to flat and back with
+ *    the schema. They store nothing.
+ * 6. `schema` is the schema the adapter was made from.
+ * 7. The members are those of the adapter around a literal schema
+ *    (`SchemaBoundGraphAdapter`), under the same names.
+ *
+ * Type parameters:
+ * - `F`: the forms of the schema: the nested data it takes and the id
+ *   form of that data.
+ * - `ReachedEntities`: the buckets the schema reaches, as they are stored.
+ * - `WrittenEntities`: the buckets data is written into along the schema.
+ * - `Links`: every relation of each bucket, with the bucket it leads to.
+ *
+ * @example
+ * type User = { id: string; name: string };
+ * type Post = { id: string; title: string; author: User };
+ *
+ * const user = schema<User>().entity('users', {});
+ * const post = schema<Post>().entity('posts', { author: user });
+ * const ada: User = { id: 'u1', name: 'Ada' };
+ *
+ * const store = createStore();
+ * const bound = createTypedGraphAdapter({ store, schema: listOf(post) });
+ *
+ * // Nested data: normalized with the schema, then stored.
+ * const { result } = bound.ingest([{ id: 'p1', title: 'Hello', author: ada }]);
+ * // result => ['p1']
+ *
+ * // Flat data: stored as it is.
+ * const payload = bound.normalize([{ id: 'p2', title: 'Again', author: ada }]);
+ * // payload => {
+ * //   result: ['p2'],
+ * //   entities: {
+ * //     users: { u1: { id: 'u1', name: 'Ada' } },
+ * //     posts: { p2: { id: 'p2', title: 'Again', author: 'u1' } }
+ * //   }
+ * // }
+ * const stored = bound.ingestPayload(payload);
+ * // stored => the payload, with `resultAtom` added
+ *
+ * bound.graph.query.bucket('posts').idList(); // ['p1', 'p2']
+ * bound.graph.query.result(); // ['p2'], the result of the last load
+ */
+export type BuilderGraphAdapter<
+  F extends Forms,
+  ReachedEntities,
+  WrittenEntities,
+  Links
+> = {
+  schema: BuilderSchema<F, ReachedEntities, WrittenEntities, Links>;
+  graph: GraphAdapterHandle<TypedBucketMap<ReachedEntities, Links>, IdForm<F>>;
+  normalize: (input: NestedForm<F>) => BuilderPayload<F, WrittenEntities>;
+  denormalize: (input: IdForm<F>, entities: ReachedEntities) => NestedForm<F>;
+  ingestPayload: (
+    payload: BuilderPayload<F, WrittenEntities>
+  ) => IngestedPayload<BuilderPayload<F, WrittenEntities>, IdForm<F>>;
+  ingest: (
+    input: NestedForm<F>
+  ) => IngestedPayload<BuilderPayload<F, WrittenEntities>, IdForm<F>>;
+};
+
+/**
  * The adapter around one typed root step.
  *
  * @example
- * const bound = createTypedGraphAdapter({ store, root: listOf(post) });
+ * const bound = createTypedGraphAdapter({ store, schema: listOf(post) });
  * bound.ingest([{ id: 'p1', title: 'Hello', author: ada, comments: [] }]);
  * bound.graph.query.bucket('posts').entityRecord('p1');
  *
@@ -74,10 +182,10 @@ export const createTypedGraphAdapter = <
   Links
 >(input: {
   store: AdapterStore;
-  root: BuilderSchema<F, ReachedEntities, WrittenEntities, Links>;
+  schema: BuilderSchema<F, ReachedEntities, WrittenEntities, Links>;
   options?: GraphAdapterOptions;
-}) => {
-  const { root } = input;
+}): BuilderGraphAdapter<F, ReachedEntities, WrittenEntities, Links> => {
+  const { schema } = input;
 
   const { graph, ingestPayload } = buildGraphAdapterWithIngest<
     TypedBucketMap<ReachedEntities, Links>,
@@ -86,23 +194,20 @@ export const createTypedGraphAdapter = <
     store: input.store,
     options: input.options,
     // What the runtime asks of a schema, read off the plan the root states.
-    relationResolver: createPlanResolver([root.node()])
+    relationResolver: createPlanResolver([schema.node()])
   });
 
-  const { resultAtom } = graph.selectors;
-
   const ingest = (value: NestedForm<F>) => {
-    const payload = normalize(value, root);
-    ingestPayload(payload);
-    return { ...payload, resultAtom };
+    return ingestPayload(normalize(value, schema));
   };
 
   return {
-    root,
+    schema,
     graph,
-    normalize: (value: NestedForm<F>) => normalize(value, root),
+    normalize: (value: NestedForm<F>) => normalize(value, schema),
     denormalize: (value: IdForm<F>, entities: ReachedEntities): NestedForm<F> =>
-      denormalize(value, root, entities),
+      denormalize(value, schema, entities),
+    ingestPayload,
     ingest
   };
 };

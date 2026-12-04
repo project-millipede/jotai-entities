@@ -250,7 +250,7 @@ rows in turn.
 | close a circle | `.define(self => ({ replies: [self] }))` | the schema |
 | the same in the [builder notation](#the-builder-notation) | `schema<Post>().entity('posts', { author: user, comments: listOf(comment) })`, and `entityWithSelf` for a circle | `jotai-entities/builder` |
 | **[Set up](#create-the-adapter), once per store** | `createSchemaBoundGraphAdapter({ store, schema: [post] })`, which gives `graph` and `ingest` | `jotai-entities/adapter` |
-| the same for a builder schema | `createTypedGraphAdapter({ store, root: listOf(post) })` | `jotai-entities/adapter` |
+| the same for a builder schema | `createTypedGraphAdapter({ store, schema: listOf(post) })` | `jotai-entities/adapter` |
 | **[Load](#load-data)** | `ingest(data)` | the adapter |
 | **[Read in a component](#read-in-components)** | | `graph.selectors` |
 | an entity, with its relations as atoms | `linkedEntityAtom(bucket, id)` | |
@@ -265,7 +265,7 @@ rows in turn.
 | the atom of an entity with relations | `LinkedAtomOf<Buckets, 'comments'>`, with `GraphBucketMapFromSchema<[typeof post]>` | `jotai-entities/adapter` |
 
 Not in this table, because you rarely need them: `normalize` and
-`denormalize` on their own, `ingestNormalized`, four more atoms
+`denormalize` on their own, `ingestPayload`, four more atoms
 (`entityAtom`, `relationPathListAtom`, `sizeAtom`, `bucketKeysAtom`),
 `crud.read`, the `debug` functions, the two callbacks and
 `mergeEntityRecord`. Each has its place further down.
@@ -325,7 +325,7 @@ type Post = {
 | a misspelt relation field | does not compile | is not reported |
 | a relation of the wrong kind | does not compile, at the schema | does not compile, at the first use |
 | a circle | `define`, before the first use | `entityWithSelf`, when the schema is created |
-| the data `ingest` and `normalize` take | any object, so a part of an entity can be loaded | the whole declared type; a part of an entity does not compile |
+| the data `normalize` takes when you call it on its own, from `jotai-entities` | any object | the whole declared type |
 | a bucket the schema does not have, as in `graph.query.bucket('drafts')` | compiles, and is a `TypeError` at run time | does not compile |
 | `denormalize` with an id that is not among the entities | `undefined` in its place | a `TypeError` |
 | the name of the bucket map, for `LinkedAtomOf` | `GraphBucketMapFromSchema<[typeof post]>` | none yet, see [Name the types](#name-the-types) |
@@ -388,9 +388,10 @@ The schema you bind an adapter to describes the data you will load:
 - **A mistake in the schema is refused where you write it.** A misspelt
   field (`{ autor: user }`) and a relation of the wrong kind
   (`{ author: [user] }`) do not compile.
-- **The data you load is not held against your type.** `ingest` and
-  `normalize` take any object, so a part of an entity can be loaded, see
-  [Loading the same entity again](#loading-the-same-entity-again).
+- **The data you load is held against your type.** `bound.ingest` and
+  `bound.normalize` ask for the whole declared type, see
+  [Load a part of an entity](#load-a-part-of-an-entity). Only `normalize`
+  called on its own, from `jotai-entities`, takes any object.
 - **A bucket the schema does not have compiles.** `graph.query.bucket('drafts')`
   is a `TypeError` at run time.
 
@@ -457,19 +458,16 @@ const user = schema<User>().entityWithSelf('users', {}, self => ({
 ```ts
 import { createTypedGraphAdapter } from 'jotai-entities/adapter';
 
-const bound = createTypedGraphAdapter({ store, root: listOf(post) });
+const bound = createTypedGraphAdapter({ store, schema: listOf(post) });
 ```
 
-The root you bind an adapter to describes the data you will load:
+The schema you bind an adapter to describes the data you will load:
 
-| Root | Data it takes | `result` |
+| Root schema | Data it takes | `result` |
 | --- | --- | --- |
 | `listOf(post)` | `Post[]` | `string[]` |
 | `post` | `Post` | `string` |
 | `schema<Feed>().object({ feed: listOf(post), me: user })` | `{ feed: Post[]; me: User }`, declared as `Feed` | `{ feed: string[]; me: string }` |
-
-`bound.ingestNormalized` is not there with a builder schema. Data you
-normalized yourself is loaded with `bound.graph.ingest.normalized(payload)`.
 
 ### What the compiler reports for a builder schema
 
@@ -485,12 +483,11 @@ normalized yourself is loaded with `bound.graph.ingest.normalized(payload)`.
 
 ### Load a part of an entity
 
-`ingest` and `normalize` ask for the whole declared type. A part of an
-entity is written through `crud`, which takes a part with either notation:
+With either notation, `ingest` and `normalize` of the adapter ask for the
+whole declared type. A part of an entity is written through `crud`:
 
 ```ts
-// Does not compile with a builder schema: `title`, `tags`, `author` and
-// `meta` are missing.
+// Does not compile: `title`, `tags`, `author` and `meta` are missing.
 bound.ingest([{ id: 'p1', comments: [] }]);
 
 // A part of an entity:
@@ -527,9 +524,9 @@ The call is shown with each notation:
 
 | You get | For |
 | --- | --- |
-| `bound.graph` | reading and writing: `selectors`, `crud`, `relationOps`, `query`, `ingest`, `debug` |
+| `bound.graph` | reading and writing: `selectors`, `crud`, `relationOps`, `query`, `debug` |
 | `bound.ingest(data)` | loading nested data |
-| `bound.ingestNormalized(payload)` | loading data you normalized yourself. Literal notation only |
+| `bound.ingestPayload(payload)` | loading data you normalized yourself |
 | `bound.normalize(data)` / `bound.denormalize(result, entities)` | nested to flat and back, without storing |
 
 `bound.graph` is the same with both: everything from [Load data](#load-data)
@@ -564,25 +561,23 @@ load wins:
 4. Plain nested objects are merged field by field.
 
 ```ts
-// stored: { id: 'p1', title: 'Post 1', comments: ['c1', 'c2'] }
+// stored: { id: 'p1', title: 'Post 1', comments: ['c1', 'c2'], … }
 
-bound.ingest([{ id: 'p1', comments: [{ id: 'c3', body: 'third' }] }]);
+bound.ingest([{ ...post1, title: 'Post 1, edited', comments: [comment3] }]);
 
-// stored: { id: 'p1', title: 'Post 1', comments: ['c3'] }
-// title:    not in the data, so it stays
-// comments: in the data, so the list is replaced
+// stored: { id: 'p1', title: 'Post 1, edited', comments: ['c3'], … }
+// title:    in the data, so it replaces the stored value
+// comments: in the data, so the list is replaced, not added to
 ```
 
-So a partial response is safe to load: it changes what it carries and leaves
-the rest. To add to a list, use `relationOps.appendIds`. To take an id out of
-a list, load the new list or use `relationOps.removeIds`. To clear a field,
-load `null`.
+Data can leave a field out only where your type marks it optional, as
+`replies` of a comment is. Such a field is kept. To add to a list, use
+`relationOps.appendIds`. To take an id out of a list, load the new list or
+use `relationOps.removeIds`. To clear a field, load `null`; the type of the
+field has to allow it.
 
-`crud.update` and `crud.upsert` follow the same rule.
-
-With a schema of the builder notation the rule is the same, but the call
-above does not compile: see
-[Load a part of an entity](#load-a-part-of-an-entity).
+`crud.update` and `crud.upsert` follow the same rule, and they take a part
+of an entity: see [Load a part of an entity](#load-a-part-of-an-entity).
 
 ## Read in components
 
@@ -847,12 +842,27 @@ graph.relationOps.replaceIds({ ...target, ids: ['c9'] }); // ['c9']
 ```
 
 - An id that is in the list already is not added a second time.
-- Each returns `true` when it was carried out on an existing entity, and
-  `false` when it did nothing: the entity is missing, the field is not a
-  list relation of the schema, or `ids` is empty (`replaceIds` takes an empty
-  list). `true` does not say that an id changed.
+- What each returns is in [What a write answers](#what-a-write-answers).
 - A relation operation never creates an entity, and it does not check that
   the ids you pass exist as entities.
+
+### What a write answers
+
+Whether it was carried out:
+
+| Call | Is carried out when | Answer |
+| --- | --- | --- |
+| `crud.create` | the entity does not exist yet | `true`, otherwise `false` |
+| `crud.update` | the entity exists | `true`, otherwise `false` |
+| `crud.upsert` | always | `{ created: true }` when the entity was new, `{ created: false }` when it existed |
+| `crud.remove` | the entity exists | `true`, otherwise `false` |
+| `appendIds`, `prependIds`, `removeIds` | the entity exists, the field is a list relation of the schema, and `ids` is not empty | `true`, otherwise `false` |
+| `replaceIds` | the entity exists and the field is a list relation of the schema; an empty `ids` empties the list | `true`, otherwise `false` |
+
+- `false` says the call was not carried out. Nothing was written.
+- The answer does not say whether stored data changed. A write equal to what
+  is stored is carried out and answers `true`, and nothing renders again.
+- A call that breaks an input rule throws, see [Errors](#errors).
 
 ### What a write re-renders
 
@@ -877,10 +887,11 @@ Input that cannot be right is not repaired and not ignored. The call throws a
 | an id that is not a string | `ingest`, `normalize`, `crud`, `relationOps` | `Entity "posts": the id must be a string, got number.` |
 | the empty string as an id | same | `Entity "posts": the id must not be an empty string.` |
 | an object without an `id` where the schema says an entity belongs | `ingest`, `normalize` | `Entity "users": the id must be a string, got undefined.` |
-| a bucket the schema does not describe | `ingest.normalized`, `crud`, `relationOps` | `Bucket "drafts": the schema does not describe this bucket.` |
+| a bucket the schema does not describe | `ingestPayload`, `crud`, `relationOps` | `Bucket "drafts": the schema does not describe this bucket.` |
 | an entry of `ids` that is not a string with content | `relationOps` | `Entity "posts": the list "comments" must hold string ids, got number at index 1.` |
-| a list relation that is not a list of string ids | `ingest.normalized`, `crud` | same, or `Entity "posts": the list "comments" must be a list of string ids, got string.` |
-| an entity whose `id` differs from the key it sits under | `ingest.normalized` | `Entity "posts": the id "p8" does not match its key "p9".` |
+| a list relation that is not a list of string ids | `ingestPayload`, `crud` | same, or `Entity "posts": the list "comments" must be a list of string ids, got string.` |
+| an entity whose `id` differs from the key it sits under | `ingestPayload` | `Entity "posts": the id "p8" does not match its key "p9".` |
+| a record whose `id` differs from the id of the call | `crud` | `Entity "posts": the id "p2" of the record does not match the id "p1" of the call.` |
 | a `define` that changes the relations of a schema already in use | `define` | `Bucket "posts": its definition is locked, because the schema is in use (added: "comments"). Define all relations before the schema is first used.` |
 
 - A load is all or nothing: one faulty entity, and nothing of that payload is

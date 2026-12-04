@@ -40,7 +40,7 @@ describe('a write of many entities', () => {
     const size = count(adapter, selectors.sizeAtom('posts'));
     const bucketKeys = count(adapter, selectors.bucketKeysAtom);
 
-    adapter.ingest.normalized({
+    adapter.ingestPayload({
       entities: {
         posts: {
           p1: { id: 'p1', title: 'Post 1', comments: [] },
@@ -70,7 +70,7 @@ describe('a write of many entities', () => {
     const p1 = count(adapter, selectors.entityAtom('posts', 'p1'));
     const p2 = count(adapter, selectors.entityAtom('posts', 'p2'));
 
-    adapter.ingest.normalized({
+    adapter.ingestPayload({
       entities: {
         posts: {
           p1: { id: 'p1', title: 'Post 1 updated' },
@@ -100,7 +100,7 @@ describe('a write of many entities', () => {
     const order = count(adapter, selectors.orderAtom('posts'));
     const size = count(adapter, selectors.sizeAtom('posts'));
 
-    adapter.ingest.normalized({
+    adapter.ingestPayload({
       entities: {
         posts: {
           p1: { id: 'p1', title: 'Post 1 updated' },
