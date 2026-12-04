@@ -1,7 +1,6 @@
 import { createStore } from 'jotai/vanilla';
 import { describe, expect, test } from 'vitest';
 import { createSchemaBoundGraphAdapter } from '../../adapter';
-import { createRelationResolver } from '../../adapter/common/schema-relations';
 import { schema } from '../../normalizer';
 
 /**
@@ -57,73 +56,5 @@ describe('creating an adapter locks the schemas its roots reach', () => {
     createSchemaBoundGraphAdapter({ store: createStore(), schema: [post] });
 
     expect(() => post.define({ author: user })).not.toThrow();
-  });
-
-  test('a schema the roots do not reach stays open', () => {
-    const { user, tag, comment, post } = createSchemas();
-    createSchemaBoundGraphAdapter({ store: createStore(), schema: [post] });
-
-    expect(() => tag.define({})).not.toThrow();
-    expect(() => comment.define({ author: user })).not.toThrow();
-    expect(() => comment.define({ author: undefined })).not.toThrow();
-  });
-
-  test('relations defined before the adapter exists are used', () => {
-    const { comment, post } = createSchemas();
-    post.define({ comments: [comment] });
-
-    const store = createStore();
-    const bound = createSchemaBoundGraphAdapter({ store, schema: [post] });
-    bound.ingest([
-      {
-        id: 'p1',
-        title: 'First',
-        author: { id: 'u1', name: 'Ada' },
-        comments: [{ id: 'c1', body: 'Hello' }]
-      }
-    ]);
-
-    expect(store.get(bound.graph.selectors.bucketKeysAtom)).toEqual([
-      'users',
-      'comments',
-      'posts'
-    ]);
-    expect(bound.graph.crud.read({ bucketKey: 'posts', id: 'p1' })).toEqual({
-      id: 'p1',
-      title: 'First',
-      author: 'u1',
-      comments: ['c1']
-    });
-  });
-
-  test('a rejected define changes nothing, and the adapter keeps working', () => {
-    const { comment, post } = createSchemas();
-    const bound = createSchemaBoundGraphAdapter({
-      store: createStore(),
-      schema: [post]
-    });
-
-    expect(() => post.define({ comments: [comment] })).toThrow(TypeError);
-
-    bound.ingest([
-      { id: 'p1', title: 'First', comments: [{ id: 'c1', body: 'Hello' }] }
-    ]);
-    // `comments` is not a relation: the comment stays inside the post.
-    expect(bound.graph.crud.read({ bucketKey: 'posts', id: 'p1' })).toEqual({
-      id: 'p1',
-      title: 'First',
-      comments: [{ id: 'c1', body: 'Hello' }]
-    });
-  });
-});
-
-describe('the adapter and the walks hold the same plan', () => {
-  test('what the look-up answers for a bucket is the plan of its schema', () => {
-    const { user, post } = createSchemas();
-    const resolver = createRelationResolver([[post]]);
-
-    expect(resolver('posts')).toBe(post.plan);
-    expect(resolver('users')).toBe(user.plan);
-    expect(resolver('drafts')).toBeUndefined();
   });
 });

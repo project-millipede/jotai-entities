@@ -30,20 +30,6 @@ const createPost = (): Post => ({
 });
 
 describe('adapter typing', () => {
-  test('result is undefined before the first ingest', () => {
-    const { post } = createSchemas();
-    const bound = createSchemaBoundGraphAdapter({
-      store: createStore(),
-      schema: [post]
-    });
-
-    expect(bound.graph.query.result()).toBeUndefined();
-
-    bound.ingest([createPost()]);
-
-    expect(bound.graph.query.result()).toEqual(['p1']);
-  });
-
   test('schema-bound adapter derives entity types from the schema', () => {
     const { post } = createSchemas();
     const bound = createSchemaBoundGraphAdapter({

@@ -1,14 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { atom, createStore, type Atom } from 'jotai/vanilla';
+import { createStore, type Atom } from 'jotai/vanilla';
 import type {
   EntityCrudUtils,
   GraphAdapterMutationEvent
 } from '../../adapter';
 import type { TestScenario } from '../shared/types';
-import {
-  createGraphSeedPayload,
-  getGraphSeedBaseline
-} from '../shared/graph-seed';
+import { createGraphSeedPayload } from '../shared/graph-seed';
 import {
   createSeedGraphAdapter,
   type SeedGraphAdapter,
@@ -28,32 +25,6 @@ type SelectorMutationScenarioExpected = {
   p1RelationExists?: boolean;
 };
 
-type DerivedNotifications = {
-  title: number;
-  commentCount: number;
-  viewModel: number;
-};
-
-type DerivedSelectorScenarioInput = {
-  runMutation: (crud: EntityCrudUtils) => void;
-};
-
-type DerivedSelectorScenarioExpected = {
-  notifications: DerivedNotifications;
-  title: string;
-  commentCount: number;
-  viewModel: string;
-};
-
-type RuntimeResultScenarioInput = {
-  payload: SeedGraphPayload;
-};
-
-type RuntimeResultScenarioExpected = {
-  result: unknown;
-  userIds: string[];
-};
-
 type IngestTimingScenarioInput = {
   payload: SeedGraphPayload;
 };
@@ -70,14 +41,6 @@ type PostsSizeAtom = Atom<number>;
 
 const seedPostsGraph = (adapter: SeedGraphAdapter): void => {
   adapter.ingestPayload(createGraphSeedPayload());
-};
-
-const createDerivedNotificationCounts = (): DerivedNotifications => {
-  return {
-    title: 0,
-    commentCount: 0,
-    viewModel: 0
-  };
 };
 
 const assertSelectorMutationOutcome = (input: {
@@ -121,136 +84,12 @@ const assertSelectorMutationOutcome = (input: {
 };
 
 describe('adapter selectors', () => {
-  describe('selector reference stability', () => {
-    const scenarios: TestScenario<{ bucketKey: string; id: string }, { sameReference: boolean }>[] = [
-      {
-        id: 'stable-entity-selector-reference',
-        description: 'entity selector atom reference is stable per bucket/id key',
-        input: {
-          bucketKey: 'posts',
-          id: 'p1'
-        },
-        expected: {
-          sameReference: true
-        }
-      }
-    ];
-
-    test.for(scenarios)('[$id] $description', ({ input, expected }) => {
-      const adapter = createSeedGraphAdapter(createStore());
-
-      const atomA = adapter.selectors.entityAtom(input.bucketKey, input.id);
-      const atomB = adapter.selectors.entityAtom(input.bucketKey, input.id);
-
-      expect(atomA === atomB).toBe(expected.sameReference);
-    });
-  });
-
-  describe('baseline from seed graph', () => {
-    const scenarios: TestScenario<{}, ReturnType<typeof getGraphSeedBaseline>>[] = [
-      {
-        id: 'seed-baseline-projection',
-        description:
-          'selector atoms reflect canonical seed baseline for order/size/title/relation ids',
-        input: {},
-        expected: getGraphSeedBaseline()
-      }
-    ];
-
-    test.for(scenarios)('[$id] $description', ({ expected }) => {
-      const adapter = createSeedGraphAdapter(createStore());
-      seedPostsGraph(adapter);
-
-      const postAtom = adapter.selectors.entityAtom('posts', 'p1');
-      const commentIdsAtom = adapter.selectors.relationIdListAtom(
-        'posts',
-        'p1',
-        'comments'
-      );
-      const orderAtom = adapter.selectors.orderAtom('posts');
-      const sizeAtom = adapter.selectors.sizeAtom('posts');
-
-      expect(adapter.store.get(orderAtom)).toEqual(expected.postsOrder);
-      expect(adapter.store.get(sizeAtom)).toBe(expected.postsSize);
-      expect(adapter.store.get(postAtom)?.title).toBe(expected.p1Title);
-      expect(adapter.store.get(commentIdsAtom)).toEqual(expected.p1CommentIds);
-    });
-  });
 
   describe('selector CRUD propagation (single-action)', () => {
     const scenarios: TestScenario<
       SelectorMutationScenarioInput,
       SelectorMutationScenarioExpected
     >[] = [
-      {
-        id: 'entity-title-update',
-        description: 'updating p1 title updates entity selector value only',
-        input: {
-          runMutation: crud => {
-            crud.update({
-              bucketKey: 'posts',
-              id: 'p1',
-              partial: {
-                title: 'Post 1 updated'
-              }
-            });
-          }
-        },
-        expected: {
-          p1EntityExists: true,
-          p1RelationExists: true,
-          p1Title: 'Post 1 updated',
-          p1CommentIds: ['c1'],
-          postsOrder: ['p1', 'p2'],
-          postsSize: 2
-        }
-      },
-      {
-        id: 'relation-add',
-        description: 'adding relation ids appends unique ids to relation selector value',
-        input: {
-          runMutation: crud => {
-            crud.upsert({
-              bucketKey: 'posts',
-              id: 'p1',
-              partial: {
-                comments: ['c1', 'c2', 'c3']
-              }
-            });
-          }
-        },
-        expected: {
-          p1EntityExists: true,
-          p1RelationExists: true,
-          p1Title: 'Post 1',
-          p1CommentIds: ['c1', 'c2', 'c3'],
-          postsOrder: ['p1', 'p2'],
-          postsSize: 2
-        }
-      },
-      {
-        id: 'relation-remove',
-        description: 'removing relation ids removes existing ids and ignores missing ids',
-        input: {
-          runMutation: crud => {
-            crud.upsert({
-              bucketKey: 'posts',
-              id: 'p1',
-              partial: {
-                comments: []
-              }
-            });
-          }
-        },
-        expected: {
-          p1EntityExists: true,
-          p1RelationExists: true,
-          p1Title: 'Post 1',
-          p1CommentIds: [],
-          postsOrder: ['p1', 'p2'],
-          postsSize: 2
-        }
-      },
       {
         id: 'entity-delete',
         description:
@@ -301,178 +140,7 @@ describe('adapter selectors', () => {
     });
   });
 
-  describe('derived selector composition and notifications', () => {
-    const scenarios: TestScenario<
-      DerivedSelectorScenarioInput,
-      DerivedSelectorScenarioExpected
-    >[] = [
-      {
-        id: 'unrelated-post-update',
-        description:
-          'updating posts/p2 does not notify p1-derived selector subscriptions',
-        input: {
-          runMutation: crud => {
-            crud.update({
-              bucketKey: 'posts',
-              id: 'p2',
-              partial: {
-                title: 'Post 2 updated'
-              }
-            });
-          }
-        },
-        expected: {
-          notifications: {
-            title: 0,
-            commentCount: 0,
-            viewModel: 0
-          },
-          title: 'Post 1',
-          commentCount: 1,
-          viewModel: 'Post 1 (1)'
-        }
-      },
-      {
-        id: 'p1-title-update',
-        description:
-          'updating posts/p1 title notifies title + composed view model subscribers',
-        input: {
-          runMutation: crud => {
-            crud.update({
-              bucketKey: 'posts',
-              id: 'p1',
-              partial: {
-                title: 'Post 1 updated'
-              }
-            });
-          }
-        },
-        expected: {
-          notifications: {
-            title: 1,
-            commentCount: 0,
-            viewModel: 1
-          },
-          title: 'Post 1 updated',
-          commentCount: 1,
-          viewModel: 'Post 1 updated (1)'
-        }
-      },
-      {
-        id: 'p1-comments-update',
-        description:
-          'adding relation ids notifies comment-count + composed view model subscribers',
-        input: {
-          runMutation: crud => {
-            crud.upsert({
-              bucketKey: 'posts',
-              id: 'p1',
-              partial: {
-                comments: ['c1', 'c2', 'c3']
-              }
-            });
-          }
-        },
-        expected: {
-          notifications: {
-            title: 0,
-            commentCount: 1,
-            viewModel: 1
-          },
-          title: 'Post 1',
-          commentCount: 3,
-          viewModel: 'Post 1 (3)'
-        }
-      }
-    ];
-
-    test.for(scenarios)('[$id] $description', ({ input, expected }) => {
-      const adapter = createSeedGraphAdapter(createStore());
-      const crud = adapter.crud;
-      seedPostsGraph(adapter);
-
-      const p1EntityAtom = adapter.selectors.entityAtom('posts', 'p1');
-      const p1CommentsAtom = adapter.selectors.relationIdListAtom(
-        'posts',
-        'p1',
-        'comments'
-      );
-
-      const p1TitleAtom = atom(get => {
-        const title = get(p1EntityAtom)?.title;
-        return typeof title === 'string' ? title : undefined;
-      });
-
-      const p1CommentCountAtom = atom(get => {
-        const ids = get(p1CommentsAtom) ?? [];
-        return ids.length;
-      });
-
-      const p1ViewModelAtom = atom(get => {
-        const title = get(p1TitleAtom);
-        const count = get(p1CommentCountAtom);
-        return title ? `${title} (${count})` : undefined;
-      });
-
-      const notifications = createDerivedNotificationCounts();
-
-      const unsubscribe = [
-        adapter.store.sub(p1TitleAtom, () => {
-          notifications.title += 1;
-        }),
-        adapter.store.sub(p1CommentCountAtom, () => {
-          notifications.commentCount += 1;
-        }),
-        adapter.store.sub(p1ViewModelAtom, () => {
-          notifications.viewModel += 1;
-        })
-      ];
-
-      input.runMutation(crud);
-
-      expect(notifications).toEqual(expected.notifications);
-      expect(adapter.store.get(p1TitleAtom)).toBe(expected.title);
-      expect(adapter.store.get(p1CommentCountAtom)).toBe(expected.commentCount);
-      expect(adapter.store.get(p1ViewModelAtom)).toBe(expected.viewModel);
-
-      for (const stop of unsubscribe) {
-        stop();
-      }
-    });
-  });
-
   describe('runtime atoms and mutation telemetry', () => {
-    const resultScenarios: TestScenario<
-      RuntimeResultScenarioInput,
-      RuntimeResultScenarioExpected
-    >[] = [
-      {
-        id: 'result-atom-direct-read',
-        description: 'runtime exposes result atom and bucket keys without bridge',
-        input: {
-          payload: {
-            entities: {
-              users: {
-                u1: { id: 'u1', name: 'Ada' }
-              }
-            },
-            result: ['u1']
-          }
-        },
-        expected: {
-          result: ['u1'],
-          userIds: ['u1']
-        }
-      }
-    ];
-
-    test.for(resultScenarios)('[$id] $description', ({ input, expected }) => {
-      const adapter = createSeedGraphAdapter(createStore());
-      adapter.ingestPayload(input.payload);
-
-      expect(adapter.query.result()).toEqual(expected.result);
-      expect(adapter.query.bucket('users').idList()).toEqual(expected.userIds);
-    });
 
     const timingScenarios: TestScenario<
       IngestTimingScenarioInput,

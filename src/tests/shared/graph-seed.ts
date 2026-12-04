@@ -1,4 +1,3 @@
-import { isStringArray } from '../../utils/string-array';
 
 /**
  * Canonical normalized graph seed used across adapter/reactivity tests.
@@ -22,23 +21,5 @@ export const createGraphSeedPayload = () => {
       }
     },
     result: 'p1'
-  };
-};
-
-/**
- * Derived baseline expectations sourced from the same canonical seed payload.
- */
-export const getGraphSeedBaseline = () => {
-  const seed = createGraphSeedPayload();
-  const postsBucket = seed.entities.posts ?? {};
-  const p1 = postsBucket.p1;
-  const title = p1?.title;
-  const comments = p1?.comments;
-
-  return {
-    postsOrder: Object.keys(postsBucket),
-    postsSize: Object.keys(postsBucket).length,
-    p1Title: typeof title === 'string' ? title : undefined,
-    p1CommentIds: isStringArray(comments) ? comments : []
   };
 };

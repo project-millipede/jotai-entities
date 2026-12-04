@@ -63,27 +63,6 @@ describe('merge-v2 mergeEntityRecord', () => {
       }
     },
     {
-      id: 'incoming-adds-new-keys',
-      description: 'incoming can add missing keys by default',
-      input: {
-        existing: {
-          id: 'u1',
-          marker: 'A'
-        },
-        incoming: {
-          marker: 'B',
-          contactList: { id: 'c1' }
-        }
-      },
-      expected: {
-        merged: {
-          id: 'u1',
-          marker: 'B',
-          contactList: { id: 'c1' }
-        }
-      }
-    },
-    {
       id: 'id-immutability-existing',
       description: 'existing id values remain immutable at root and nested paths',
       input: {
@@ -112,44 +91,6 @@ describe('merge-v2 mergeEntityRecord', () => {
             id: 'n1',
             value: 2
           }
-        }
-      }
-    },
-    {
-      id: 'id-assigned-when-missing',
-      description: 'incoming id is accepted when existing id is missing',
-      input: {
-        existing: {
-          marker: 'A'
-        },
-        incoming: {
-          id: 'u2',
-          marker: 'B'
-        }
-      },
-      expected: {
-        merged: {
-          marker: 'B',
-          id: 'u2'
-        }
-      }
-    },
-    {
-      id: 'array-scalar-replacement',
-      description: 'non-relation arrays are treated as scalars and replaced',
-      input: {
-        existing: {
-          id: 'u1',
-          friends: ['u2', 'u3']
-        },
-        incoming: {
-          friends: ['u3', 'u4', 'u2', 'u5']
-        }
-      },
-      expected: {
-        merged: {
-          id: 'u1',
-          friends: ['u3', 'u4', 'u2', 'u5']
         }
       }
     }

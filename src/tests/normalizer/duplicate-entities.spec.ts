@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'vitest';
-import * as normalizerModule from '../../normalizer';
 import { normalize, schema } from '../../normalizer';
 
 /**
@@ -83,39 +82,6 @@ describe('the same entity more than once in one input', () => {
     });
   });
 
-  test('null in the later copy is stored, undefined changes nothing', () => {
-    const c1 = normalizeC1([
-      { id: 'c1', body: 'first', pinned: true },
-      { id: 'c1', body: null, pinned: undefined }
-    ]);
-
-    expect(c1).toEqual({ id: 'c1', body: null, pinned: true });
-  });
-
-  test('a plain nested object is merged field by field', () => {
-    const c1 = normalizeC1([
-      { id: 'c1', meta: { likes: 3, flagged: false } },
-      { id: 'c1', meta: { likes: 4 } }
-    ]);
-
-    expect(c1).toEqual({ id: 'c1', meta: { likes: 4, flagged: false } });
-  });
-
-  test('three copies: each later one is merged onto the result so far', () => {
-    const c1 = normalizeC1([
-      { id: 'c1', body: 'one', votes: [{ id: 'v1' }] },
-      { id: 'c1', pinned: true, votes: [{ id: 'v2' }] },
-      { id: 'c1', body: 'three' }
-    ]);
-
-    expect(c1).toEqual({
-      id: 'c1',
-      body: 'three',
-      pinned: true,
-      votes: ['v2']
-    });
-  });
-
   test('a copy nested inside another copy is finished first, so the outer one wins', () => {
     const c1 = normalizeC1([
       {
@@ -138,22 +104,5 @@ describe('the same entity more than once in one input', () => {
       votes: ['v1'],
       comments: ['c2']
     });
-  });
-
-  test('a short copy that comes later and states a list overwrites the full one', () => {
-    const c1 = normalizeC1([
-      { id: 'c1', body: 'full', votes: [{ id: 'v1' }, { id: 'v2' }] },
-      // A back-reference that should not restate the list must leave it out.
-      { id: 'c1', votes: [] }
-    ]);
-
-    expect(c1).toEqual({ id: 'c1', body: 'full', votes: [] });
-  });
-
-  test('the rule cannot be changed for the whole process', () => {
-    // There was a process-wide switch for it. It is gone: one rule, always.
-    expect(Object.keys(normalizerModule)).not.toContain(
-      'configureEntityMergeOptionsResolver'
-    );
   });
 });

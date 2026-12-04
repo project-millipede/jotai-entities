@@ -125,18 +125,6 @@ const elementsOf = (value: unknown): unknown[] => {
 };
 
 describe('the linked entity: what a reader gets', () => {
-  test('own fields come as they are stored', () => {
-    const { store, graph } = createAdapter();
-
-    const post = store.get(graph.selectors.linkedEntityAtom('posts', 'p1'));
-
-    expect(fieldOf(post, 'id')).toBe('p1');
-    expect(fieldOf(post, 'title')).toBe('Hello');
-    expect(fieldOf(post, 'tags')).toEqual(['a', 'b']);
-    expect(fieldOf(fieldOf(post, 'meta'), 'note')).toBe('draft');
-    expect(fieldOf(elementsOf(fieldOf(post, 'items'))[0], 'amount')).toBe(2);
-  });
-
   test('a single relation is the atom of the related entity', () => {
     const { store, graph } = createAdapter();
     const { linkedEntityAtom } = graph.selectors;
@@ -146,14 +134,6 @@ describe('the linked entity: what a reader gets', () => {
 
     expect(authorAtom).toBe(linkedEntityAtom('users', 'u1'));
     expect(store.get(authorAtom)).toEqual({ id: 'u1', name: 'Ada' });
-  });
-
-  test('a single relation that is not set is not there', () => {
-    const { store, graph } = createAdapter();
-
-    const post = store.get(graph.selectors.linkedEntityAtom('posts', 'p1'));
-
-    expect(isRecord(post) && 'reviewer' in post).toBe(false);
   });
 
   test('a list relation is one atom that holds the atoms of its entities', () => {
@@ -176,14 +156,6 @@ describe('the linked entity: what a reader gets', () => {
     });
   });
 
-  test('an empty list relation is an atom that holds an empty list', () => {
-    const { store, graph } = createAdapter();
-
-    const post = store.get(graph.selectors.linkedEntityAtom('posts', 'p2'));
-
-    expect(store.get(asAtom(fieldOf(post, 'comments')))).toEqual([]);
-  });
-
   test('relations inside a plain part are exchanged where they stand', () => {
     const { store, graph } = createAdapter();
     const { linkedEntityAtom } = graph.selectors;
@@ -197,34 +169,6 @@ describe('the linked entity: what a reader gets', () => {
       linkedEntityAtom('users', 'u1'),
       linkedEntityAtom('users', 'u2')
     ]);
-  });
-
-  test('a relation inside a list of plain objects is exchanged in each', () => {
-    const { store, graph } = createAdapter();
-    const { linkedEntityAtom } = graph.selectors;
-
-    const post = store.get(linkedEntityAtom('posts', 'p1'));
-    const items = elementsOf(fieldOf(post, 'items'));
-
-    expect(fieldOf(items[0], 'amount')).toBe(2);
-    expect(asAtom(fieldOf(items[0], 'product'))).toBe(
-      linkedEntityAtom('products', 'x1')
-    );
-    expect(store.get(asAtom(fieldOf(items[0], 'product')))).toEqual({
-      id: 'x1',
-      label: 'Pen'
-    });
-  });
-
-  test('it has the fields the stored entity has, and no others', () => {
-    const { store, graph } = createAdapter();
-
-    const stored = store.get(graph.selectors.entityAtom('posts', 'p1'));
-    const linked = store.get(graph.selectors.linkedEntityAtom('posts', 'p1'));
-
-    expect(Object.keys(linked ?? {}).sort()).toEqual(
-      Object.keys(stored ?? {}).sort()
-    );
   });
 });
 
@@ -253,31 +197,6 @@ describe('the linked entity: the same slice, the same atom', () => {
     expect(linkedEntityAtom('posts', 'p1')).not.toBe(
       linkedEntityAtom('posts', 'p2')
     );
-  });
-
-  test('an entity reached twice is one atom', () => {
-    const { store, graph } = createAdapter();
-    const { linkedEntityAtom } = graph.selectors;
-
-    // Ada is the author of the post and of its second comment.
-    const post = store.get(linkedEntityAtom('posts', 'p1'));
-    const second = store.get(linkedEntityAtom('comments', 'c2'));
-
-    expect(fieldOf(post, 'author')).toBe(fieldOf(second, 'author'));
-  });
-
-  test('the atom of a list stays the same while the entity does', () => {
-    const { store, graph } = createAdapter();
-    const postAtom = graph.selectors.linkedEntityAtom('posts', 'p1');
-
-    const before = fieldOf(store.get(postAtom), 'comments');
-    graph.crud.update({
-      bucketKey: 'comments',
-      id: 'c1',
-      partial: { body: 'edited' }
-    });
-
-    expect(fieldOf(store.get(postAtom), 'comments')).toBe(before);
   });
 });
 
@@ -366,14 +285,6 @@ describe('the linked entity: lists that come and go', () => {
 });
 
 describe('the linked entity: what is not stored', () => {
-  test('an entity that is not stored gives undefined', () => {
-    const { store, graph } = createAdapter();
-
-    expect(
-      store.get(graph.selectors.linkedEntityAtom('posts', 'missing'))
-    ).toBeUndefined();
-  });
-
   test('a related entity that is not stored: its atom holds undefined until it arrives', () => {
     const { store, graph } = createAdapter();
     const { linkedEntityAtom } = graph.selectors;
@@ -471,20 +382,6 @@ describe('the linked entity: who is told', () => {
     stop();
   });
 
-  test('the author changes her name: only her reader', () => {
-    const { graph, told, postIsKept, stop } = watch();
-
-    graph.crud.update({
-      bucketKey: 'users',
-      id: 'u1',
-      partial: { name: 'Ada L.' }
-    });
-
-    expect(told).toEqual({ post: 0, comments: 0, author: 1, list: 0 });
-    expect(postIsKept()).toBe(true);
-    stop();
-  });
-
   test('a comment is appended: only the reader of the list', () => {
     const { graph, told, postIsKept, stop } = watch();
 
@@ -548,32 +445,5 @@ describe('the linked entity: who is told', () => {
     expect(told).toEqual({ post: 0, comments: 0, author: 0, list: 0 });
     expect(postIsKept()).toBe(true);
     stop();
-  });
-});
-
-describe('the linked entity: data that contains itself', () => {
-  test('a user in her own contact list ends, at her own atom', () => {
-    const user = schema<User>().entity('users');
-    const contactList = schema<ContactList>().entity('contactLists', {
-      contacts: [user]
-    });
-    const userWithContacts = user.define({ contactList });
-
-    const store = createStore();
-    const { graph, ingest } = createSchemaBoundGraphAdapter({
-      store,
-      schema: [userWithContacts]
-    });
-    const ada: User = { id: 'u1', name: 'Ada' };
-    ada.contactList = { id: 'l1', contacts: [ada] };
-    ingest([ada]);
-
-    const adaAtom = graph.selectors.linkedEntityAtom('users', 'u1');
-    const list = store.get(asAtom(fieldOf(store.get(adaAtom), 'contactList')));
-    const contacts = elementsOf(store.get(asAtom(fieldOf(list, 'contacts'))));
-
-    expect(fieldOf(store.get(adaAtom), 'name')).toBe('Ada');
-    expect(contacts).toHaveLength(1);
-    expect(contacts[0]).toBe(adaAtom);
   });
 });

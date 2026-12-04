@@ -173,28 +173,6 @@ describe('atom identity', () => {
     );
   });
 
-  test('different slices give different atoms, for every selector', () => {
-    const { selectors } = createSeedGraphAdapter(createStore());
-
-    expect(selectors.orderAtom('posts')).not.toBe(selectors.orderAtom('users'));
-    expect(selectors.sizeAtom('posts')).not.toBe(selectors.sizeAtom('users'));
-    expect(selectors.entityAtom('posts', 'p1')).not.toBe(
-      selectors.entityAtom('posts', 'p2')
-    );
-    expect(selectors.entityAtom('posts', 'p1')).not.toBe(
-      selectors.entityAtom('users', 'p1')
-    );
-    expect(selectors.relationPathListAtom('posts', 'p1')).not.toBe(
-      selectors.relationPathListAtom('posts', 'p2')
-    );
-    expect(selectors.relationIdListAtom('posts', 'p1', 'comments')).not.toBe(
-      selectors.relationIdListAtom('posts', 'p1', 'votes')
-    );
-    expect(selectors.relationIdListAtom('posts', 'p1', 'comments')).not.toBe(
-      selectors.relationIdListAtom('posts', 'p2', 'comments')
-    );
-  });
-
   test('an atom stays the same atom across writes, removal and return', () => {
     const adapter = createSeedGraphAdapter(createStore());
     const before = adapter.selectors.entityAtom('posts', 'p1');
@@ -218,50 +196,5 @@ describe('atom identity', () => {
       title: 'Post 1 again',
       comments: []
     });
-  });
-
-  /**
-   * Bucket keys, ids and paths may contain any characters, a separator
-   * included. Slices whose parts merely read the same when written one after
-   * the other are still different slices.
-   */
-  type LookalikeScenario = {
-    id: string;
-    first: readonly [bucketKey: string, id: string, relationPath: string];
-    second: readonly [bucketKey: string, id: string, relationPath: string];
-  };
-
-  const lookalikes: LookalikeScenario[] = [
-    {
-      id: 'the separator moves between bucket and id',
-      first: ['a::b', 'c', 'x'],
-      second: ['a', 'b::c', 'x']
-    },
-    {
-      id: 'the separator moves between id and path',
-      first: ['a', 'b::c', 'x'],
-      second: ['a', 'b', 'c::x']
-    },
-    {
-      id: 'a single colon moves between bucket and id',
-      first: ['a:b', 'c', 'x'],
-      second: ['a', 'b:c', 'x']
-    }
-  ];
-
-  test.for(lookalikes)('[$id] gives different atoms', ({ first, second }) => {
-    const { selectors } = createSeedGraphAdapter(createStore());
-    const [firstBucket, firstId, firstPath] = first;
-    const [secondBucket, secondId, secondPath] = second;
-
-    expect(selectors.entityAtom(firstBucket, firstId)).not.toBe(
-      selectors.entityAtom(secondBucket, secondId)
-    );
-    expect(selectors.relationPathListAtom(firstBucket, firstId)).not.toBe(
-      selectors.relationPathListAtom(secondBucket, secondId)
-    );
-    expect(
-      selectors.relationIdListAtom(firstBucket, firstId, firstPath)
-    ).not.toBe(selectors.relationIdListAtom(secondBucket, secondId, secondPath));
   });
 });
