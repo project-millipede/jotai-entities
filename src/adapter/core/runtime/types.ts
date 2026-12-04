@@ -10,7 +10,8 @@ import type {
   AdapterStore,
   BucketKey,
   DeleteEntityPatch,
-  EntityMergePatch
+  EntityMergePatch,
+  EntityRecord
 } from '../../common/types';
 import type { IngestPayloadFn } from './api/ingest';
 import type {
@@ -101,6 +102,39 @@ type IsListRelationPathFn = (bucketKey: string, relationPath: string) => boolean
 type AssertEntityRefFn = (bucketKey: string, id: unknown) => void;
 
 /**
+ * Checks the record a CRUD write was called with, and throws a `TypeError`
+ * when it breaks an input rule.
+ *
+ * 1. The id of the record is checked first, by `assertRecordId`: a record
+ *    carries the id of the call, or none.
+ * 2. The declared list relations are checked by `assertDeclaredLists`: each
+ *    is a list of string ids, or absent.
+ * 3. It is called right after `AssertEntityRefFn`, before the entry point
+ *    reads or writes anything. So a record that breaks a rule throws also
+ *    where the call would otherwise answer `false`.
+ *
+ * @param bucketKey - The bucket the call names.
+ * @param id - The id the call names.
+ * @param record - The record the call hands in.
+ * @returns Nothing.
+ *
+ * @example
+ * // The schema declares 'comments' as a list relation of posts.
+ * assertEntityRecord('posts', 'p1', { title: 'Hello' });   // passes
+ * assertEntityRecord('posts', 'p1', { id: 'p2' });
+ * // TypeError: Entity "posts": the id "p2" of the record does not match the
+ * // id "p1" of the call.
+ * assertEntityRecord('posts', 'p1', { comments: 'c1' });
+ * // TypeError: Entity "posts": the list "comments" must be a list of string
+ * // ids, got string.
+ */
+type AssertEntityRecordFn = (
+  bucketKey: string,
+  id: string,
+  record: EntityRecord
+) => void;
+
+/**
  * A graph adapter handle together with the ingest entry point.
  * Internal: the adapters of a schema hand the entry point out under the
  * payload type of their schema.
@@ -130,5 +164,6 @@ export type {
   BuildGraphRuntimeInput,
   GraphAdapterWithIngest,
   IsListRelationPathFn,
-  AssertEntityRefFn
+  AssertEntityRefFn,
+  AssertEntityRecordFn
 };

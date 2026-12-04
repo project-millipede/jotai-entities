@@ -7,7 +7,11 @@
 
 import { createAdapterRegistry } from '../../common/atom-graph-registry';
 import { getValueAtPath } from '../../common/entity-store';
-import { assertKnownBucket } from '../../common/input-rules';
+import {
+  assertDeclaredLists,
+  assertKnownBucket,
+  assertRecordId
+} from '../../common/input-rules';
 import { createJotaiGraphStore } from '../../common/jotai-graph-store';
 import type { GraphWriteContext } from '../../common/normalizer-core-adapter';
 import { declaredListRelationPaths } from '../../common/schema-relations';
@@ -28,6 +32,7 @@ import {
   buildDebug
 } from './api';
 import type {
+  AssertEntityRecordFn,
   AssertEntityRefFn,
   ReadEntityFn,
   ReadRelationIdsFn,
@@ -199,10 +204,22 @@ export function buildGraphAdapterWithIngest<
     assertEntityId(bucketKey, id);
   };
 
+  // The check every CRUD write runs on its record, right after
+  // `assertEntityRef`.
+  const assertEntityRecord: AssertEntityRecordFn = (bucketKey, id, record) => {
+    assertRecordId(bucketKey, id, record);
+    assertDeclaredLists(
+      bucketKey,
+      record,
+      declaredListRelationPaths(input.relationResolver, bucketKey)
+    );
+  };
+
   const crud = buildCrud({
     readEntity,
     writePrimitives,
-    assertEntityRef
+    assertEntityRef,
+    assertEntityRecord
   });
 
   const query = buildQuery({

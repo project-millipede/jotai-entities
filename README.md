@@ -891,6 +891,7 @@ Input that cannot be right is not repaired and not ignored. The call throws a
 | an entry of `ids` that is not a string with content | `relationOps` | `Entity "posts": the list "comments" must hold string ids, got number at index 1.` |
 | a list relation that is not a list of string ids | `ingestPayload`, `crud` | same, or `Entity "posts": the list "comments" must be a list of string ids, got string.` |
 | an entity whose `id` differs from the key it sits under | `ingestPayload` | `Entity "posts": the id "p8" does not match its key "p9".` |
+| a record whose `id` differs from the id of the call | `crud` | `Entity "posts": the id "p2" of the record does not match the id "p1" of the call.` |
 | a `define` that changes the relations of a schema already in use | `define` | `Bucket "posts": its definition is locked, because the schema is in use (added: "comments"). Define all relations before the schema is first used.` |
 
 - A load is all or nothing: one faulty entity, and nothing of that payload is

@@ -121,44 +121,31 @@ export type EntityCrudUtils<
 };
 
 /**
- * Makes sure the record written by `crud` carries the id of the call, and
- * no other.
+ * The record a `crud` write stores: the record of the call, carrying the id
+ * of the call.
  *
- * 1. A record whose `id` differs from the id of the call is rejected. The
- *    id of an entity cannot be changed by writing to it.
- * 2. A record without an `id` gets the id of the call. The caller does not
+ * 1. A record without an `id` gets the id of the call. The caller does not
  *    have to repeat it inside the record.
- * 3. A record that already carries the right `id` is passed on as it is,
- *    the same object.
+ * 2. A record that already carries the id is passed on as it is, the same
+ *    object.
+ * 3. The record is not checked here. The entry point has checked that it
+ *    carries no other id (`assertRecordId`) before it calls a write.
  *
  * @param id The id of the call (`input.id`).
  * @param input The record passed to `create`, `update` or `upsert`.
- * @param operation The name of the operation, used in the message only.
  * @returns The record, carrying `id`.
- * @throws {Error} When the record carries another id.
  *
  * @example
- * ensureIdImmutability('p1', { title: 'Hello' }, 'update');
+ * ensureIdImmutability('p1', { title: 'Hello' });
  * // { title: 'Hello', id: 'p1' }
- * ensureIdImmutability('p1', { id: 'p1', title: 'Hello' }, 'update');
+ * ensureIdImmutability('p1', { id: 'p1', title: 'Hello' });
  * // the same object
- * ensureIdImmutability('p1', { id: 'p2' }, 'update');
- * // Error: update: id mismatch. Expected 'p1', received 'p2'.
  */
 const ensureIdImmutability = <TEntity extends EntityRecord>(
   id: string,
-  input: Partial<TEntity> & EntityRecord,
-  operation: string
+  input: Partial<TEntity> & EntityRecord
 ): Partial<TEntity> & EntityRecord => {
-  const candidateId = input.id;
-
-  if (candidateId !== undefined && candidateId !== id) {
-    throw new Error(
-      `${operation}: id mismatch. Expected '${id}', received '${String(candidateId)}'.`
-    );
-  }
-
-  if (candidateId === id) {
+  if (input.id === id) {
     return input;
   }
 
@@ -182,7 +169,7 @@ export const createCrudUtils = <TBuckets extends EntityBucketMap>(
       writeAccess.applyEntityMergePatch({
         bucketKey: input.bucketKey,
         id: input.id,
-        partial: ensureIdImmutability(input.id, input.entity, 'create')
+        partial: ensureIdImmutability(input.id, input.entity)
       });
 
       return true;
@@ -201,7 +188,7 @@ export const createCrudUtils = <TBuckets extends EntityBucketMap>(
       writeAccess.applyEntityMergePatch({
         bucketKey: input.bucketKey,
         id: input.id,
-        partial: ensureIdImmutability(input.id, input.partial, 'update')
+        partial: ensureIdImmutability(input.id, input.partial)
       });
 
       return true;
@@ -213,7 +200,7 @@ export const createCrudUtils = <TBuckets extends EntityBucketMap>(
       writeAccess.applyEntityMergePatch({
         bucketKey: input.bucketKey,
         id: input.id,
-        partial: ensureIdImmutability(input.id, input.partial, 'upsert')
+        partial: ensureIdImmutability(input.id, input.partial)
       });
 
       return { created };
