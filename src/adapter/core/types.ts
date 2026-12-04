@@ -236,37 +236,49 @@ export type GraphRelationIdsWriteInput<
   ids: readonly string[];
 };
 
+/**
+ * The writes on the list relations of one entity.
+ *
+ * What each answers follows the rule of `crud` (see `EntityCrudUtils`):
+ * whether it was carried out.
+ *
+ * | Call                                   | Is carried out when            |
+ * | -------------------------------------- | ------------------------------ |
+ * | `appendIds`, `prependIds`, `removeIds` | the entity exists, the field   |
+ * |                                        | is a list relation of the      |
+ * |                                        | schema, and `ids` is not empty |
+ * | `replaceIds`                           | the entity exists and the      |
+ * |                                        | field is a list relation of    |
+ * |                                        | the schema                     |
+ *
+ * 1. Each answers `true` when it was carried out, otherwise `false`.
+ * 2. `true` does not say that the list changed: appending an id the list
+ *    holds is carried out, and the list keeps its reference.
+ * 3. `replaceIds` with an empty `ids` empties the list.
+ */
 export type GraphRelationOpsApi<
   TBuckets extends GraphBucketMap = GraphBucketMap
 > = {
   /**
    * Append new unique ids to a relation id list.
-   * Returns `true` only when operation was executed against an existing target entity.
-   * Returns `false` for missing target entity or empty `ids`.
    */
   appendIds: <K extends GraphBucketKey<TBuckets>>(
     input: GraphRelationIdsWriteInput<TBuckets, K>
   ) => boolean;
   /**
    * Prepend unique ids while preserving deterministic order.
-   * Returns `true` only when operation was executed against an existing target entity.
-   * Returns `false` for missing target entity or empty `ids`.
    */
   prependIds: <K extends GraphBucketKey<TBuckets>>(
     input: GraphRelationIdsWriteInput<TBuckets, K>
   ) => boolean;
   /**
    * Remove ids from a relation id list.
-   * Returns `true` only when operation was executed against an existing target entity.
-   * Returns `false` for missing target entity or empty `ids`.
    */
   removeIds: <K extends GraphBucketKey<TBuckets>>(
     input: GraphRelationIdsWriteInput<TBuckets, K>
   ) => boolean;
   /**
    * Replace full relation id list.
-   * Returns `true` only when operation was executed against an existing target entity.
-   * Returns `false` for missing target entity.
    */
   replaceIds: <K extends GraphBucketKey<TBuckets>>(
     input: GraphRelationIdsWriteInput<TBuckets, K>

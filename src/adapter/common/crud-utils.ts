@@ -65,6 +65,33 @@ type CrudWriteAccess<TBuckets extends EntityBucketMap> = {
   ) => boolean;
 };
 
+/**
+ * The writes on single entities, and `read`.
+ *
+ * What a write answers is whether it was carried out:
+ *
+ * | Call     | Is carried out when       | Answer                         |
+ * | -------- | ------------------------- | ------------------------------ |
+ * | `create` | the entity does not exist | `true`, otherwise `false`      |
+ * | `update` | the entity exists         | `true`, otherwise `false`      |
+ * | `upsert` | always                    | `{ created }`: was it new      |
+ * | `remove` | the entity exists         | `true`, otherwise `false`      |
+ *
+ * 1. `false` says the call was not carried out. Nothing was written.
+ * 2. The answer does not say whether stored data changed. A write equal to
+ *    what is stored is carried out and answers `true`; the entity keeps its
+ *    reference and its atoms notify nobody.
+ * 3. A call that breaks an input rule throws. It does not answer `false`.
+ *
+ * @example
+ * // stored: posts/p1 = { id: 'p1', title: 'Hello' }
+ * crud.update({ bucketKey: 'posts', id: 'p1', partial: { title: 'Hello' } });
+ * // => true: carried out, and nothing changed
+ * crud.update({ bucketKey: 'posts', id: 'p9', partial: { title: 'Hello' } });
+ * // => false: posts/p9 does not exist
+ * crud.upsert({ bucketKey: 'posts', id: 'p9', partial: { title: 'New' } });
+ * // => { created: true }
+ */
 export type EntityCrudUtils<
   TBuckets extends EntityBucketMap = EntityBucketMap
 > = {

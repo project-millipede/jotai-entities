@@ -842,12 +842,27 @@ graph.relationOps.replaceIds({ ...target, ids: ['c9'] }); // ['c9']
 ```
 
 - An id that is in the list already is not added a second time.
-- Each returns `true` when it was carried out on an existing entity, and
-  `false` when it did nothing: the entity is missing, the field is not a
-  list relation of the schema, or `ids` is empty (`replaceIds` takes an empty
-  list). `true` does not say that an id changed.
+- What each returns is in [What a write answers](#what-a-write-answers).
 - A relation operation never creates an entity, and it does not check that
   the ids you pass exist as entities.
+
+### What a write answers
+
+Whether it was carried out:
+
+| Call | Is carried out when | Answer |
+| --- | --- | --- |
+| `crud.create` | the entity does not exist yet | `true`, otherwise `false` |
+| `crud.update` | the entity exists | `true`, otherwise `false` |
+| `crud.upsert` | always | `{ created: true }` when the entity was new, `{ created: false }` when it existed |
+| `crud.remove` | the entity exists | `true`, otherwise `false` |
+| `appendIds`, `prependIds`, `removeIds` | the entity exists, the field is a list relation of the schema, and `ids` is not empty | `true`, otherwise `false` |
+| `replaceIds` | the entity exists and the field is a list relation of the schema; an empty `ids` empties the list | `true`, otherwise `false` |
+
+- `false` says the call was not carried out. Nothing was written.
+- The answer does not say whether stored data changed. A write equal to what
+  is stored is carried out and answers `true`, and nothing renders again.
+- A call that breaks an input rule throws, see [Errors](#errors).
 
 ### What a write re-renders
 
