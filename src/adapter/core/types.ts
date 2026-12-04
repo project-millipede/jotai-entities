@@ -5,10 +5,8 @@ import type {
   AdapterStore,
   BucketKey,
   BucketRelationPath,
-  DeleteEntityPatch,
   EntityBucketMap,
   EntityFieldsOf,
-  EntityMergePatch,
   LinkedEntityOf
 } from '../common/types';
 import type { EntityCrudUtils } from '../common/crud-utils';
@@ -426,19 +424,3 @@ export type GraphRelationOpsPatch<
         ids: readonly string[];
       }
   );
-
-export type GraphRelationOpsPatchByDiff<
-  TBuckets extends GraphBucketMap = GraphBucketMap,
-  K extends GraphBucketKey<TBuckets> = GraphBucketKey<TBuckets>
-> = GraphRelationIdsInput<TBuckets, K> & {
-  add?: readonly string[];
-  remove?: readonly string[];
-};
-export type GraphDeleteEntityPatch<
-  TBuckets extends GraphBucketMap = GraphBucketMap,
-  K extends GraphBucketKey<TBuckets> = GraphBucketKey<TBuckets>
-> = DeleteEntityPatch<TBuckets, K>;
-export type GraphEntityMergePatch<
-  TBuckets extends GraphBucketMap = GraphBucketMap,
-  K extends GraphBucketKey<TBuckets> = GraphBucketKey<TBuckets>
-> = EntityMergePatch<TBuckets, K>;

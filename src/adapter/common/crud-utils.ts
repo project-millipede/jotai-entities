@@ -1,6 +1,5 @@
 import type {
   BucketKey,
-  BucketRelationPath,
   DeleteEntityPatch,
   EntityBucketMap,
   EntityMergePatch,
@@ -40,14 +39,6 @@ export type CrudDeleteInput<
   TBuckets extends EntityBucketMap,
   K extends BucketKey<TBuckets> = BucketKey<TBuckets>
 > = DeleteEntityPatch<TBuckets, K>;
-
-export type CrudRelationInput<
-  TBuckets extends EntityBucketMap,
-  K extends BucketKey<TBuckets> = BucketKey<TBuckets>
-> = CrudEntityRef<TBuckets, K> & {
-  relationPath: BucketRelationPath<TBuckets, K>;
-  ids: readonly string[];
-};
 
 type CrudReadAccess<TBuckets extends EntityBucketMap> = {
   getEntity: <K extends BucketKey<TBuckets>>(
