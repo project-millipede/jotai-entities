@@ -182,26 +182,6 @@ export type CrudCreateInput<
 }[K];
 
 /**
- * What `crud.update` is called with: the bucket, the id of a stored entity,
- * and a part of it.
- *
- * 1. Any field may be left out. The fields of the call are written over
- *    the stored ones, and a list is replaced as a whole.
- * 2. Where no entity is stored under the id, it writes nothing and answers
- *    `false`.
- *
- * The top of this file compares `create`, `upsert` and `update`.
- */
-export type CrudUpdateInput<
-  TBuckets extends EntityBucketMap,
-  K extends BucketKey<TBuckets> = BucketKey<TBuckets>
-> = {
-  [Bucket in K]: CrudEntityRef<TBuckets, Bucket> & {
-    partial: Partial<TBuckets[Bucket]>;
-  };
-}[K];
-
-/**
  * What `crud.upsert` is called with: the bucket, the id of the entity, and
  * the entity, whole (`WholeEntity`).
  *
@@ -219,6 +199,26 @@ export type CrudUpsertInput<
 > = {
   [Bucket in K]: CrudEntityRef<TBuckets, Bucket> & {
     partial: WholeEntity<TBuckets, Bucket>;
+  };
+}[K];
+
+/**
+ * What `crud.update` is called with: the bucket, the id of a stored entity,
+ * and a part of it.
+ *
+ * 1. Any field may be left out. The fields of the call are written over
+ *    the stored ones, and a list is replaced as a whole.
+ * 2. Where no entity is stored under the id, it writes nothing and answers
+ *    `false`.
+ *
+ * The top of this file compares `create`, `upsert` and `update`.
+ */
+export type CrudUpdateInput<
+  TBuckets extends EntityBucketMap,
+  K extends BucketKey<TBuckets> = BucketKey<TBuckets>
+> = {
+  [Bucket in K]: CrudEntityRef<TBuckets, Bucket> & {
+    partial: Partial<TBuckets[Bucket]>;
   };
 }[K];
 
