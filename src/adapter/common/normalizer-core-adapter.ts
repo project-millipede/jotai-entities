@@ -13,7 +13,6 @@ import {
 } from './schema-relations';
 import type { EntityLists, EntityWrite, GraphStore } from './store-port';
 import type {
-  AdapterOptions,
   DeleteEntityPatch,
   EntityMergePatch,
   EntityRecord,
@@ -123,19 +122,16 @@ const resolveRelationIdsAfterPatch = (
  *
  * 1. `store`: where the data is kept, reached through the store port only.
  * 2. `relationResolver`: what the bound schema declares as relations.
- * 3. `options`: the caller's adapter options, such as `onDeleteCascade`.
  *
  * @example
  * const context: GraphWriteContext = {
  *   store: createJotaiGraphStore(jotaiStore, registry),
- *   relationResolver: createRelationResolver([postSchema]),
- *   options: undefined
+ *   relationResolver: createRelationResolver([postSchema])
  * };
  */
 export type GraphWriteContext = {
   store: GraphStore;
   relationResolver: RelationResolver;
-  options: AdapterOptions | undefined;
 };
 
 /**
@@ -315,7 +311,7 @@ const prepareEntityWrite = (
  *    nobody reading the result is notified. When `entities` is not an
  *    object, nothing is stored, the result included.
  *
- * @param context - The store port, the schema's relations and the options.
+ * @param context - The store port and the schema's relations.
  * @param payload - The normalized payload: `entities` by bucket key and id,
  *   and the `result`.
  * @returns Nothing.
@@ -432,7 +428,7 @@ export const ingestNormalizedPayload = (
  * 6. The bucket key and the id of the patch are not checked here. The entry
  *    points check them before they call this (`AssertEntityRefFn`).
  *
- * @param context - The store port, the schema's relations and the options.
+ * @param context - The store port and the schema's relations.
  * @param patch - The bucket key and id of the entity, and the partial record
  *   to merge in.
  * @returns `true` when a slice of the entity changed, `false` when every
@@ -518,7 +514,7 @@ export const applyEntityMergePatch = (
  * 6. An entity that is not stored yet is created with `{ id }` as its
  *    fields.
  *
- * @param context - The store port, the schema's relations and the options.
+ * @param context - The store port and the schema's relations.
  * @param patch - The bucket key and id of the entity, the path of the list,
  *   and what to do with it: a `kind` with `ids`, or `add` and `remove`.
  * @returns `true` when the list was changed, started to be kept, or the
@@ -608,40 +604,29 @@ export const applyRelationOps = (
 };
 
 /**
- * Removes one entity and, when asked to, tells the caller's cascade hook.
+ * Removes one entity.
  *
  * 1. The removal is the store port's `removeEntity`: the record and its lists
  *    go, and the id leaves its bucket's order.
- * 2. `options.onDeleteCascade` is called only when all three hold: an entity
- *    was really removed, the patch sets `cascade`, and the hook is given.
- * 3. Nothing else is deleted here. What a cascade removes is decided by the
- *    hook.
+ * 2. Nothing else is deleted. What belonged to the entity is removed by the
+ *    caller.
  *
- * @param context - The store port, the schema's relations and the options.
- * @param patch - The bucket key and id of the entity, and whether the cascade
- *   hook is to be told.
+ * @param context - The store port and the schema's relations.
+ * @param patch - The bucket key and id of the entity.
  * @returns `true` when an entity was removed, `false` when there was none.
  *
  * @example
- * // stored: posts/p1; options.onDeleteCascade is given.
- * deleteEntityPatch(context, { bucketKey: 'posts', id: 'p1', cascade: true });
- * // => true, and the hook is called with { bucketKey: 'posts', id: 'p1' }
- * deleteEntityPatch(context, { bucketKey: 'posts', id: 'p1', cascade: true });
- * // => false, already gone; the hook is not called again
+ * // stored: posts/p1
+ * deleteEntityPatch(context, { bucketKey: 'posts', id: 'p1' });
+ * // => true
+ * deleteEntityPatch(context, { bucketKey: 'posts', id: 'p1' });
+ * // => false, already gone
  */
 export const deleteEntityPatch = (
   context: GraphWriteContext,
   patch: DeleteEntityPatch
 ): boolean => {
-  const { store, options } = context;
-  const deleted = store.removeEntity(patch.bucketKey, patch.id);
+  const { store } = context;
 
-  if (deleted && patch.cascade && options?.onDeleteCascade) {
-    options.onDeleteCascade({
-      bucketKey: patch.bucketKey,
-      id: patch.id
-    });
-  }
-
-  return deleted;
+  return store.removeEntity(patch.bucketKey, patch.id);
 };

@@ -59,8 +59,8 @@ import type {
  * What it builds, in the order of the body:
  *
  * 1. The Jotai side: a registry, and the store port on top of it.
- * 2. The write context: that port, the schema's relations and the options.
- *    It is all the write rules get.
+ * 2. The write context: that port and the schema's relations. It is all the
+ *    write rules get.
  * 3. The read side: the selectors, built on the registry.
  * 4. The write primitives and the ingest entry point, built on the write
  *    context.
@@ -87,12 +87,11 @@ function buildGraphRuntime({
   relationResolver
 }: BuildGraphRuntimeInput): BuildGraphRuntimeOutput {
   // The Jotai side: where values are kept. The write rules reach it only as
-  // a store port; the schema and the options stay with the rules.
+  // a store port; the schema stays with the rules.
   const registry = createAdapterRegistry();
   const writeContext: GraphWriteContext = {
     store: createJotaiGraphStore(store, registry),
-    relationResolver,
-    options
+    relationResolver
   };
 
   const isListRelationPath: IsListRelationPathFn = (bucketKey, relationPath) => {

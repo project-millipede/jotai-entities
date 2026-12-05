@@ -26,8 +26,8 @@ import type { GraphAdapterWritePrimitives } from './types';
  *    event then carries `changed: false` or `deleted: false`.
  *
  * @param input - What the primitives are built from.
- * @param input.writeContext - The store port, the schema's relations and the
- *   options, handed to every write rule.
+ * @param input.writeContext - The store port and the schema's relations,
+ *   handed to every write rule.
  * @param input.emitMutation - Called once per write with its mutation event.
  * @returns `applyEntityMergePatch`, `applyRelationOps` and `deleteEntity`.
  *

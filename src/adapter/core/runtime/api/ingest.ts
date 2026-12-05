@@ -43,8 +43,8 @@ type IngestPayloadFn<TResult = unknown> = <TPayload extends IngestPayload>(
  *    It is emitted for every ingest, also when nothing changed.
  *
  * @param input - What the entry point is built from.
- * @param input.writeContext - The store port, the schema's relations and the
- *   options, handed to the ingest rule.
+ * @param input.writeContext - The store port and the schema's relations,
+ *   handed to the ingest rule.
  * @param input.emitMutation - Called once per ingest with its event.
  * @param input.resultAtom - The atom of the adapter's result, handed back
  *   with every payload.

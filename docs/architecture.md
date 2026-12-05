@@ -62,7 +62,6 @@ context, and work through it:
 type GraphWriteContext = {
   store: GraphStore; // the port
   relationResolver; // the plan of a bucket, from the schema
-  options;
 };
 ```
 

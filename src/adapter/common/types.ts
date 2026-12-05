@@ -538,7 +538,6 @@ export type DeleteEntityPatch<
 > = {
   bucketKey: K;
   id: string;
-  cascade?: boolean;
 };
 
 export const ADAPTER_MUTATION_KIND = {
@@ -594,5 +593,4 @@ export type AdapterMutationEvent =
 
 export type AdapterOptions = {
   onMutation?: (event: AdapterMutationEvent) => void;
-  onDeleteCascade?: (input: { bucketKey: string; id: string }) => void;
 };
