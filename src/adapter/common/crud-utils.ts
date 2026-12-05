@@ -24,14 +24,16 @@ export type CrudEntityRef<
  * 2. This is what lets a read hand the entity out under its type: a field
  *    the type requires is there, and a relation is an id or a list of ids.
  * 3. The `id` may be left out. It is taken from the call.
- * 4. The type is three parts joined:
+ * 4. A key the entity type does not have is refused by the type, when
+ *    the entity is written out in the call. An object held in a variable
+ *    is not checked for keys it has in addition: TypeScript checks extra
+ *    keys only on an object written out in place.
+ * 5. The type is two parts joined:
  *    a. `Omit<TBuckets[K], 'id'>`: every field but the id, as the entity
  *       type states it.
  *    b. `Partial<TBuckets[K]>`: the id may be given, with its type. A part
  *       is also what a write takes (`EntityMergePatch`), so the compiler
  *       sees that the entity can be handed on to it.
- *    c. `EntityRecord`: a record with string keys, as `update` states it.
- *       A key the entity type does not have is accepted.
  *
  * Type parameters:
  * - `TBuckets`: the bucket map
@@ -58,12 +60,12 @@ export type CrudEntityRef<
  *   id: 'c4',
  *   entity: { body: 'fourth' }
  * });
- * // does not compile: Property 'author' is missing
+ * // refused by the type: Property 'author' is missing
  */
 type WholeEntity<
   TBuckets extends EntityBucketMap,
   K extends BucketKey<TBuckets>
-> = Omit<TBuckets[K], 'id'> & Partial<TBuckets[K]> & EntityRecord;
+> = Omit<TBuckets[K], 'id'> & Partial<TBuckets[K]>;
 
 /**
  * What `crud.create` is called with: the bucket and the id of the new
@@ -107,7 +109,7 @@ export type CrudUpdateInput<
   TBuckets extends EntityBucketMap,
   K extends BucketKey<TBuckets> = BucketKey<TBuckets>
 > = CrudEntityRef<TBuckets, K> & {
-  partial: Partial<TBuckets[K]> & EntityRecord;
+  partial: Partial<TBuckets[K]>;
 };
 
 /**
