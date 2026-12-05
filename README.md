@@ -343,7 +343,6 @@ duplicates included.
 | a relation of the wrong kind | does not compile, at the schema | does not compile, at the first use |
 | a circle | `define`, before the first use | `entityWithSelf`, when the schema is created |
 | the data `normalize` takes when you call it on its own, from `jotai-entities` | any object | the whole declared type |
-| a bucket the schema does not have, as in `graph.query.bucket('drafts')` | compiles, and is a `TypeError` at run time | does not compile |
 | `denormalize` with an id that is not among the entities | `undefined` in its place | a `TypeError` |
 | the name of the bucket map, for `LinkedAtomOf` | `GraphBucketMapFromSchema<[typeof post]>` | none yet, see [Name the types](#name-the-types) |
 
@@ -412,8 +411,8 @@ The schema you bind an adapter to describes the data you will load:
   `adapter.normalize` ask for the whole declared type, see
   [Load a part of an entity](#load-a-part-of-an-entity). Only `normalize`
   called on its own, from `jotai-entities`, takes any object.
-- **A bucket the schema does not have compiles.** `graph.query.bucket('drafts')`
-  is a `TypeError` at run time.
+- **A bucket the schema does not have does not compile.**
+  `graph.query.bucket('drafts')` is refused.
 
 ## The builder notation
 
@@ -533,7 +532,7 @@ type PostAtom = ReturnType<
 ```
 
 `GraphBucketMapFromSchema` is for the literal notation. On a builder schema
-it compiles and accepts every bucket name, so do not use it there.
+it compiles but has no bucket, so do not use it there.
 
 ## Create the adapter
 
@@ -1033,8 +1032,8 @@ adapter.graph.relationOps.appendIds({
 ```
 
 Typing a schema as the general `SchemaNode` throws that away. The code runs
-the same, but the compiler only knows "some schema" and accepts every bucket
-key and relation path:
+the same, but the compiler only knows "some schema", and the adapter then
+accepts no bucket key at all:
 
 ```ts
 import type { SchemaNode } from 'jotai-entities';

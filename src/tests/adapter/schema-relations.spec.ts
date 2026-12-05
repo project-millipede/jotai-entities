@@ -129,11 +129,8 @@ describe('schema-derived relations', () => {
       .parameter(1)
       .toEqualTypeOf<'votes' | 'replies'>();
 
-    // A bucket without list relations, and a bucket the schema does not know.
+    // A bucket without list relations.
     expectTypeOf(graph.query.bucket('users').relationIdList)
-      .parameter(1)
-      .toEqualTypeOf<never>();
-    expectTypeOf(graph.query.bucket('not-a-bucket').relationIdList)
       .parameter(1)
       .toEqualTypeOf<never>();
 

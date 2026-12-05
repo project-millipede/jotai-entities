@@ -70,14 +70,43 @@ type ResolvedEntities<S> =
   NormalizedEntities<S> extends infer Buckets ? Buckets : never;
 
 /**
- * Derive graph bucket records from a root normalizer schema.
+ * The buckets of a literal schema, as the adapter types them: one key per
+ * bucket the schema reaches, holding the entity as it is stored.
  *
- * THE FIX: By applying the intersection directly (`Record<string, EntityRecord> & ...`),
- * TS treats the complex extraction as "lazy" while immediately acknowledging
- * that the whole type satisfies the constraints!
- * No eager conditionals means no stack depth crashes!
+ * 1. The buckets of the schema are the only keys. A bucket name the schema
+ *    does not have is refused by every call that takes one: `crud`,
+ *    `query`, `relationOps` and the selectors.
+ * 2. An entity is held as it is stored: a relation is the id it points at,
+ *    or a list of ids.
+ * 3. Two tags ride along with the keys: the list relation paths of each
+ *    bucket, and every relation with the bucket it leads to.
+ * 4. It is for the literal notation. On a builder schema it has no key.
+ *
+ * Type parameters:
+ * - `S`: the root schema the adapter is created with
+ *
+ * @example
+ * type User = { id: string; name: string };
+ * type Post = { id: string; title: string; author: User };
+ *
+ * const user = schema<User>().entity('users');
+ * const post = schema<Post>().entity('posts', { author: user });
+ *
+ * type Buckets = GraphBucketMapFromSchema<[typeof post]>;
+ * // => {
+ * //   posts: { id: string; title: string; author: string };
+ * //   users: { id: string; name: string };
+ * // }
+ * // and the two tags of point 3
+ *
+ * const { graph } = createGraphAdapter({
+ *   store: createStore(),
+ *   schema: [post]
+ * });
+ * graph.query.bucket('drafts');
+ * // does not compile: 'drafts' is not a bucket of the schema
  */
-export type GraphBucketMapFromSchema<S> = Record<string, EntityRecord> &
+export type GraphBucketMapFromSchema<S> =
   ExtractGraphBuckets<ResolvedEntities<S>> &
   // The list relation paths each bucket's schema declares, so the relation
   // APIs of the adapter accept those paths and no others.
