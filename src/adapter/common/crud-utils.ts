@@ -75,6 +75,10 @@ type WholeEntity<
  *    is `false`.
  * 3. To write over an entity that is stored, use `upsert`. To write a part
  *    of it, use `update`.
+ * 4. The input is one per bucket. A bucket name that can be one of several
+ *    buckets, such as a `'comments' | 'users'` variable, is held against
+ *    each of them: the entity has to be whole for every bucket the name
+ *    can be.
  *
  * @example
  * // After the example of `WholeEntity`: comments/c3 is stored.
@@ -85,13 +89,19 @@ type WholeEntity<
  * });
  * // => false
  * //    comments/c3 = { id: 'c3', body: 'third', author: 'u1' }, as before
+ *
+ * declare const key: 'comments' | 'users';
+ * graph.crud.create({ bucketKey: key, id: 'c5', entity: { body: 'fifth' } });
+ * // refused by the type: { body } is neither a whole comment nor a whole user
  */
 export type CrudCreateInput<
   TBuckets extends EntityBucketMap,
   K extends BucketKey<TBuckets> = BucketKey<TBuckets>
-> = CrudEntityRef<TBuckets, K> & {
-  entity: WholeEntity<TBuckets, K>;
-};
+> = {
+  [Bucket in K]: CrudEntityRef<TBuckets, Bucket> & {
+    entity: WholeEntity<TBuckets, Bucket>;
+  };
+}[K];
 
 export type CrudUpdateInput<
   TBuckets extends EntityBucketMap,
@@ -124,9 +134,11 @@ export type CrudUpdateInput<
 export type CrudUpsertInput<
   TBuckets extends EntityBucketMap,
   K extends BucketKey<TBuckets> = BucketKey<TBuckets>
-> = CrudEntityRef<TBuckets, K> & {
-  partial: WholeEntity<TBuckets, K>;
-};
+> = {
+  [Bucket in K]: CrudEntityRef<TBuckets, Bucket> & {
+    partial: WholeEntity<TBuckets, Bucket>;
+  };
+}[K];
 
 export type CrudDeleteInput<
   TBuckets extends EntityBucketMap,
