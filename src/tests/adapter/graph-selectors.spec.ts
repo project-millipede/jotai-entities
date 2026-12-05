@@ -25,12 +25,12 @@ type SelectorMutationScenarioExpected = {
   p1RelationExists?: boolean;
 };
 
-type IngestTimingScenarioInput = {
+type IngestEventScenarioInput = {
   payload: SeedGraphPayload;
 };
 
-type IngestTimingScenarioExpected = {
-  kind: string;
+type IngestEventScenarioExpected = {
+  events: GraphAdapterMutationEvent[];
 };
 
 /** The atoms `assertSelectorMutationOutcome` reads, by what they hold. */
@@ -142,13 +142,13 @@ describe('adapter selectors', () => {
 
   describe('runtime atoms and mutation telemetry', () => {
 
-    const timingScenarios: TestScenario<
-      IngestTimingScenarioInput,
-      IngestTimingScenarioExpected
+    const ingestScenarios: TestScenario<
+      IngestEventScenarioInput,
+      IngestEventScenarioExpected
     >[] = [
       {
-        id: 'ingest-duration-event',
-        description: 'onMutation receives ingest timing metrics',
+        id: 'ingest-changed-event',
+        description: 'onMutation says whether an ingest wrote anything',
         input: {
           payload: {
             entities: {
@@ -160,12 +160,15 @@ describe('adapter selectors', () => {
           }
         },
         expected: {
-          kind: 'ingest'
+          events: [
+            { kind: 'ingest', bucketKeys: ['users'], changed: true },
+            { kind: 'ingest', bucketKeys: ['users'], changed: false }
+          ]
         }
       }
     ];
 
-    test.for(timingScenarios)('[$id] $description', ({ input, expected }) => {
+    test.for(ingestScenarios)('[$id] $description', ({ input, expected }) => {
       const mutationEvents: GraphAdapterMutationEvent[] = [];
       const adapter = createSeedGraphAdapter(createStore(), {
         onMutation: event => {
@@ -173,20 +176,12 @@ describe('adapter selectors', () => {
         }
       });
 
+      // The same payload twice: the first load writes, the second finds
+      // everything stored already.
+      adapter.ingestPayload(input.payload);
       adapter.ingestPayload(input.payload);
 
-      const ingestEvent = mutationEvents.find(event => event.kind === expected.kind);
-
-      // The timing fields exist on the ingest variant only; narrowing on the
-      // discriminant is what makes them readable.
-      if (ingestEvent?.kind !== 'ingest') {
-        throw new Error('Expected an ingest mutation event.');
-      }
-
-      expect(typeof ingestEvent.startedAtMs).toBe('number');
-      expect(typeof ingestEvent.endedAtMs).toBe('number');
-      expect(typeof ingestEvent.durationMs).toBe('number');
-      expect(ingestEvent.durationMs >= 0).toBe(true);
+      expect(mutationEvents).toEqual(expected.events);
     });
   });
 });

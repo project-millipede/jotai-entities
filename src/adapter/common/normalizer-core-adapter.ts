@@ -310,11 +310,14 @@ const prepareEntityWrite = (
  *    result equal to the stored one, compared in depth, is not written, so
  *    nobody reading the result is notified. When `entities` is not an
  *    object, nothing is stored, the result included.
+ * 8. The returned boolean says whether the load wrote anything: entities of
+ *    a bucket, or the result. The runtime builds its mutation event from it.
  *
  * @param context - The store port and the schema's relations.
  * @param payload - The normalized payload: `entities` by bucket key and id,
  *   and the `result`.
- * @returns Nothing.
+ * @returns `true` when entities or the result were written, `false` when
+ *   everything was already stored.
  * @throws {TypeError} When the payload breaks an input rule.
  *
  * @example
@@ -332,6 +335,7 @@ const prepareEntityWrite = (
  * // posts/p2: created with fields { id: 'p2', title: 'Post 2' } and the
  * //           empty list 'comments'; the order of 'posts' is ['p1', 'p2']
  * // result:   ['p1', 'p2']
+ * // => true; the same call a second time writes nothing and gives false
  *
  * @example
  * // stored: posts/p1 = { id: 'p1', title: 'Post 1', comments: ['c1', 'c2'] }
@@ -347,12 +351,14 @@ const prepareEntityWrite = (
 export const ingestNormalizedPayload = (
   context: GraphWriteContext,
   payload: IngestPayload
-): void => {
+): boolean => {
   const { store, relationResolver } = context;
   const buckets = payload.entities;
   if (!isRecord(buckets)) {
-    return;
+    return false;
   }
+
+  let changed = false;
 
   // Checked as a whole before the first write: a payload that breaks an input
   // rule stores nothing.
@@ -395,13 +401,17 @@ export const ingestNormalizedPayload = (
 
     if (writes.length > 0) {
       store.writeEntities(bucketKey, writes);
+      changed = true;
     }
   }
 
   // The result is a slice like any other: an equal one keeps its reference.
   if (!areEntityValuesEqual(store.readResult(), payload.result)) {
     store.writeResult(payload.result);
+    changed = true;
   }
+
+  return changed;
 };
 
 /**

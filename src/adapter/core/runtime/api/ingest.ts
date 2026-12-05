@@ -1,7 +1,7 @@
 /**
  * Ingest API for the graph adapter.
  *
- * Provides normalized payload ingestion with mutation event emission and timing.
+ * Provides normalized payload ingestion with mutation event emission.
  * Handles the initial data loading flow into the graph adapter.
  */
 
@@ -16,7 +16,6 @@ import type {
 } from '../../../common/types';
 import { ADAPTER_MUTATION_KIND as mutationKind } from '../../../common/types';
 import type { IngestedPayload } from '../../schema-bound';
-import { getCurrentTimeMs } from '../utils';
 
 /**
  * Ingest entry point that takes any payload shape ingest can process, and
@@ -39,8 +38,9 @@ type IngestPayloadFn<TResult = unknown> = <TPayload extends IngestPayload>(
  *    rule, then emits one `ingest` event.
  * 2. It hands the payload back with `resultAtom` added (see
  *    `IngestPayloadFn`).
- * 3. The event names the buckets of the payload and how long the write took.
- *    It is emitted for every ingest, also when nothing changed.
+ * 3. The event names the buckets of the payload and says whether the load
+ *    wrote anything (`changed`). It is emitted for every ingest, also when
+ *    nothing changed.
  *
  * @param input - What the entry point is built from.
  * @param input.writeContext - The store port and the schema's relations,
@@ -62,7 +62,7 @@ type IngestPayloadFn<TResult = unknown> = <TPayload extends IngestPayload>(
  *   result: ['p1']
  * });
  * // => { entities: { posts: { p1: {...} } }, result: ['p1'], resultAtom }
- * // events: [{ kind: 'ingest', bucketKeys: ['posts'], startedAtMs, endedAtMs, durationMs }]
+ * // events: [{ kind: 'ingest', bucketKeys: ['posts'], changed: true }]
  */
 const buildIngest = <TResult>(input: {
   writeContext: GraphWriteContext;
@@ -72,17 +72,12 @@ const buildIngest = <TResult>(input: {
   const { writeContext, emitMutation, resultAtom } = input;
 
   const ingestPayload: IngestPayloadFn<TResult> = payload => {
-    const startedAtMs = getCurrentTimeMs();
-    ingestNormalizedPayloadOperation(writeContext, payload);
-    const endedAtMs = getCurrentTimeMs();
-    const durationMs = endedAtMs - startedAtMs;
+    const changed = ingestNormalizedPayloadOperation(writeContext, payload);
 
     emitMutation({
       kind: mutationKind.INGEST,
       bucketKeys: Object.keys(payload.entities),
-      startedAtMs,
-      endedAtMs,
-      durationMs
+      changed
     });
 
     return { ...payload, resultAtom };

@@ -558,9 +558,7 @@ type AdapterEntityMutationTarget = {
 export type AdapterIngestMutationEvent = {
   kind: typeof ADAPTER_MUTATION_KIND.INGEST;
   bucketKeys: string[];
-  startedAtMs: number;
-  endedAtMs: number;
-  durationMs: number;
+  changed: boolean;
 };
 
 export type AdapterEntityMergeMutationEvent = AdapterEntityMutationTarget & {
