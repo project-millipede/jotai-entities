@@ -6,6 +6,136 @@ import type {
   EntityRecord
 } from './types';
 
+/**
+ * The writes on single entities, `create`, `upsert` and `update`, and what
+ * each is called with.
+ *
+ * | Call     | Takes  | No entity under the id  | An entity under the id  |
+ * | -------- | ------ | ----------------------- | ----------------------- |
+ * | `create` | whole  | stores it               | writes nothing          |
+ * |          |        | => `true`               | => `false`              |
+ * | `upsert` | whole  | stores it               | writes over it          |
+ * |          |        | => `{ created: true }`  | => `{ created: false }` |
+ * | `update` | a part | writes nothing          | writes over it          |
+ * |          |        | => `false`              | => `true`               |
+ *
+ * `create` takes the entity in `entity`, `upsert` and `update` in
+ * `partial`.
+ *
+ * The examples below use this schema:
+ *
+ * ```ts
+ * type User = { id: string; name: string };
+ * type Comment = { id: string; body: string; author: User };
+ *
+ * const user = schema<User>().entity('users');
+ * const comment = schema<Comment>().entity('comments', { author: user });
+ * const { graph } = createGraphAdapter({ store, schema: [comment] });
+ * // A comment is stored as { id: string; body: string; author: string }.
+ * ```
+ *
+ * `create` stores a new entity:
+ *
+ * 1. It writes only where no entity is stored under the id, so there is
+ *    nothing a part could be a part of: it asks for the whole entity.
+ * 2. Where an entity is stored under the id, nothing is written: the
+ *    stored entity stays as it is, and the answer is `false`.
+ *
+ * ```ts
+ * graph.crud.create({
+ *   bucketKey: 'comments', id: 'c3', entity: { body: 'third', author: 'u1' }
+ * });
+ * // => true; comments/c3 = { id: 'c3', body: 'third', author: 'u1' }
+ *
+ * graph.crud.create({
+ *   bucketKey: 'comments', id: 'c3', entity: { body: 'again', author: 'u1' }
+ * });
+ * // => false; comments/c3 stays { id: 'c3', body: 'third', author: 'u1' }
+ *
+ * graph.crud.create({
+ *   bucketKey: 'comments', id: 'c4', entity: { body: 'fourth' }
+ * });
+ * // refused by the type: Property 'author' is missing
+ * ```
+ *
+ * `upsert` stores the entity, new or not:
+ *
+ * 1. It asks for what `create` asks for, the whole entity, because where
+ *    no entity is stored under the id it creates one.
+ * 2. Where an entity is stored under the id, it writes over it, where
+ *    `create` writes nothing: the fields of the call are written over the
+ *    stored ones, a field the entity type marks optional and the call
+ *    leaves out is kept, and a list is replaced as a whole.
+ * 3. The answer says which of the two happened: `{ created }`.
+ *
+ * ```ts
+ * graph.crud.upsert({
+ *   bucketKey: 'comments', id: 'c3', partial: { body: 'third', author: 'u2' }
+ * });
+ * // => { created: false }
+ * //    comments/c3 = { id: 'c3', body: 'third', author: 'u2' }
+ *
+ * graph.crud.upsert({
+ *   bucketKey: 'comments', id: 'c5', partial: { body: 'fifth', author: 'u1' }
+ * });
+ * // => { created: true }
+ * //    comments/c5 = { id: 'c5', body: 'fifth', author: 'u1' }
+ * ```
+ *
+ * `update` writes a part over a stored entity:
+ *
+ * 1. It takes a part: any field may be left out. The fields of the call are
+ *    written over the stored ones, and a list is replaced as a whole.
+ * 2. It writes only where an entity is stored under the id. Where none is,
+ *    nothing is written and the answer is `false`: a part alone is not an
+ *    entity.
+ *
+ * ```ts
+ * graph.crud.update({
+ *   bucketKey: 'comments', id: 'c3', partial: { body: 'edited' }
+ * });
+ * // => true; comments/c3 = { id: 'c3', body: 'edited', author: 'u2' }
+ *
+ * graph.crud.update({
+ *   bucketKey: 'comments', id: 'c9', partial: { body: 'edited' }
+ * });
+ * // => false; nothing is written
+ * ```
+ *
+ * Rules for all three calls:
+ *
+ * 1. The `id` may be left out of the entity or the part, as in every
+ *    example above. It is taken from the call.
+ * 2. A key the entity type does not have is refused by the type, when the
+ *    object is written out in the call. An object held in a variable is not
+ *    checked for keys it has in addition: TypeScript checks extra keys only
+ *    on an object written out in place.
+ *
+ *    ```ts
+ *    graph.crud.update({
+ *      bucketKey: 'comments', id: 'c3', partial: { bdy: 'edited' }
+ *    });
+ *    // refused by the type: Did you mean to write 'body'?
+ *
+ *    const edit = { body: 'edited', bdy: 'x' };
+ *    graph.crud.update({ bucketKey: 'comments', id: 'c3', partial: edit });
+ *    // => true; bdy is stored on comments/c3
+ *    ```
+ *
+ * 3. A bucket name that can be one of several buckets, such as a parameter
+ *    typed `'comments' | 'users'`, is held against each of them: the input
+ *    has to fit every bucket the name can be.
+ *
+ *    ```ts
+ *    function edit(bucketKey: 'comments' | 'users') {
+ *      graph.crud.update({
+ *        bucketKey, id: 'c3', partial: { body: 'edited' }
+ *      });
+ *      // refused by the type: a user has no body
+ *    }
+ *    ```
+ */
+
 export type CrudEntityRef<
   TBuckets extends EntityBucketMap,
   K extends BucketKey<TBuckets> = BucketKey<TBuckets>
@@ -15,52 +145,17 @@ export type CrudEntityRef<
 };
 
 /**
- * A whole entity, as a write that can create one takes it: `create` and
- * `upsert`.
+ * A whole entity, as `create` and `upsert` take it: every field the entity
+ * type requires, as it is stored, so a read can hand it out under its type.
  *
- * 1. It is the whole stored entity. Where nothing is stored, there is
- *    nothing a part could be a part of. A field can be left out only where
- *    the entity type marks it optional.
- * 2. This is what lets a read hand the entity out under its type: a field
- *    the type requires is there, and a relation is an id or a list of ids.
- * 3. The `id` may be left out. It is taken from the call.
- * 4. A key the entity type does not have is refused by the type, when
- *    the entity is written out in the call. An object held in a variable
- *    is not checked for keys it has in addition: TypeScript checks extra
- *    keys only on an object written out in place.
- * 5. The type is two parts joined:
- *    a. `Omit<TBuckets[K], 'id'>`: every field but the id, as the entity
- *       type states it.
- *    b. `Partial<TBuckets[K]>`: the id may be given, with its type. A part
- *       is also what a write takes (`EntityMergePatch`), so the compiler
- *       sees that the entity can be handed on to it.
+ * 1. `Omit<TBuckets[K], 'id'>`: every field but the id.
+ * 2. `Partial<TBuckets[K]>`: the id may be given, with its type. A part is
+ *    also what a write takes (`EntityMergePatch`), so the compiler sees that
+ *    the entity can be handed on to it.
  *
  * Type parameters:
  * - `TBuckets`: the bucket map
  * - `K`: the name of the bucket
- *
- * @example
- * type User = { id: string; name: string };
- * type Comment = { id: string; body: string; author: User };
- *
- * const user = schema<User>().entity('users');
- * const comment = schema<Comment>().entity('comments', { author: user });
- * const { graph } = createGraphAdapter({ store, schema: [comment] });
- *
- * // A comment is stored as { id: string; body: string; author: string }.
- * graph.crud.create({
- *   bucketKey: 'comments',
- *   id: 'c3',
- *   entity: { body: 'third', author: 'u1' }
- * });
- * // => true; comments/c3 = { id: 'c3', body: 'third', author: 'u1' }
- *
- * graph.crud.create({
- *   bucketKey: 'comments',
- *   id: 'c4',
- *   entity: { body: 'fourth' }
- * });
- * // refused by the type: Property 'author' is missing
  */
 type WholeEntity<
   TBuckets extends EntityBucketMap,
@@ -68,33 +163,14 @@ type WholeEntity<
 > = Omit<TBuckets[K], 'id'> & Partial<TBuckets[K]>;
 
 /**
- * What `crud.create` is called with: the bucket and the id of the new
- * entity, and the entity itself, whole (`WholeEntity`).
+ * What `crud.create` is called with: the bucket, the id of the new entity,
+ * and the entity, whole (`WholeEntity`).
  *
- * 1. A create stores an entity that is not stored yet. There is nothing a
- *    part could be a part of, so it asks for the whole entity.
- * 2. When the entity is stored already, nothing is written and the answer
- *    is `false`.
- * 3. To write over an entity that is stored, use `upsert`. To write a part
- *    of it, use `update`.
- * 4. The input is one per bucket. A bucket name that can be one of several
- *    buckets, such as a `'comments' | 'users'` variable, is held against
- *    each of them: the entity has to be whole for every bucket the name
- *    can be.
+ * 1. It stores a new entity only.
+ * 2. Where an entity is stored under the id, it writes nothing and answers
+ *    `false`.
  *
- * @example
- * // After the example of `WholeEntity`: comments/c3 is stored.
- * graph.crud.create({
- *   bucketKey: 'comments',
- *   id: 'c3',
- *   entity: { body: 'third, again', author: 'u1' }
- * });
- * // => false
- * //    comments/c3 = { id: 'c3', body: 'third', author: 'u1' }, as before
- *
- * declare const key: 'comments' | 'users';
- * graph.crud.create({ bucketKey: key, id: 'c5', entity: { body: 'fifth' } });
- * // refused by the type: { body } is neither a whole comment nor a whole user
+ * The top of this file compares `create`, `upsert` and `update`.
  */
 export type CrudCreateInput<
   TBuckets extends EntityBucketMap,
@@ -106,33 +182,15 @@ export type CrudCreateInput<
 }[K];
 
 /**
- * What `crud.update` is called with: the bucket and the id of a stored
- * entity, and a part of it.
+ * What `crud.update` is called with: the bucket, the id of a stored entity,
+ * and a part of it.
  *
  * 1. Any field may be left out. The fields of the call are written over
- *    the stored ones.
- * 2. When the entity is not stored, nothing is written and the answer is
+ *    the stored ones, and a list is replaced as a whole.
+ * 2. Where no entity is stored under the id, it writes nothing and answers
  *    `false`.
- * 3. The input is one per bucket, as for `create`. Under a bucket name
- *    that can be one of several buckets, the part may hold only fields
- *    that each of those buckets has.
- * 4. A key the entity type does not have is refused by the type, when
- *    the part is written out in the call. A part held in a variable is
- *    not checked for keys it has in addition: TypeScript checks extra
- *    keys only on an object written out in place.
  *
- * @example
- * // After the example of `WholeEntity`: comments/c3 is stored.
- * graph.crud.update({
- *   bucketKey: 'comments',
- *   id: 'c3',
- *   partial: { body: 'edited' }
- * });
- * // => true; comments/c3 = { id: 'c3', body: 'edited', author: 'u1' }
- *
- * declare const key: 'comments' | 'users';
- * graph.crud.update({ bucketKey: key, id: 'c3', partial: { body: 'edited' } });
- * // refused by the type: a user has no body
+ * The top of this file compares `create`, `upsert` and `update`.
  */
 export type CrudUpdateInput<
   TBuckets extends EntityBucketMap,
@@ -144,25 +202,16 @@ export type CrudUpdateInput<
 }[K];
 
 /**
- * What `crud.upsert` is called with: the bucket and the id of the entity,
- * and the entity itself, whole (`WholeEntity`).
+ * What `crud.upsert` is called with: the bucket, the id of the entity, and
+ * the entity, whole (`WholeEntity`).
  *
- * 1. An upsert creates the entity when it is not stored, so it asks for
- *    what `create` asks for.
- * 2. When the entity is stored, the fields of the call are written over the
- *    stored ones, and a list relation is replaced as a whole. A field the
- *    entity type marks optional and the call leaves out is kept.
- * 3. To write a part of an entity that is stored, use `update`.
+ * 1. Where no entity is stored under the id, it stores the entity, as
+ *    `create` does.
+ * 2. Where one is stored, it writes over it: an optional field the call
+ *    leaves out is kept, and a list is replaced as a whole.
+ * 3. It answers `{ created }`: whether the entity was new.
  *
- * @example
- * // After the example of `WholeEntity`: comments/c3 is stored.
- * graph.crud.upsert({
- *   bucketKey: 'comments',
- *   id: 'c3',
- *   partial: { body: 'third, edited', author: 'u1' }
- * });
- * // => { created: false }
- * //    comments/c3 = { id: 'c3', body: 'third, edited', author: 'u1' }
+ * The top of this file compares `create`, `upsert` and `update`.
  */
 export type CrudUpsertInput<
   TBuckets extends EntityBucketMap,
