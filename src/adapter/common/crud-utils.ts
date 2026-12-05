@@ -105,12 +105,43 @@ export type CrudCreateInput<
   };
 }[K];
 
+/**
+ * What `crud.update` is called with: the bucket and the id of a stored
+ * entity, and a part of it.
+ *
+ * 1. Any field may be left out. The fields of the call are written over
+ *    the stored ones.
+ * 2. When the entity is not stored, nothing is written and the answer is
+ *    `false`.
+ * 3. The input is one per bucket, as for `create`. Under a bucket name
+ *    that can be one of several buckets, the part may hold only fields
+ *    that each of those buckets has.
+ * 4. A key the entity type does not have is refused by the type, when
+ *    the part is written out in the call. A part held in a variable is
+ *    not checked for keys it has in addition: TypeScript checks extra
+ *    keys only on an object written out in place.
+ *
+ * @example
+ * // After the example of `WholeEntity`: comments/c3 is stored.
+ * graph.crud.update({
+ *   bucketKey: 'comments',
+ *   id: 'c3',
+ *   partial: { body: 'edited' }
+ * });
+ * // => true; comments/c3 = { id: 'c3', body: 'edited', author: 'u1' }
+ *
+ * declare const key: 'comments' | 'users';
+ * graph.crud.update({ bucketKey: key, id: 'c3', partial: { body: 'edited' } });
+ * // refused by the type: a user has no body
+ */
 export type CrudUpdateInput<
   TBuckets extends EntityBucketMap,
   K extends BucketKey<TBuckets> = BucketKey<TBuckets>
-> = CrudEntityRef<TBuckets, K> & {
-  partial: Partial<TBuckets[K]>;
-};
+> = {
+  [Bucket in K]: CrudEntityRef<TBuckets, Bucket> & {
+    partial: Partial<TBuckets[Bucket]>;
+  };
+}[K];
 
 /**
  * What `crud.upsert` is called with: the bucket and the id of the entity,
