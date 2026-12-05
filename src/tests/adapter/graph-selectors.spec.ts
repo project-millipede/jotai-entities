@@ -26,7 +26,8 @@ type SelectorMutationScenarioExpected = {
 };
 
 type IngestEventScenarioInput = {
-  payload: SeedGraphPayload;
+  /** Loaded one after the other into an empty store. */
+  payloads: SeedGraphPayload[];
 };
 
 type IngestEventScenarioExpected = {
@@ -142,6 +143,13 @@ describe('adapter selectors', () => {
 
   describe('runtime atoms and mutation telemetry', () => {
 
+    const ada = { id: 'u1', name: 'Ada' };
+    const bob = { id: 'u2', name: 'Bob' };
+    const firstLoad: SeedGraphPayload = {
+      entities: { users: { u1: ada, u2: bob } },
+      result: 'u1'
+    };
+
     const ingestScenarios: TestScenario<
       IngestEventScenarioInput,
       IngestEventScenarioExpected
@@ -150,19 +158,46 @@ describe('adapter selectors', () => {
         id: 'ingest-changed-event',
         description: 'onMutation says whether an ingest wrote anything',
         input: {
-          payload: {
-            entities: {
-              users: {
-                u1: { id: 'u1', name: 'Ada' }
-              }
-            },
-            result: 'u1'
-          }
+          payloads: [firstLoad, firstLoad]
         },
         expected: {
           events: [
             { kind: 'ingest', bucketKeys: ['users'], changed: true },
             { kind: 'ingest', bucketKeys: ['users'], changed: false }
+          ]
+        }
+      },
+      {
+        id: 'ingest-result-only',
+        description: 'another result alone counts as changed',
+        input: {
+          payloads: [firstLoad, { ...firstLoad, result: 'u2' }]
+        },
+        expected: {
+          events: [
+            { kind: 'ingest', bucketKeys: ['users'], changed: true },
+            { kind: 'ingest', bucketKeys: ['users'], changed: true }
+          ]
+        }
+      },
+      {
+        id: 'ingest-entity-only',
+        description: 'a changed entity alone counts as changed',
+        input: {
+          payloads: [
+            firstLoad,
+            {
+              entities: {
+                users: { u1: { id: 'u1', name: 'Ada L.' }, u2: bob }
+              },
+              result: 'u1'
+            }
+          ]
+        },
+        expected: {
+          events: [
+            { kind: 'ingest', bucketKeys: ['users'], changed: true },
+            { kind: 'ingest', bucketKeys: ['users'], changed: true }
           ]
         }
       }
@@ -176,10 +211,9 @@ describe('adapter selectors', () => {
         }
       });
 
-      // The same payload twice: the first load writes, the second finds
-      // everything stored already.
-      adapter.ingestPayload(input.payload);
-      adapter.ingestPayload(input.payload);
+      for (const payload of input.payloads) {
+        adapter.ingestPayload(payload);
+      }
 
       expect(mutationEvents).toEqual(expected.events);
     });
