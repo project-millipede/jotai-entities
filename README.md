@@ -30,30 +30,16 @@ This library does both jobs as one. You describe your data once. It keeps
 every entity once, each piece in an atom of its own, and replaces a piece
 only when its content really changed.
 
-New here? Start with the [quick start](#quick-start). Want the reasons first?
-Read [why this exists](#why-this-exists).
+New here? Start with the [quick start](#quick-start).
 
 ## Contents
 
-- [Imports](#imports)
+- [What is in the package](#what-is-in-the-package)
 - [Quick start](#quick-start)
 - [What you use, at a glance](#what-you-use-at-a-glance)
 - [Describe your data](#describe-your-data)
-  - [What holds in both notations](#what-holds-in-both-notations)
-  - [Where the two notations differ](#where-the-two-notations-differ)
 - [The literal notation](#the-literal-notation)
-  - [Write a literal schema](#write-a-literal-schema)
-  - [Close a circle with `define`](#close-a-circle-with-define)
-  - [Bind a literal schema to the adapter](#bind-a-literal-schema-to-the-adapter)
-  - [What the compiler reports for a literal schema](#what-the-compiler-reports-for-a-literal-schema)
 - [The builder notation](#the-builder-notation)
-  - [Write a builder schema](#write-a-builder-schema)
-  - [The four calls](#the-four-calls)
-  - [Close a circle with `entityWithSelf`](#close-a-circle-with-entitywithself)
-  - [Bind a builder schema to the adapter](#bind-a-builder-schema-to-the-adapter)
-  - [What the compiler reports for a builder schema](#what-the-compiler-reports-for-a-builder-schema)
-  - [Load a part of an entity](#load-a-part-of-an-entity)
-  - [Name the types](#name-the-types)
 - [Create the adapter](#create-the-adapter)
 - [Load data](#load-data)
 - [Read in components](#read-in-components)
@@ -62,17 +48,37 @@ Read [why this exists](#why-this-exists).
 - [Good to know](#good-to-know)
 - [React to writes](#react-to-writes)
 - [TypeScript](#typescript)
-- [Why this exists](#why-this-exists)
 - [Further reading](#further-reading)
 
-## Imports
+## What is in the package
+
+Two parts. The first works on its own. The second puts it on a Jotai store.
+
+### On its own: nested data to flat data, and back
+
+![What the package gives without a store. On top, the schema, written once in the literal notation of jotai-entities or the builder notation of jotai-entities/builder. Below it two panels with the same data. Left, nested as the server sends it: post p1 with its author Ada and two comments, c1 by Ada and c2 by Bob, so Ada is in it twice. Right, flat: the result is the list of p1, and the entities are kept once under their ids in the buckets posts, comments and users; a relation is the id of what it points at, and Ada is kept once as u1. normalize(data, [post]) leads from left to right, denormalize(result, [post], entities) from right to left. Two cards name the functions: normalize gives plain objects typed from the schema; denormalize gives a copy made of new objects on every call. Nothing here is reactive.](docs/images/package-on-its-own.svg)
+
+Server data is nested, and the same entity is in it more than once.
+`normalize` keeps every entity once, under its id, and writes a relation as
+the id of what it points at. `denormalize` puts the nested data together
+again. Both are plain functions on plain data, and need no store.
+
+### With a Jotai store: the adapter
+
+![What the adapter gives. On top, the schema, as [post] in the literal notation or listOf(post) in the builder notation, and your Jotai store both lead into one call: createGraphAdapter({ store, schema }) of jotai-entities/adapter. It gives the adapter and adapter.graph, shown as four cards. 1, Load, on the adapter: ingest(posts) stores nested data and gives the result, the entities and the result atom; ingestPayload stores data that is flat already; normalize and denormalize work without storing, and no call names the schema again. 2, Read in components, adapter.graph.selectors: linkedEntityAtom of post p1 gives its fields with author and comments as atoms, entityFieldsAtom of user u1 gives id u1 and name Ada, relationIdListAtom gives the ids c1 and c2, orderAtom and resultAtom give the list of p1. 3, Read outside React, adapter.graph.query: entityRecord, relationIdList, idList and result give plain values of this moment. 4, Write, adapter.graph: crud.update renames Ada and changes the atom of u1 and no other, relationOps.appendIds adds c3 and changes the list atom of p1 and no other; the option onMutation is a callback given to createGraphAdapter, with one event per write; crud has create, read, update, upsert and remove, relationOps has appendIds, prependIds, removeIds and replaceIds.](docs/images/package-with-a-store.svg)
+
+`createGraphAdapter` takes your store and the schema, once. It keeps every
+piece in an atom of its own and gives you what loads, reads and changes
+them. The sections from [Create the adapter](#create-the-adapter) on take
+the four cards in turn.
+
+### Imports
 
 | Import from | What you get |
 | --- | --- |
 | `jotai-entities` | `schema`, `normalize`, `denormalize` and the schema types |
 | `jotai-entities/builder` | `schema` and `listOf` of the [builder notation](#the-builder-notation) |
 | `jotai-entities/adapter` | `createGraphAdapter` and the adapter types |
-| `jotai-entities/merge-v2` | `mergeEntityRecord`, the merge function on its own |
 
 The library works on a Jotai 3 store. Your components read its atoms with
 Jotai's own hooks (`useAtomValue`).
@@ -266,8 +272,7 @@ rows in turn.
 Not in this table, because you rarely need them: `normalize` and
 `denormalize` on their own, `ingestPayload`, four more atoms
 (`entityAtom`, `relationPathListAtom`, `sizeAtom`, `bucketKeysAtom`),
-`crud.read`, the two callbacks and
-`mergeEntityRecord`. Each has its place further down.
+`crud.read` and the `onMutation` callback. Each has its place further down.
 
 ## Describe your data
 
@@ -276,19 +281,14 @@ other entities. It is the only source for that: nothing is guessed from the
 data.
 
 A schema is written in one of two notations. Both say the same thing, and
-the same data is stored the same way with either.
-
-| | [Literal notation](#the-literal-notation) | [Builder notation](#the-builder-notation) |
-| --- | --- | --- |
-| a relation is written as | a shape: `[comment]` | a call: `listOf(comment)` |
-| `schema` comes from | `jotai-entities` | `jotai-entities/builder` |
-
-Both notations are shown below on the same types:
+the same data is stored the same way with either. They are shown on the
+same types:
 
 ```ts
 type User = { id: string; name: string };
 type Comment = { id: string; body: string; author: User; replies?: Comment[] };
 type Meta = { note: string; editors: User[] };
+type Reaction = { kind: string; by: User };
 type Post = {
   id: string;
   title: string;
@@ -296,8 +296,29 @@ type Post = {
   author: User;
   comments: Comment[];
   meta: Meta;
+  reactions: Reaction[];
 };
 ```
+
+What a schema says about them, and what is stored:
+
+| You describe | [Literal notation](#the-literal-notation) | [Builder notation](#the-builder-notation) | Stored as |
+| --- | --- | --- | --- |
+| an entity and its bucket | `schema<User>().entity('users')` | `schema<User>().entity('users', {})` | under its id, in `users` |
+| plain data: `title`, `tags`, `note` | not named | not named | as it arrives |
+| one entity: `author` | `author: user` | `author: user` | `'u1'` |
+| a list of entities: `comments` | `comments: [comment]` | `comments: listOf(comment)` | `['c1', 'c2']` |
+| a plain object with a relation inside: `meta` | `meta: { editors: [user] }` | `meta: schema<Meta>().object({ editors: listOf(user) })` | `{ note: 'checked', editors: ['u1'] }` |
+| a list of such objects: `reactions` | `reactions: [{ by: user }]` | `reactions: listOf(schema<Reaction>().object({ by: user }))` | `[{ kind: 'like', by: 'u1' }]` |
+| a relation back to itself: `replies` | `.define(self => ({ replies: [self] }))` | `entityWithSelf('comments', { author: user }, self => ({ replies: listOf(self) }))` | `['c3']` |
+
+**Only relations are named.** A field the schema does not name is plain
+data, at every depth. Its type is the one your own type gives it, and it is
+stored as it arrives: `tags: string[]` stays an array of strings,
+duplicates included.
+
+`schema` comes from `jotai-entities` for the literal notation, and from
+`jotai-entities/builder`, together with `listOf`, for the builder notation.
 
 ### What holds in both notations
 
@@ -305,8 +326,6 @@ type Post = {
   under `'posts'`.
 - **Every entity needs an `id` that is a string.** Convert numeric ids
   before you load them.
-- **A field the schema does not name is plain data.** `tags: string[]` stays
-  an array of strings on the post, duplicates included.
 - **A list relation** is stored as a list of ids, without duplicates, and has
   an atom of its own.
 - **A single relation** is stored as one id on the entity. A component
@@ -349,7 +368,10 @@ const comment = schema<Comment>()
 const post = schema<Post>().entity('posts', {
   author: user, // one entity:        a single relation
   comments: [comment], // a list of entities: a list relation
-  meta: { editors: [user] } // a list inside a plain object, path 'meta.editors'
+  // a list inside a plain object, path 'meta.editors'
+  meta: { editors: [user] },
+  // a list of plain objects, each with a relation inside
+  reactions: [{ by: user }]
 });
 ```
 
@@ -417,18 +439,19 @@ const post = schema<Post>().entity('posts', {
   author: user, // one entity:        a single relation
   comments: listOf(comment), // a list of entities: a list relation
   // a plain object with relations inside, path 'meta.editors'
-  meta: schema<Meta>().object({ editors: listOf(user) })
+  meta: schema<Meta>().object({ editors: listOf(user) }),
+  // a list of plain objects, each with a relation inside
+  reactions: listOf(schema<Reaction>().object({ by: user }))
 });
 ```
 
-### The four calls
+Every call starts from `schema<T>()`, with the type of what it describes:
 
-| You write | For |
-| --- | --- |
-| `schema<User>().entity('users', {})` | an entity. The second argument is its relations: the empty object when it has none |
-| `listOf(comment)` | a list of what stands in the call: entities, plain objects, or lists again |
-| `schema<Meta>().object({ … })` | a plain object that has relations inside. It needs a type of its own, here `Meta` |
-| `schema<Comment>().entityWithSelf(bucket, relations, self => …)` | an entity with relations that lead back to itself |
+- **An entity always gets its relations**, the empty object when it has
+  none.
+- **A plain object needs a type of its own**, here `Meta` and `Reaction`.
+- **`listOf` takes what stands in the list**: an entity, a plain object, or
+  a list again.
 
 ### Close a circle with `entityWithSelf`
 
@@ -485,7 +508,8 @@ With either notation, `ingest` and `normalize` of the adapter ask for the
 whole declared type. A part of an entity is written through `crud`:
 
 ```ts
-// Does not compile: `title`, `tags`, `author` and `meta` are missing.
+// Does not compile: `title`, `tags`, `author`, `meta` and `reactions`
+// are missing.
 adapter.ingest([{ id: 'p1', comments: [] }]);
 
 // A part of an entity:
@@ -828,6 +852,9 @@ graph.crud.remove({ bucketKey: 'posts', id: 'p2' });
 you pass are written over the stored ones, and what you leave out stays. You do not pass the `id` inside the record; it is
 taken from the call.
 
+`remove` removes that one entity. What belongs to it, such as the comments
+of a post, stays stored until you remove it.
+
 ### Lists: `relationOps`
 
 ```ts
@@ -941,19 +968,9 @@ const { entities } = normalize(
 // With { id: 'p1' } as the second entry, the list would have stayed ['c1'].
 ```
 
-### The order of keys in an entity
-
-In the whole entity (`entityAtom`, `query`, `crud.read`) the list relations
-come after the plain fields, whatever order the data had them in.
-
-### Removed entities are released
-
-An entity you remove is given up together with its record, once no component
-reads it any more. You do not have to clean anything up.
-
 ## React to writes
 
-Two optional callbacks, given when the adapter is created:
+An optional callback, given when the adapter is created:
 
 ```ts
 const adapter = createGraphAdapter({
@@ -962,15 +979,10 @@ const adapter = createGraphAdapter({
   options: {
     onMutation: event => {
       // One event per write, also when nothing changed.
-      // { kind: 'ingest', bucketKeys, startedAtMs, endedAtMs, durationMs }
+      // { kind: 'ingest', bucketKeys, changed }
       // { kind: 'entity.merge',  bucketKey, id, changed }
       // { kind: 'relation.ops',  bucketKey, id, relationPath, changed }
       // { kind: 'entity.delete', bucketKey, id, deleted }
-    },
-    onDeleteCascade: ({ bucketKey, id }) => {
-      // Called after `crud.remove({ bucketKey, id, cascade: true })` removed
-      // an entity. Remove what belonged to it here; nothing else is removed
-      // for you.
     }
   }
 });
@@ -1038,203 +1050,6 @@ the same shape declared as a `type` is accepted. This is a TypeScript rule
 about index signatures. Where it applies and what to do:
 [docs/issues/interfaces-rejected-by-index-signatures.md](docs/issues/interfaces-rejected-by-index-signatures.md).
 
-## Why this exists
-
-### Server data is nested, and the same thing is in it many times
-
-An answer from a server looks like the screen it was made for. A post carries
-its author and its comments, and every comment carries its author again:
-
-```
-GET /posts
-
-[
-  {
-    id: 'p1',
-    title: 'Hello world',
-    author: { id: 'u1', name: 'Ada' },                                  ◀─ Ada
-    comments: [
-      { id: 'c1', body: 'Nice!',  author: { id: 'u1', name: 'Ada' } },  ◀─ Ada again
-      { id: 'c2', body: 'Agreed', author: { id: 'u2', name: 'Bob' } }
-    ]
-  }
-]
-```
-
-Ada is in this one answer twice, and she is in every other answer that
-mentions her.
-
-There are three obvious ways to keep such data in a Jotai app. Each one fixes
-the one before it and runs into something else. The numbers below are
-measured with 100 posts, 200 comments and 10 users, and one reader for each
-of them.
-
-### First try: keep it the way it arrives
-
-```ts
-const postsAtom = atom<Post[]>([]);
-```
-
-Nothing to learn, and a component gets what the server sent. Then Ada
-changes her name:
-
-```ts
-const renameUser = (id: string, name: string) => {
-  const rename = (user: User) => (user.id === id ? { ...user, name } : user);
-
-  store.set(postsAtom, posts =>
-    posts.map(post => ({
-      ...post,
-      author: rename(post.author),
-      comments: post.comments.map(comment => ({
-        ...comment,
-        author: rename(comment.author)
-      }))
-    }))
-  );
-};
-```
-
-- **There is no single place for Ada.** Every place she appears in has to be
-  found and changed: here, and in every other atom that mentions her.
-- **Everything comes out new.** 30 of the 100 posts mention Ada. All 100 post
-  components are notified.
-
-### Second try: normalize it, and keep the result in one atom
-
-The known way out is to normalize: keep every entity once, in a bucket for
-its kind, and let the others refer to it by id.
-
-```
-nested, as it arrives                  flat, as it is kept
-
-post p1                                posts     p1  { title: 'Hello world', author: u1, comments: [c1, c2] }
- ├─ author ─── Ada                     comments  c1  { body: 'Nice!',  author: u1 }
- └─ comments                                     c2  { body: 'Agreed', author: u2 }
-     ├─ c1 ─── author ─── Ada          users     u1  { name: 'Ada' }      ◀─ once
-     └─ c2 ─── author ─── Bob                    u2  { name: 'Bob' }
-```
-
-```ts
-const dataAtom = atom(normalize(answer, [post]));
-
-const userAtom = (id: string) =>
-  atom(get => get(dataAtom).entities.users[id]);
-```
-
-Writing got simple: Ada is in one place. Reading did not get reactive:
-
-- **One atom is one subscription.** Every reader depends on all of the data.
-  Rename Ada, and all 310 selectors run to find out that one of them has a
-  new value.
-- **A normalizer returns new objects on every call.** Load the same answer a
-  second time and every entity is an equal object, but a different one.
-  Jotai and React decide by asking "is this the same object as before?". All
-  310 readers are notified, although nothing is different.
-
-This is a place to keep data. It is not a reactive store: who gets notified
-is found out by comparing everything after every write, and a plain object
-from a normalizer was never made to be compared that way.
-
-### Third try: one atom per entity, by hand
-
-Now a write touches only the atom of what changed, which is what Jotai is
-made for. And normalizing has become your job:
-
-```ts
-const atoms = new Map<string, PrimitiveAtom<object | undefined>>();
-
-const entityAtom = (bucket: string, id: string) => {
-  const key = `${bucket}/${id}`;
-  let found = atoms.get(key);
-
-  if (!found) {
-    found = atom<object | undefined>(undefined);
-    atoms.set(key, found);
-  }
-
-  return found;
-};
-
-const load = (answer: Post[]) => {
-  const { entities } = normalize(answer, [post]);
-
-  for (const [bucket, byId] of Object.entries(entities)) {
-    for (const [id, entity] of Object.entries(byId)) {
-      const target = entityAtom(bucket, id);
-
-      // Without this comparison every load renders everything again.
-      if (!isEqual(store.get(target), entity)) {
-        store.set(target, entity);
-      }
-    }
-  }
-};
-```
-
-This works: one reader is notified for the rename, none for the same answer
-again. But it is only loading. Adding a comment is the same steps once more
-(store the comment, store its author, add the id to the post's list unless
-it is there). So is removing one, and so is every other create, update and
-delete. It is the same code each time, and each time it can go slightly
-wrong. And this version still leaves out:
-
-- the order of the posts, which no entity holds;
-- a post's title and its list of comments are one object, so a new comment
-  notifies the component that only shows the title;
-- a removed entity stays in the map for good.
-
-### What this library does
-
-It is the third try, written once and driven by the schema you describe your
-data with. It takes the nested answer apart, keeps every piece in an atom of
-its own, and replaces a piece only when its content really changed.
-
-![The normalized data of the example, and which parts of it are an atom. One root atom holds three bucket atoms: posts, comments and users. A bucket atom holds its entities under their ids. Post p1 is kept as a fields atom with its id, its title and the id of its author, and a list atom with the ids of its comments. Each comment and each user is kept in one fields atom. An id that points at another entity is plain data inside an atom. The whole post is not stored; it is put together when a component reads it.](docs/images/normalized-data-and-atoms.svg)
-
-The routines become one call each:
-
-```ts
-ingest(answer); // load, or load again
-
-graph.crud.update({
-  bucketKey: 'users',
-  id: 'u1',
-  partial: { name: 'Ada L.' }
-});
-
-graph.relationOps.appendIds({
-  bucketKey: 'posts',
-  id: 'p1',
-  relationPath: 'comments',
-  ids: ['c3']
-});
-```
-
-The same measurement for all four:
-
-| The data is kept | Ada changes her name | The same answer arrives again |
-| --- | --- | --- |
-| nested, in one atom | 100 of 100 posts notified | 100 of 100 |
-| normalized, in one atom | 1 of 310 notified, after all 310 selectors ran | 310 of 310 |
-| one atom per entity, by hand | 1 of 310 | 0 of 310, if you wrote the comparison |
-| with this library | 1 of 310 | 0 of 310 |
-
-And for the example above:
-
-| What happens | What changes | What renders |
-| --- | --- | --- |
-| a comment is added | only the list atom of `p1` | only the component that shows the comments of `p1` |
-| Ada changes her name | only the fields atom of `u1` | the components that show Ada |
-| the same answer arrives again | nothing | nothing |
-
-Two things you can rely on:
-
-1. **The same piece always gives the same atom.** You can ask for an atom on
-   every render.
-2. **A piece that did not change keeps its value and notifies nobody.**
-   Writing data that is already stored re-renders nothing.
-
 ## Further reading
 
 - [docs/architecture.md](docs/architecture.md): how the library is built, how
@@ -1245,9 +1060,3 @@ Two things you can rely on:
 - [docs/first-use-and-locking.md](docs/first-use-and-locking.md): when a
   schema is locked, what its first use does, and why a schema that has data
   cannot change without a migration.
-
-## Development
-
-- `pnpm typecheck`
-- `pnpm test`
-- `pnpm build`
