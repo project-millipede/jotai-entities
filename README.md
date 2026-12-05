@@ -599,7 +599,7 @@ Data can leave a field out only where your type marks it optional, as
 use `relationOps.removeIds`. To clear a field, load `null`; the type of the
 field has to allow it.
 
-`crud.update` and `crud.upsert` follow the same rule, and they take a part
+`crud.update` and `crud.upsert` follow the same rule. `update` takes a part
 of an entity: see [Load a part of an entity](#load-a-part-of-an-entity).
 
 ## Read in components
@@ -825,7 +825,7 @@ graph.crud.read({ bucketKey: 'posts', id: 'p1' }); // the whole entity, or undef
 graph.crud.create({
   bucketKey: 'comments',
   id: 'c3',
-  entity: { body: 'third' }
+  entity: { body: 'third', author: 'u1' }
 });
 // => true; false when comments/c3 exists already (nothing is written then)
 
@@ -839,7 +839,7 @@ graph.crud.update({
 graph.crud.upsert({
   bucketKey: 'posts',
   id: 'p2',
-  partial: { title: 'Post 2' }
+  partial: { title: 'Post 2', author: 'u1', comments: [] }
 });
 // => { created: true } the first time, { created: false } afterwards
 
@@ -847,10 +847,18 @@ graph.crud.remove({ bucketKey: 'posts', id: 'p2' });
 // => true; false when there was nothing to remove
 ```
 
-`create`, `update` and `upsert` work like
+`create` and `upsert` ask for the whole entity, as it is stored: every field
+your type requires, a relation as an id or a list of ids. Both can create an
+entity, and where nothing is stored there is nothing a part could be a part
+of. A comment without its `author` does not compile.
+
+`update` takes a part of an entity that is stored. It works like
 [loading the same entity again](#loading-the-same-entity-again): the fields
-you pass are written over the stored ones, and what you leave out stays. You do not pass the `id` inside the record; it is
-taken from the call.
+you pass are written over the stored ones, and what you leave out stays.
+`upsert` of an entity that is stored works the same way, with the whole
+entity.
+
+You do not pass the `id` inside the record; it is taken from the call.
 
 `remove` removes that one entity. What belongs to it, such as the comments
 of a post, stays stored until you remove it.

@@ -29,12 +29,12 @@ type Product = { id: string; label: string };
 type Post = {
   id: string;
   title: string;
-  tags: string[];
+  tags?: string[];
   author: User;
   reviewer?: User;
-  comments: Comment[];
-  meta: { note: string; owner: User; editors: User[] };
-  items: { amount: number; product: Product; spares: Product[] }[];
+  comments?: Comment[];
+  meta?: { note: string; owner: User; editors: User[] };
+  items?: { amount: number; product: Product; spares: Product[] }[];
 };
 
 const createPosts = (): Post[] => {

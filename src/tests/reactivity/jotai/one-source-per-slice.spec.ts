@@ -19,7 +19,7 @@ import { schema } from '../../../normalizer';
 
 type User = { id: string; name: string };
 
-type Comment = { id: string; body: string };
+type Comment = { id: string; body?: string };
 
 type Post = {
   id: string;
@@ -207,19 +207,19 @@ describe('what is stored for a slice', () => {
     const { store, selectors } = graph;
 
     expect(
-      graph.crud.create({ bucketKey: 'posts', id: 'p9', entity: {} })
+      graph.crud.create({ bucketKey: 'comments', id: 'c9', entity: {} })
     ).toBe(true);
 
-    expect(graph.crud.read({ bucketKey: 'posts', id: 'p9' })).toEqual({
-      id: 'p9'
+    expect(graph.crud.read({ bucketKey: 'comments', id: 'c9' })).toEqual({
+      id: 'c9'
     });
-    expect(store.get(selectors.entityFieldsAtom('posts', 'p9'))).toEqual({
-      id: 'p9'
+    expect(store.get(selectors.entityFieldsAtom('comments', 'c9'))).toEqual({
+      id: 'c9'
     });
-    expect(store.get(selectors.orderAtom('posts'))).toEqual(['p1', 'p9']);
+    expect(store.get(selectors.orderAtom('comments'))).toEqual(['c9']);
     // Nothing but the id was stored, so the write reports no change of data.
     expect(events).toEqual([
-      { kind: 'entity.merge', bucketKey: 'posts', id: 'p9', changed: false }
+      { kind: 'entity.merge', bucketKey: 'comments', id: 'c9', changed: false }
     ]);
   });
 });

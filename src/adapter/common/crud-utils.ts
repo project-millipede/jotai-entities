@@ -14,11 +14,83 @@ export type CrudEntityRef<
   id: string;
 };
 
+/**
+ * A whole entity, as a write that can create one takes it: `create` and
+ * `upsert`.
+ *
+ * 1. It is the whole stored entity. Where nothing is stored, there is
+ *    nothing a part could be a part of. A field can be left out only where
+ *    the entity type marks it optional.
+ * 2. This is what lets a read hand the entity out under its type: a field
+ *    the type requires is there, and a relation is an id or a list of ids.
+ * 3. The `id` may be left out. It is taken from the call.
+ * 4. The type is three parts joined:
+ *    a. `Omit<TBuckets[K], 'id'>`: every field but the id, as the entity
+ *       type states it.
+ *    b. `Partial<TBuckets[K]>`: the id may be given, with its type. A part
+ *       is also what a write takes (`EntityMergePatch`), so the compiler
+ *       sees that the entity can be handed on to it.
+ *    c. `EntityRecord`: a record with string keys, as `update` states it.
+ *       A key the entity type does not have is accepted.
+ *
+ * Type parameters:
+ * - `TBuckets`: the bucket map
+ * - `K`: the name of the bucket
+ *
+ * @example
+ * type User = { id: string; name: string };
+ * type Comment = { id: string; body: string; author: User };
+ *
+ * const user = schema<User>().entity('users');
+ * const comment = schema<Comment>().entity('comments', { author: user });
+ * const { graph } = createGraphAdapter({ store, schema: [comment] });
+ *
+ * // A comment is stored as { id: string; body: string; author: string }.
+ * graph.crud.create({
+ *   bucketKey: 'comments',
+ *   id: 'c3',
+ *   entity: { body: 'third', author: 'u1' }
+ * });
+ * // => true; comments/c3 = { id: 'c3', body: 'third', author: 'u1' }
+ *
+ * graph.crud.create({
+ *   bucketKey: 'comments',
+ *   id: 'c4',
+ *   entity: { body: 'fourth' }
+ * });
+ * // does not compile: Property 'author' is missing
+ */
+type WholeEntity<
+  TBuckets extends EntityBucketMap,
+  K extends BucketKey<TBuckets>
+> = Omit<TBuckets[K], 'id'> & Partial<TBuckets[K]> & EntityRecord;
+
+/**
+ * What `crud.create` is called with: the bucket and the id of the new
+ * entity, and the entity itself, whole (`WholeEntity`).
+ *
+ * 1. A create stores an entity that is not stored yet. There is nothing a
+ *    part could be a part of, so it asks for the whole entity.
+ * 2. When the entity is stored already, nothing is written and the answer
+ *    is `false`.
+ * 3. To write over an entity that is stored, use `upsert`. To write a part
+ *    of it, use `update`.
+ *
+ * @example
+ * // After the example of `WholeEntity`: comments/c3 is stored.
+ * graph.crud.create({
+ *   bucketKey: 'comments',
+ *   id: 'c3',
+ *   entity: { body: 'third, again', author: 'u1' }
+ * });
+ * // => false
+ * //    comments/c3 = { id: 'c3', body: 'third', author: 'u1' }, as before
+ */
 export type CrudCreateInput<
   TBuckets extends EntityBucketMap,
   K extends BucketKey<TBuckets> = BucketKey<TBuckets>
 > = CrudEntityRef<TBuckets, K> & {
-  entity: Partial<TBuckets[K]> & EntityRecord;
+  entity: WholeEntity<TBuckets, K>;
 };
 
 export type CrudUpdateInput<
@@ -28,11 +100,32 @@ export type CrudUpdateInput<
   partial: Partial<TBuckets[K]> & EntityRecord;
 };
 
+/**
+ * What `crud.upsert` is called with: the bucket and the id of the entity,
+ * and the entity itself, whole (`WholeEntity`).
+ *
+ * 1. An upsert creates the entity when it is not stored, so it asks for
+ *    what `create` asks for.
+ * 2. When the entity is stored, the fields of the call are written over the
+ *    stored ones, and a list relation is replaced as a whole. A field the
+ *    entity type marks optional and the call leaves out is kept.
+ * 3. To write a part of an entity that is stored, use `update`.
+ *
+ * @example
+ * // After the example of `WholeEntity`: comments/c3 is stored.
+ * graph.crud.upsert({
+ *   bucketKey: 'comments',
+ *   id: 'c3',
+ *   partial: { body: 'third, edited', author: 'u1' }
+ * });
+ * // => { created: false }
+ * //    comments/c3 = { id: 'c3', body: 'third, edited', author: 'u1' }
+ */
 export type CrudUpsertInput<
   TBuckets extends EntityBucketMap,
   K extends BucketKey<TBuckets> = BucketKey<TBuckets>
 > = CrudEntityRef<TBuckets, K> & {
-  partial: Partial<TBuckets[K]> & EntityRecord;
+  partial: WholeEntity<TBuckets, K>;
 };
 
 export type CrudDeleteInput<
@@ -121,6 +214,11 @@ export type EntityCrudUtils<
  *    object.
  * 3. The record is not checked here. The entry point has checked that it
  *    carries no other id (`assertRecordId`) before it calls a write.
+ * 4. The record comes back under the type it came in with: the whole entity
+ *    of `create` and `upsert`, the part of `update`.
+ *
+ * Type parameters:
+ * - `TRecord`: the type of the record of the call
  *
  * @param id The id of the call (`input.id`).
  * @param input The record passed to `create`, `update` or `upsert`.
@@ -132,10 +230,10 @@ export type EntityCrudUtils<
  * ensureIdImmutability('p1', { id: 'p1', title: 'Hello' });
  * // the same object
  */
-const ensureIdImmutability = <TEntity extends EntityRecord>(
+const ensureIdImmutability = <TRecord extends EntityRecord>(
   id: string,
-  input: Partial<TEntity> & EntityRecord
-): Partial<TEntity> & EntityRecord => {
+  input: TRecord
+): TRecord => {
   if (input.id === id) {
     return input;
   }

@@ -315,7 +315,7 @@ export type GraphAdapterHandle<
    * Example:
    * ```ts
    * const post = adapter.crud.read({ bucketKey: 'posts', id: postId });
-   * adapter.crud.upsert({
+   * adapter.crud.update({
    *   bucketKey: 'posts',
    *   id: postId,
    *   partial: { title: 'Updated' }
