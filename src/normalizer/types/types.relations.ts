@@ -50,8 +50,8 @@
 //   });
 // ============================================================================
 
-import { IterableElement, UnknownArray, ValueOf } from 'type-fest';
-import {
+import type { IterableElement, UnknownArray, ValueOf } from 'type-fest';
+import type {
   EntityOrListSchema,
   RouteSchema,
   SkipSelfReference

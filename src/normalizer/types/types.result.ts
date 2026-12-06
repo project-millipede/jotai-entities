@@ -26,13 +26,13 @@
 //   });
 // ============================================================================
 
-import { Simplify } from 'type-fest';
-import {
+import type { Simplify } from 'type-fest';
+import type {
   EntityOrListSchema,
   NormalizedEntities,
   RouteSchema
 } from './types.atomic';
-import { EntityId, IsWideSchema } from './types.common';
+import type { EntityId, IsWideSchema } from './types.common';
 import type { EntitySchemaShape, InputOf } from './types.shape';
 
 // ============================================================================
