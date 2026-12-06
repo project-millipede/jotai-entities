@@ -7,7 +7,7 @@
 
 import type { GraphSelectors } from '../../types';
 
-import { createAdapterRegistry } from '../../../common/atom-graph-registry';
+import type { AdapterRegistry } from '../../../common/atom-graph-registry';
 import type { RelationResolver } from '../../../common/schema-relations';
 import { createLinkedSelectors } from '../../linked-selectors';
 import { createGraphSelectors } from '../../selectors';
@@ -28,8 +28,8 @@ import { createGraphSelectors } from '../../selectors';
  * selectors.entityAtom('posts', 'p1');       // the stored entity
  * selectors.linkedEntityAtom('posts', 'p1'); // its relations as atoms
  */
-const buildSelectors = (
-  registry: ReturnType<typeof createAdapterRegistry>,
+export const buildSelectors = (
+  registry: AdapterRegistry,
   relationResolver: RelationResolver
 ): GraphSelectors => {
   const sliceSelectors = createGraphSelectors(registry);
@@ -39,5 +39,3 @@ const buildSelectors = (
     ...createLinkedSelectors(sliceSelectors, relationResolver)
   };
 };
-
-export { buildSelectors };

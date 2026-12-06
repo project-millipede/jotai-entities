@@ -24,7 +24,7 @@ import type {
   GraphRelationOpsPatch
 } from '../types';
 
-type GraphAdapterWritePrimitives<
+export type GraphAdapterWritePrimitives<
   TBuckets extends GraphBucketMap = GraphBucketMap
 > = {
   applyEntityMergePatch: <K extends BucketKey<TBuckets>>(
@@ -38,29 +38,29 @@ type GraphAdapterWritePrimitives<
   ) => boolean;
 };
 
-type ReadEntityInput<TBuckets extends GraphBucketMap = GraphBucketMap> = {
+export type ReadEntityInput<TBuckets extends GraphBucketMap = GraphBucketMap> = {
   bucketKey: GraphBucketKey<TBuckets>;
   id: string;
 };
 
-type ReadEntityFn<TBuckets extends GraphBucketMap = GraphBucketMap> = <
+export type ReadEntityFn<TBuckets extends GraphBucketMap = GraphBucketMap> = <
   K extends GraphBucketKey<TBuckets>
 >(
   input: ReadEntityInput<TBuckets> & { bucketKey: K }
 ) => TBuckets[K] | undefined;
 
-type ReadRelationIdsFn<TBuckets extends GraphBucketMap = GraphBucketMap> = <
+export type ReadRelationIdsFn<TBuckets extends GraphBucketMap = GraphBucketMap> = <
   K extends GraphBucketKey<TBuckets>
 >(
   input: GraphRelationIdsInput<TBuckets, K>
 ) => string[];
 
-type RuntimeView<
+export type RuntimeView<
   TBuckets extends GraphBucketMap = GraphBucketMap,
   TResult = unknown
 > = GraphAdapterRuntime<TBuckets, TResult>;
 
-type BuildGraphRuntimeOutput<
+export type BuildGraphRuntimeOutput<
   TBuckets extends GraphBucketMap = GraphBucketMap,
   TResult = unknown
 > = {
@@ -75,7 +75,7 @@ type BuildGraphRuntimeOutput<
  *
  * Only the paths the bound schema declares as lists of entities.
  */
-type IsListRelationPathFn = (bucketKey: string, relationPath: string) => boolean;
+export type IsListRelationPathFn = (bucketKey: string, relationPath: string) => boolean;
 
 /**
  * Checks the bucket key and id an entry point was called with, and throws a
@@ -97,7 +97,7 @@ type IsListRelationPathFn = (bucketKey: string, relationPath: string) => boolean
  * assertEntityRef('drafts', 'd1');
  * // TypeError: Bucket "drafts": the schema does not describe this bucket.
  */
-type AssertEntityRefFn = (bucketKey: string, id: unknown) => void;
+export type AssertEntityRefFn = (bucketKey: string, id: unknown) => void;
 
 /**
  * Checks the record a CRUD write was called with, and throws a `TypeError`
@@ -126,7 +126,7 @@ type AssertEntityRefFn = (bucketKey: string, id: unknown) => void;
  * // TypeError: Entity "posts": the list "comments" must be a list of string
  * // ids, got string.
  */
-type AssertEntityRecordFn = (
+export type AssertEntityRecordFn = (
   bucketKey: string,
   id: string,
   record: EntityRecord
@@ -137,7 +137,7 @@ type AssertEntityRecordFn = (
  * Internal: the adapters of a schema hand the entry point out under the
  * payload type of their schema.
  */
-type GraphAdapterWithIngest<
+export type GraphAdapterWithIngest<
   TBuckets extends GraphBucketMap,
   TResult = unknown
 > = {
@@ -145,23 +145,9 @@ type GraphAdapterWithIngest<
   ingestPayload: IngestPayloadFn<TResult>;
 };
 
-type BuildGraphRuntimeInput = {
+export type BuildGraphRuntimeInput = {
   store: AdapterStore;
   options?: GraphAdapterOptions;
   /** The relations the bound schema declares. See `GraphWriteContext`. */
   relationResolver: RelationResolver;
-};
-
-export type {
-  GraphAdapterWritePrimitives,
-  ReadEntityInput,
-  ReadEntityFn,
-  ReadRelationIdsFn,
-  RuntimeView,
-  BuildGraphRuntimeOutput,
-  BuildGraphRuntimeInput,
-  GraphAdapterWithIngest,
-  IsListRelationPathFn,
-  AssertEntityRefFn,
-  AssertEntityRecordFn
 };

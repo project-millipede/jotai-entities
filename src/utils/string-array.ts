@@ -1,4 +1,4 @@
-import { OrderedSetAccumulator } from '../types';
+import type { OrderedSetAccumulator } from '../types';
 import { isArray } from './guards';
 
 /**

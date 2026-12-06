@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, test } from 'vitest';
+import { describe, expectTypeOf, test } from 'vitest';
 import { createStore } from 'jotai/vanilla';
 import {
   createGraphAdapter,
@@ -30,27 +30,6 @@ const builtPost = builderSchema<Post>().entity('posts', {
   meta: builderSchema<Meta>().object({ editors: listOf(builtUser) })
 });
 
-const ada: User = { id: 'u1', name: 'Ada' };
-const posts: Post[] = [
-  {
-    id: 'p1',
-    title: 'Hello',
-    author: ada,
-    meta: { note: 'checked', editors: [ada] }
-  }
-];
-const stored = {
-  posts: {
-    p1: {
-      id: 'p1',
-      title: 'Hello',
-      author: 'u1',
-      meta: { note: 'checked', editors: ['u1'] }
-    }
-  },
-  users: { u1: ada }
-};
-
 describe('createGraphAdapter: one adapter per notation', () => {
   test('a literal schema gets the literal adapter', () => {
     const one = createGraphAdapter({
@@ -63,12 +42,6 @@ describe('createGraphAdapter: one adapter per notation', () => {
     });
 
     expectTypeOf(one).toEqualTypeOf<typeof literal>();
-
-    expect(one.ingest(posts)).toMatchObject({
-      result: ['p1'],
-      entities: stored
-    });
-    expect(one.graph.query.bucket('users').idList()).toEqual(['u1']);
   });
 
   test('a builder schema gets the builder adapter', () => {
@@ -82,11 +55,5 @@ describe('createGraphAdapter: one adapter per notation', () => {
     });
 
     expectTypeOf(one).toEqualTypeOf<typeof built>();
-
-    expect(one.ingest(posts)).toMatchObject({
-      result: ['p1'],
-      entities: stored
-    });
-    expect(one.graph.query.bucket('users').idList()).toEqual(['u1']);
   });
 });

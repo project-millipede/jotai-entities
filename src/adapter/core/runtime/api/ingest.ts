@@ -7,14 +7,14 @@
 
 import type { Atom } from 'jotai/vanilla';
 import {
-  ingestNormalizedPayload as ingestNormalizedPayloadOperation,
+  ingestNormalizedPayload,
   type GraphWriteContext
 } from '../../../common/normalizer-core-adapter';
 import type {
   AdapterMutationEvent,
   IngestPayload
 } from '../../../common/types';
-import { ADAPTER_MUTATION_KIND as mutationKind } from '../../../common/types';
+import { AdapterMutationKind } from '../../../common/types';
 import type { IngestedPayload } from '../../schema-bound';
 
 /**
@@ -27,7 +27,7 @@ import type { IngestedPayload } from '../../schema-bound';
  * payload typed from a schema cannot be shown to match a bucket map at
  * compile time (and does not need to: see `IngestPayload`).
  */
-type IngestPayloadFn<TResult = unknown> = <TPayload extends IngestPayload>(
+export type IngestPayloadFn<TResult = unknown> = <TPayload extends IngestPayload>(
   payload: TPayload
 ) => IngestedPayload<TPayload, TResult>;
 
@@ -64,7 +64,7 @@ type IngestPayloadFn<TResult = unknown> = <TPayload extends IngestPayload>(
  * // => { entities: { posts: { p1: {...} } }, result: ['p1'], resultAtom }
  * // events: [{ kind: 'ingest', bucketKeys: ['posts'], changed: true }]
  */
-const buildIngest = <TResult>(input: {
+export const buildIngest = <TResult>(input: {
   writeContext: GraphWriteContext;
   emitMutation: (event: AdapterMutationEvent) => void;
   resultAtom: Atom<TResult | undefined>;
@@ -72,10 +72,10 @@ const buildIngest = <TResult>(input: {
   const { writeContext, emitMutation, resultAtom } = input;
 
   const ingestPayload: IngestPayloadFn<TResult> = payload => {
-    const changed = ingestNormalizedPayloadOperation(writeContext, payload);
+    const changed = ingestNormalizedPayload(writeContext, payload);
 
     emitMutation({
-      kind: mutationKind.INGEST,
+      kind: AdapterMutationKind.INGEST,
       bucketKeys: Object.keys(payload.entities),
       changed
     });
@@ -85,6 +85,3 @@ const buildIngest = <TResult>(input: {
 
   return ingestPayload;
 };
-
-export { buildIngest };
-export type { IngestPayloadFn };

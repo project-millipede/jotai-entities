@@ -107,9 +107,9 @@ describe('type engine: the three kinds of schema', () => {
     expectTypeOf<keyof NormalizedEntities<PostSchema>>().toEqualTypeOf<
       'posts' | 'tags' | 'users' | 'comments' | 'votes'
     >();
-    expectTypeOf<NormalizedEntities<PostSchema>['posts']>().toEqualTypeOf<
-      Dictionary<NormalizedPost>
-    >();
+    expectTypeOf<NormalizedEntities<PostSchema>>()
+      .toHaveProperty('posts')
+      .toEqualTypeOf<Dictionary<NormalizedPost>>();
     expectTypeOf<NormalizedResult<Post, PostSchema>>().toEqualTypeOf<string>();
     expectTypeOf<ExtractInputType<PostSchema>>().toEqualTypeOf<Post>();
   });

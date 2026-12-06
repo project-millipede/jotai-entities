@@ -135,7 +135,8 @@ describe('the type of a linked entity', () => {
     expect(store.get(post.meta.owner)?.name).toBe('Bob');
 
     const editors = store.get(post.meta.editors);
-    expectTypeOf(editors).toEqualTypeOf<(typeof post.author)[] | undefined>();
+    const authorAtom = post.author;
+    expectTypeOf(editors).toEqualTypeOf<(typeof authorAtom)[] | undefined>();
     expect(editors).toHaveLength(1);
   });
 
@@ -158,7 +159,8 @@ describe('the type of a linked entity', () => {
     expect(product?.label).toBe('Pen');
 
     // Stored with its item: a plain list of atoms, with no atom around it.
-    expectTypeOf(item.spares).toEqualTypeOf<(typeof item.product)[]>();
+    const productAtom = item.product;
+    expectTypeOf(item.spares).toEqualTypeOf<(typeof productAtom)[]>();
     expect(item.spares).toHaveLength(1);
   });
 
@@ -197,9 +199,7 @@ describe('the type of a linked entity', () => {
 
     const contact = store.get(contactAtom);
     expectTypeOf(contact?.name).toEqualTypeOf<string | undefined>();
-    expectTypeOf(contact?.contactList).toEqualTypeOf<
-      NonNullable<typeof linkedAda>['contactList']
-    >();
+    expectTypeOf(contact?.contactList).toEqualTypeOf(linkedAda?.contactList);
   });
 
   test('a schema that points at itself is typed at every depth', () => {

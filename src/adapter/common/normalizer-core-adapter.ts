@@ -25,7 +25,7 @@ import type {
   IngestPayload,
   RelationOpsPatch
 } from './types';
-import { RELATION_OP_KIND } from './types';
+import { RelationOpKind } from './types';
 import {
   areStringArraysEqual,
   dedupeStringArray,
@@ -100,17 +100,17 @@ const resolveRelationIdsAfterPatch = (
     const normalizedIds = dedupeStringArray(patch.ids);
 
     switch (patch.kind) {
-      case RELATION_OP_KIND.APPEND:
+      case RelationOpKind.APPEND:
         return applyNormalizedRelationOps(existingRelationIds, {
           add: normalizedIds
         });
-      case RELATION_OP_KIND.PREPEND:
+      case RelationOpKind.PREPEND:
         return prependUniqueIds(existingRelationIds, normalizedIds);
-      case RELATION_OP_KIND.REMOVE:
+      case RelationOpKind.REMOVE:
         return applyNormalizedRelationOps(existingRelationIds, {
           remove: normalizedIds
         });
-      case RELATION_OP_KIND.REPLACE:
+      case RelationOpKind.REPLACE:
         return normalizedIds;
       default:
         return existingRelationIds.slice();

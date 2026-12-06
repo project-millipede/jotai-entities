@@ -6,13 +6,13 @@
  */
 
 import {
-  applyEntityMergePatch as applyEntityMergePatchOperation,
-  applyRelationOps as applyRelationOpsOperation,
-  deleteEntityPatch as deleteEntityPatchOperation,
+  applyEntityMergePatch,
+  applyRelationOps,
+  deleteEntityPatch,
   type GraphWriteContext
 } from '../../common/normalizer-core-adapter';
 import type { AdapterMutationEvent, EntityBucketMap } from '../../common/types';
-import { ADAPTER_MUTATION_KIND as mutationKind } from '../../common/types';
+import { AdapterMutationKind } from '../../common/types';
 import type { GraphAdapterWritePrimitives } from './types';
 
 /**
@@ -44,9 +44,9 @@ import type { GraphAdapterWritePrimitives } from './types';
  *   partial: { title: 'Post 1' }
  * });
  * // => false
- * // events: [{ kind: 'entity.merge', bucketKey: 'posts', id: 'p1', changed: false }]
+ * // events: [{ kind: 'entityMerge', bucketKey: 'posts', id: 'p1', changed: false }]
  */
-const buildWritePrimitives = <TBuckets extends EntityBucketMap>(input: {
+export const buildWritePrimitives = <TBuckets extends EntityBucketMap>(input: {
   writeContext: GraphWriteContext;
   emitMutation: (event: AdapterMutationEvent) => void;
 }): GraphAdapterWritePrimitives<TBuckets> => {
@@ -54,10 +54,10 @@ const buildWritePrimitives = <TBuckets extends EntityBucketMap>(input: {
 
   return {
     applyEntityMergePatch: patch => {
-      const changed = applyEntityMergePatchOperation(writeContext, patch);
+      const changed = applyEntityMergePatch(writeContext, patch);
 
       emitMutation({
-        kind: mutationKind.ENTITY_MERGE,
+        kind: AdapterMutationKind.ENTITY_MERGE,
         bucketKey: patch.bucketKey,
         id: patch.id,
         changed
@@ -66,10 +66,10 @@ const buildWritePrimitives = <TBuckets extends EntityBucketMap>(input: {
       return changed;
     },
     applyRelationOps: patch => {
-      const changed = applyRelationOpsOperation(writeContext, patch);
+      const changed = applyRelationOps(writeContext, patch);
 
       emitMutation({
-        kind: mutationKind.RELATION_OPS,
+        kind: AdapterMutationKind.RELATION_OPS,
         bucketKey: patch.bucketKey,
         id: patch.id,
         relationPath: patch.relationPath,
@@ -79,10 +79,10 @@ const buildWritePrimitives = <TBuckets extends EntityBucketMap>(input: {
       return changed;
     },
     deleteEntity: patch => {
-      const deleted = deleteEntityPatchOperation(writeContext, patch);
+      const deleted = deleteEntityPatch(writeContext, patch);
 
       emitMutation({
-        kind: mutationKind.ENTITY_DELETE,
+        kind: AdapterMutationKind.ENTITY_DELETE,
         bucketKey: patch.bucketKey,
         id: patch.id,
         deleted
@@ -92,5 +92,3 @@ const buildWritePrimitives = <TBuckets extends EntityBucketMap>(input: {
     }
   };
 };
-
-export { buildWritePrimitives };

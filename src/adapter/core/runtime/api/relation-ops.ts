@@ -21,7 +21,7 @@ import type {
 import { assertRelationIds } from '../../../common/input-rules';
 import { hasTargetEntity } from '../utils';
 
-const buildRelationOps = <TBuckets extends GraphBucketMap>(input: {
+export const buildRelationOps = <TBuckets extends GraphBucketMap>(input: {
   readEntity: ReadEntityFn<TBuckets>;
   writePrimitives: GraphAdapterWritePrimitives<TBuckets>;
   isListRelationPath: IsListRelationPathFn;
@@ -80,5 +80,3 @@ const buildRelationOps = <TBuckets extends GraphBucketMap>(input: {
 
   return relationOps;
 };
-
-export { buildRelationOps };

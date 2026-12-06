@@ -1,4 +1,4 @@
-import {
+import type {
   ExtendsStrict,
   And,
   If,
@@ -8,8 +8,8 @@ import {
   UnknownArray,
   ValueOf
 } from 'type-fest';
-import { NormalizedEntity } from './types.result';
-import {
+import type { NormalizedEntity } from './types.result';
+import type {
   CircularMark,
   Dictionary,
   Entities,

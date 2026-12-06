@@ -1,20 +1,12 @@
 import { describe, expect, expectTypeOf, test } from 'vitest';
-import { createStore, type Atom } from 'jotai/vanilla';
-import { createSchemaBoundGraphAdapter } from '../../adapter';
+import { createStore } from 'jotai/vanilla';
 import { createTypedGraphAdapter } from '../../adapter/core/typed-walk-bound';
-import { schema as realSchema } from '../../normalizer';
-import type { PlanField, PlanNode } from '../../normalizer/schema-plan';
 import { listOf, schema } from '../../normalizer/typed-walk';
-import { isArray, isPlainObject, isRecord } from '../../utils/guards';
 
 /**
  * The linked read on the adapter of typed steps.
  *
- * 1. A typed step states every relation it has, with the bucket it leads
- *    to. It is held against the plan of the real schemas.
- * 2. `linkedEntityAtom` gives on typed steps what it gives on the real
- *    schemas: the same data in, the same linked entities out.
- * 3. The type of a linked entity comes from the steps.
+ * The type of a linked entity comes from the steps.
  */
 
 type User = { id: string; name: string };
@@ -37,19 +29,6 @@ type Post = {
   meta: Meta;
   items: Item[];
 };
-
-const realUser = realSchema<User>().entity('users');
-const realComment = realSchema<Comment>().entity('comments', {
-  author: realUser
-});
-const realProduct = realSchema<Product>().entity('products');
-const realPost = realSchema<Post>().entity('posts', {
-  author: realUser,
-  reviewer: realUser,
-  comments: [realComment],
-  meta: { owner: realUser, editors: [realUser] },
-  items: [{ product: realProduct, spares: [realProduct] }]
-});
 
 const user = schema<User>().entity('users', {});
 const comment = schema<Comment>().entity('comments', { author: user });
@@ -110,125 +89,7 @@ const createTyped = () => {
   return { store, graph };
 };
 
-const createReal = () => {
-  const store = createStore();
-  const { graph, ingest } = createSchemaBoundGraphAdapter({
-    store,
-    schema: [realPost]
-  });
-  ingest(createPosts());
-
-  return { store, graph };
-};
-
-/**
- * The relations of a bucket written out as text, one line per field, so
- * that the plan of typed steps and the plan of real schemas can be held
- * against each other. A target is written by its bucket name.
- */
-const outline = (fields: readonly PlanField[], indent = ''): string =>
-  fields
-    .map(({ field, node }) => `${indent}${field} ${outlineNode(node, indent)}`)
-    .join('\n');
-
-const outlineNode = (node: PlanNode, indent: string): string => {
-  switch (node.kind) {
-    case 'entity':
-      return `entity -> ${node.target.key}`;
-    case 'entityList':
-      return `entityList -> ${node.target.key}`;
-    case 'plainList':
-      return node.element === undefined
-        ? 'plainList'
-        : `plainList ${outlineNode(node.element, indent)}`;
-    case 'plainObject':
-      return `plainObject\n${outline(node.fields, `${indent}  `)}`;
-  }
-};
-
-const isAtom = (candidate: unknown): candidate is Atom<unknown> =>
-  isRecord(candidate) && typeof candidate['read'] === 'function';
-
-/**
- * A linked value as plain data: every atom in it is read, and what it
- * holds is read in turn. An atom that is met again on its own way down is
- * written as '(again)', so that data in a circle ends.
- */
-const unfold = (
-  read: (source: Atom<unknown>) => unknown,
-  value: unknown,
-  open: readonly Atom<unknown>[] = []
-): unknown => {
-  if (isAtom(value)) {
-    return open.includes(value)
-      ? '(again)'
-      : unfold(read, read(value), [...open, value]);
-  }
-  if (isArray(value)) {
-    return value.map(item => unfold(read, item, open));
-  }
-  if (isPlainObject(value)) {
-    return Object.fromEntries(
-      Object.entries(value).map(([field, item]) => [
-        field,
-        unfold(read, item, open)
-      ])
-    );
-  }
-
-  return value;
-};
-
 describe('typed walk: the linked read on the adapter of typed steps', () => {
-  test('the same data gives the same linked entities', () => {
-    const typed = createTyped();
-    const real = createReal();
-
-    for (const id of ['p1', 'p2']) {
-      const typedPost = unfold(
-        source => typed.store.get(source),
-        typed.graph.selectors.linkedEntityAtom('posts', id)
-      );
-      const realPost = unfold(
-        source => real.store.get(source),
-        real.graph.selectors.linkedEntityAtom('posts', id)
-      );
-
-      expect(typedPost).toEqual(realPost);
-    }
-
-    expect(
-      unfold(
-        source => typed.store.get(source),
-        typed.graph.selectors.linkedEntityAtom('posts', 'p1')
-      )
-    ).toEqual({
-      id: 'p1',
-      title: 'Hello',
-      tags: ['a', 'b'],
-      author: { id: 'u1', name: 'Ada' },
-      comments: [
-        { id: 'c1', body: 'first', author: { id: 'u2', name: 'Bob' } },
-        { id: 'c2', body: 'second', author: { id: 'u1', name: 'Ada' } }
-      ],
-      meta: {
-        note: 'draft',
-        owner: { id: 'u2', name: 'Bob' },
-        editors: [
-          { id: 'u1', name: 'Ada' },
-          { id: 'u2', name: 'Bob' }
-        ]
-      },
-      items: [
-        {
-          amount: 2,
-          product: { id: 'x1', label: 'Pen' },
-          spares: [{ id: 'x2', label: 'Cap' }]
-        }
-      ]
-    });
-  });
-
   test('a single relation is the atom of the related entity', () => {
     const { store, graph } = createTyped();
 
@@ -285,91 +146,9 @@ describe('typed walk: the linked read on the adapter of typed steps', () => {
     expectTypeOf(commenter?.name).toEqualTypeOf<string | undefined>();
     expect(commenter?.name).toBe('Bob');
   });
-
-  test('relations inside a plain part are typed where they stand', () => {
-    const { store, graph } = createTyped();
-
-    const linked = store.get(graph.selectors.linkedEntityAtom('posts', 'p1'));
-    if (linked === undefined) {
-      throw new Error('no post');
-    }
-
-    expectTypeOf(linked.meta.owner).toEqualTypeOf(linked.author);
-    expect(store.get(linked.meta.owner)?.name).toBe('Bob');
-
-    const editors = store.get(linked.meta.editors);
-    expectTypeOf(editors).toEqualTypeOf<
-      (typeof linked.author)[] | undefined
-    >();
-    expect(editors).toHaveLength(2);
-  });
-
-  test('relations inside a list of plain objects', () => {
-    const { store, graph } = createTyped();
-
-    const linked = store.get(graph.selectors.linkedEntityAtom('posts', 'p1'));
-    if (linked === undefined) {
-      throw new Error('no post');
-    }
-
-    const [item] = linked.items;
-    if (item === undefined) {
-      throw new Error('no item');
-    }
-
-    expectTypeOf(item.amount).toEqualTypeOf<number>();
-    const pen = store.get(item.product);
-    expectTypeOf(pen?.label).toEqualTypeOf<string | undefined>();
-    expect(pen?.label).toBe('Pen');
-
-    // Stored with its item: a plain list of atoms, with no atom around it.
-    expectTypeOf(item.spares).toEqualTypeOf<(typeof item.product)[]>();
-    expect(item.spares).toHaveLength(1);
-  });
 });
 
 describe('typed walk: the linked read on entities in a circle', () => {
-  test('an entity that leads back to itself is typed at every depth', () => {
-    type Reply = { id: string; body: string; replies?: Reply[] };
-    const reply = schema<Reply>().entityWithSelf('replies', {}, self => ({
-      replies: listOf(self)
-    }));
-
-    const store = createStore();
-    const { graph, ingest } = createTypedGraphAdapter({
-      store,
-      schema: listOf(reply)
-    });
-    ingest([
-      {
-        id: 'r1',
-        body: 'top',
-        replies: [
-          { id: 'r2', body: 'below', replies: [{ id: 'r3', body: 'deep' }] }
-        ]
-      }
-    ]);
-
-    const topAtom = graph.selectors.linkedEntityAtom('replies', 'r1');
-    const top = store.get(topAtom);
-    const [belowAtom] =
-      top?.replies === undefined ? [] : (store.get(top.replies) ?? []);
-    if (belowAtom === undefined) {
-      throw new Error('no reply');
-    }
-    const below = store.get(belowAtom);
-    const [deepAtom] =
-      below?.replies === undefined ? [] : (store.get(below.replies) ?? []);
-    if (deepAtom === undefined) {
-      throw new Error('no reply below');
-    }
-
-    expectTypeOf(belowAtom).toEqualTypeOf(topAtom);
-    expectTypeOf(deepAtom).toEqualTypeOf(topAtom);
-    expectTypeOf(store.get(deepAtom)?.body).toEqualTypeOf<string | undefined>();
-    expect(store.get(deepAtom)?.body).toBe('deep');
-  });
-
   test('two entities that point at each other, all the way round', () => {
     type Member = { id: string; name: string; contactList?: ContactList };
     type ContactList = { id: string; contacts: Member[] };

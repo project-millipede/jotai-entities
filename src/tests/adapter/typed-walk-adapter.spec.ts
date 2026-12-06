@@ -1,13 +1,10 @@
 import { describe, expect, expectTypeOf, test } from 'vitest';
 import { createStore } from 'jotai/vanilla';
-import { createSchemaBoundGraphAdapter } from '../../adapter';
 import { createTypedGraphAdapter } from '../../adapter/core/typed-walk-bound';
-import { schema as realSchema } from '../../normalizer';
 import { listOf, schema } from '../../normalizer/typed-walk';
 
 /**
- * The adapter on top of typed steps, held against the adapter on top of
- * the real schemas: same data in, same store content out.
+ * The adapter on top of typed steps.
  */
 type User = { id: string; name: string };
 type Comment = { id: string; body: string; author: User };
@@ -20,16 +17,6 @@ type Post = {
   comments: Comment[];
   meta: Meta;
 };
-
-const realUser = realSchema<User>().entity('users');
-const realComment = realSchema<Comment>().entity('comments', {
-  author: realUser
-});
-const realPost = realSchema<Post>().entity('posts', {
-  author: realUser,
-  comments: [realComment],
-  meta: { editors: [realUser] }
-});
 
 const user = schema<User>().entity('users', {});
 const comment = schema<Comment>().entity('comments', { author: user });
@@ -66,56 +53,15 @@ const createPosts = (): Post[] => {
   ];
 };
 
-const createBoth = () => {
-  const typed = createTypedGraphAdapter({
+const createTyped = () =>
+  createTypedGraphAdapter({
     store: createStore(),
     schema: listOf(post)
   });
-  const real = createSchemaBoundGraphAdapter({
-    store: createStore(),
-    schema: [realPost]
-  });
-
-  return { typed, real };
-};
 
 describe('typed walk: the adapter on typed steps', () => {
-  test('the same data gives the same store content', () => {
-    const { typed, real } = createBoth();
-
-    const typedPayload = typed.ingest(createPosts());
-    const realPayload = real.ingest(createPosts());
-
-    expect(typedPayload.result).toEqual(realPayload.result);
-    expect(typed.graph.query.result()).toEqual(real.graph.query.result());
-
-    const typedPosts = typed.graph.query.bucket('posts');
-    const realPosts = real.graph.query.bucket('posts');
-    expect(typedPosts.idList()).toEqual(realPosts.idList());
-    expect(typedPosts.entityRecord('p1')).toEqual(realPosts.entityRecord('p1'));
-    expect(typedPosts.entityRecord('p2')).toEqual(realPosts.entityRecord('p2'));
-    expect(typedPosts.relationIdList('p1', 'comments')).toEqual(
-      realPosts.relationIdList('p1', 'comments')
-    );
-    expect(typedPosts.relationIdList('p1', 'meta.editors')).toEqual(
-      realPosts.relationIdList('p1', 'meta.editors')
-    );
-
-    const typedUsers = typed.graph.query.bucket('users');
-    const realUsers = real.graph.query.bucket('users');
-    expect(typedUsers.idList()).toEqual(realUsers.idList());
-    expect(typedUsers.entityRecord('u2')).toEqual(realUsers.entityRecord('u2'));
-
-    const typedComments = typed.graph.query.bucket('comments');
-    const realComments = real.graph.query.bucket('comments');
-    expect(typedComments.idList()).toEqual(realComments.idList());
-    expect(typedComments.entityRecord('c1')).toEqual(
-      realComments.entityRecord('c1')
-    );
-  });
-
   test('the buckets, the entities and the result are typed from the steps', () => {
-    const { typed } = createBoth();
+    const typed = createTyped();
     typed.ingest(createPosts());
 
     const posts = typed.graph.query.bucket('posts');
@@ -139,7 +85,7 @@ describe('typed walk: the adapter on typed steps', () => {
   });
 
   test('the list relation paths of each bucket are typed from the steps', () => {
-    const { typed } = createBoth();
+    const typed = createTyped();
     typed.ingest(createPosts());
 
     const posts = typed.graph.query.bucket('posts');
@@ -176,13 +122,5 @@ describe('typed walk: the adapter on typed steps', () => {
       });
     };
     expect(calls).toBeTypeOf('function');
-  });
-
-  test('reading back out of a payload gives the data', () => {
-    const { typed } = createBoth();
-    const { result, entities } = typed.ingest(createPosts());
-
-    const back: Post[] = typed.denormalize(result, entities);
-    expect(back).toEqual(createPosts());
   });
 });

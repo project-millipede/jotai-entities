@@ -32,7 +32,7 @@
 //   });
 // ============================================================================
 
-import { EntityOrListSchema, RouteSchema } from './types.atomic';
+import type { EntityOrListSchema, RouteSchema } from './types.atomic';
 import type { IsWideSchema } from './types.common';
 import type { EntitySchemaShape, InputOf } from './types.shape';
 
