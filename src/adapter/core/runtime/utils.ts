@@ -7,7 +7,7 @@
 import type { GraphBucketMap, GraphBucketKey } from '../types';
 import type { ReadEntityFn } from './types';
 
-const hasTargetEntity = <
+export const hasTargetEntity = <
   TBuckets extends GraphBucketMap,
   K extends GraphBucketKey<TBuckets>
 >(
@@ -16,5 +16,3 @@ const hasTargetEntity = <
 ): boolean => {
   return readEntity(input) !== undefined;
 };
-
-export { hasTargetEntity };

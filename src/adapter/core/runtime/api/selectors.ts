@@ -28,7 +28,7 @@ import { createGraphSelectors } from '../../selectors';
  * selectors.entityAtom('posts', 'p1');       // the stored entity
  * selectors.linkedEntityAtom('posts', 'p1'); // its relations as atoms
  */
-const buildSelectors = (
+export const buildSelectors = (
   registry: ReturnType<typeof createAdapterRegistry>,
   relationResolver: RelationResolver
 ): GraphSelectors => {
@@ -39,5 +39,3 @@ const buildSelectors = (
     ...createLinkedSelectors(sliceSelectors, relationResolver)
   };
 };
-
-export { buildSelectors };

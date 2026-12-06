@@ -13,7 +13,7 @@ import type {
 } from '../../types';
 import type { ReadEntityFn, ReadRelationIdsFn, RuntimeView } from '../types';
 
-type BucketQueryHandle<
+export type BucketQueryHandle<
   TMap extends GraphBucketMap,
   K extends GraphBucketKey<TMap> = GraphBucketKey<TMap>
 > = {
@@ -25,7 +25,7 @@ type BucketQueryHandle<
   idList: () => string[];
 };
 
-const buildQuery = <TBuckets extends GraphBucketMap, TResult>(input: {
+export const buildQuery = <TBuckets extends GraphBucketMap, TResult>(input: {
   runtime: RuntimeView<TBuckets, TResult>;
   readEntity: ReadEntityFn<TBuckets>;
   readRelationIds: ReadRelationIdsFn<TBuckets>;
@@ -81,6 +81,3 @@ const buildQuery = <TBuckets extends GraphBucketMap, TResult>(input: {
 
   return query;
 };
-
-export { buildQuery };
-export type { BucketQueryHandle };

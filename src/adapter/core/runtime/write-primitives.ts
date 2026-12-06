@@ -46,7 +46,7 @@ import type { GraphAdapterWritePrimitives } from './types';
  * // => false
  * // events: [{ kind: 'entity.merge', bucketKey: 'posts', id: 'p1', changed: false }]
  */
-const buildWritePrimitives = <TBuckets extends EntityBucketMap>(input: {
+export const buildWritePrimitives = <TBuckets extends EntityBucketMap>(input: {
   writeContext: GraphWriteContext;
   emitMutation: (event: AdapterMutationEvent) => void;
 }): GraphAdapterWritePrimitives<TBuckets> => {
@@ -92,5 +92,3 @@ const buildWritePrimitives = <TBuckets extends EntityBucketMap>(input: {
     }
   };
 };
-
-export { buildWritePrimitives };

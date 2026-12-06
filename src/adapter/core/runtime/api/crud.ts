@@ -48,7 +48,7 @@ import type {
  * crud.update({ bucketKey: 'posts', id: '', partial: { title: 'New' } });
  * // TypeError: Entity "posts": the id must not be an empty string.
  */
-const buildCrud = <TBuckets extends EntityBucketMap>(input: {
+export const buildCrud = <TBuckets extends EntityBucketMap>(input: {
   readEntity: ReadEntityFn<TBuckets>;
   writePrimitives: GraphAdapterWritePrimitives<TBuckets>;
   assertEntityRef: AssertEntityRefFn;
@@ -102,5 +102,3 @@ const buildCrud = <TBuckets extends EntityBucketMap>(input: {
     }
   };
 };
-
-export { buildCrud };

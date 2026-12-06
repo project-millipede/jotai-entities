@@ -27,7 +27,7 @@ import type { IngestedPayload } from '../../schema-bound';
  * payload typed from a schema cannot be shown to match a bucket map at
  * compile time (and does not need to: see `IngestPayload`).
  */
-type IngestPayloadFn<TResult = unknown> = <TPayload extends IngestPayload>(
+export type IngestPayloadFn<TResult = unknown> = <TPayload extends IngestPayload>(
   payload: TPayload
 ) => IngestedPayload<TPayload, TResult>;
 
@@ -64,7 +64,7 @@ type IngestPayloadFn<TResult = unknown> = <TPayload extends IngestPayload>(
  * // => { entities: { posts: { p1: {...} } }, result: ['p1'], resultAtom }
  * // events: [{ kind: 'ingest', bucketKeys: ['posts'], changed: true }]
  */
-const buildIngest = <TResult>(input: {
+export const buildIngest = <TResult>(input: {
   writeContext: GraphWriteContext;
   emitMutation: (event: AdapterMutationEvent) => void;
   resultAtom: Atom<TResult | undefined>;
@@ -85,6 +85,3 @@ const buildIngest = <TResult>(input: {
 
   return ingestPayload;
 };
-
-export { buildIngest };
-export type { IngestPayloadFn };
