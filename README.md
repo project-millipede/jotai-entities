@@ -987,9 +987,9 @@ const adapter = createGraphAdapter({
     onMutation: event => {
       // One event per write, also when nothing changed.
       // { kind: 'ingest', bucketKeys, changed }
-      // { kind: 'entity.merge',  bucketKey, id, changed }
-      // { kind: 'relation.ops',  bucketKey, id, relationPath, changed }
-      // { kind: 'entity.delete', bucketKey, id, deleted }
+      // { kind: 'entityMerge',  bucketKey, id, changed }
+      // { kind: 'relationOps',  bucketKey, id, relationPath, changed }
+      // { kind: 'entityDelete', bucketKey, id, deleted }
     }
   }
 });

@@ -219,7 +219,7 @@ describe('what is stored for a slice', () => {
     expect(store.get(selectors.orderAtom('comments'))).toEqual(['c9']);
     // Nothing but the id was stored, so the write reports no change of data.
     expect(events).toEqual([
-      { kind: 'entity.merge', bucketKey: 'comments', id: 'c9', changed: false }
+      { kind: 'entityMerge', bucketKey: 'comments', id: 'c9', changed: false }
     ]);
   });
 });
@@ -366,7 +366,7 @@ describe('values that are already stored notify nobody, on every way in', () => 
 
     expect(counts).toEqual(nobody);
     expect(events).toEqual([
-      { kind: 'entity.merge', bucketKey: 'posts', id: 'p1', changed: false }
+      { kind: 'entityMerge', bucketKey: 'posts', id: 'p1', changed: false }
     ]);
   });
 
@@ -384,7 +384,7 @@ describe('values that are already stored notify nobody, on every way in', () => 
     expect(counts).toEqual(nobody);
     expect(events).toEqual([
       {
-        kind: 'relation.ops',
+        kind: 'relationOps',
         bucketKey: 'posts',
         id: 'p1',
         relationPath: 'comments',

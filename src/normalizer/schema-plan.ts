@@ -177,7 +177,7 @@ export const PlanKind = {
 /**
  * The name of a kind, derived from `PlanKind`.
  */
-export type PlanKindName = (typeof PlanKind)[keyof typeof PlanKind];
+export type PlanKindType = (typeof PlanKind)[keyof typeof PlanKind];
 
 /**
  * SlotKind

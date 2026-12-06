@@ -455,7 +455,7 @@ export type IngestPayload = {
   result: unknown;
 };
 
-export const RELATION_OP_KIND = {
+export const RelationOpKind = {
   PATCH: 'patch',
   APPEND: 'append',
   PREPEND: 'prepend',
@@ -464,17 +464,17 @@ export const RELATION_OP_KIND = {
 } as const;
 
 type RelationOpsPatchByDiff = {
-  kind?: typeof RELATION_OP_KIND.PATCH;
+  kind?: typeof RelationOpKind.PATCH;
   add?: readonly string[];
   remove?: readonly string[];
 };
 
 type RelationOpsPatchByIds = {
   kind:
-    | typeof RELATION_OP_KIND.APPEND
-    | typeof RELATION_OP_KIND.PREPEND
-    | typeof RELATION_OP_KIND.REMOVE
-    | typeof RELATION_OP_KIND.REPLACE;
+    | typeof RelationOpKind.APPEND
+    | typeof RelationOpKind.PREPEND
+    | typeof RelationOpKind.REMOVE
+    | typeof RelationOpKind.REPLACE;
   ids: readonly string[];
 };
 
@@ -540,15 +540,15 @@ export type DeleteEntityPatch<
   id: string;
 };
 
-export const ADAPTER_MUTATION_KIND = {
+export const AdapterMutationKind = {
   INGEST: 'ingest',
-  ENTITY_MERGE: 'entity.merge',
-  RELATION_OPS: 'relation.ops',
-  ENTITY_DELETE: 'entity.delete'
+  ENTITY_MERGE: 'entityMerge',
+  RELATION_OPS: 'relationOps',
+  ENTITY_DELETE: 'entityDelete'
 } as const;
 
-export type AdapterMutationKind =
-  (typeof ADAPTER_MUTATION_KIND)[keyof typeof ADAPTER_MUTATION_KIND];
+export type AdapterMutationKindType =
+  (typeof AdapterMutationKind)[keyof typeof AdapterMutationKind];
 
 type AdapterEntityMutationTarget = {
   bucketKey: string;
@@ -556,24 +556,24 @@ type AdapterEntityMutationTarget = {
 };
 
 export type AdapterIngestMutationEvent = {
-  kind: typeof ADAPTER_MUTATION_KIND.INGEST;
+  kind: typeof AdapterMutationKind.INGEST;
   bucketKeys: string[];
   changed: boolean;
 };
 
 export type AdapterEntityMergeMutationEvent = AdapterEntityMutationTarget & {
-  kind: typeof ADAPTER_MUTATION_KIND.ENTITY_MERGE;
+  kind: typeof AdapterMutationKind.ENTITY_MERGE;
   changed: boolean;
 };
 
 export type AdapterRelationOpsMutationEvent = AdapterEntityMutationTarget & {
-  kind: typeof ADAPTER_MUTATION_KIND.RELATION_OPS;
+  kind: typeof AdapterMutationKind.RELATION_OPS;
   relationPath: string;
   changed: boolean;
 };
 
 export type AdapterEntityDeleteMutationEvent = AdapterEntityMutationTarget & {
-  kind: typeof ADAPTER_MUTATION_KIND.ENTITY_DELETE;
+  kind: typeof AdapterMutationKind.ENTITY_DELETE;
   deleted: boolean;
 };
 

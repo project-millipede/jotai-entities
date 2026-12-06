@@ -14,7 +14,7 @@ import type {
   AdapterMutationEvent,
   IngestPayload
 } from '../../../common/types';
-import { ADAPTER_MUTATION_KIND as mutationKind } from '../../../common/types';
+import { AdapterMutationKind } from '../../../common/types';
 import type { IngestedPayload } from '../../schema-bound';
 
 /**
@@ -75,7 +75,7 @@ export const buildIngest = <TResult>(input: {
     const changed = ingestNormalizedPayloadOperation(writeContext, payload);
 
     emitMutation({
-      kind: mutationKind.INGEST,
+      kind: AdapterMutationKind.INGEST,
       bucketKeys: Object.keys(payload.entities),
       changed
     });
