@@ -234,13 +234,13 @@ export const createJotaiGraphStore = (
   };
 
   /**
-   * The one write that stores entities of a bucket.
+   * Stores the prepared entities of one bucket in a single write.
    *
-   * It is a write atom on purpose. Jotai notifies readers when a write is
-   * complete, so everything set in here reaches a reader as one change. Set
-   * through separate store calls, a reader of a whole entity would see its
-   * new fields next to its old lists in between, and a reader of the
-   * bucket's order would be notified once per new entity.
+   * A standalone call passes `store.set` to start the write. Subscribers
+   * see the updated fields, lists and bucket order together.
+   *
+   * During ingestion, the caller passes the outer action's `set` so that
+   * all changed buckets and the result share the same write.
    *
    * 1. An entity that exists keeps its atoms: its fields atom is set, which
    *    does nothing for the reference it holds, and its list atoms are
@@ -254,7 +254,7 @@ export const createJotaiGraphStore = (
    *
    * @example
    * // posts holds p1.
-   * store.set(writeEntitiesAtom, {
+   * applyBucketWrite(store.set, {
    *   bucketKey: 'posts',
    *   entities: [
    *     { id: 'p1', fields: { id: 'p1', title: 'New' }, lists: new Map() },
@@ -262,10 +262,11 @@ export const createJotaiGraphStore = (
    *     { id: 'p3', fields: { id: 'p3' }, lists: new Map() }
    *   ]
    * });
-   * // The fields atom of p1 holds the new record. The atom of 'posts' holds
-   * // one new map with p1, p2 and p3. Every reader was notified once.
+   * // The fields atom of p1 now holds { id: 'p1', title: 'New' }.
+   * // The bucket gets one new map. A subscriber to the order of posts
+   * // sees ['p1', 'p2', 'p3'] once.
    */
-  const writeEntitiesAtom = atom(null, (get, set, write: BucketWrite) => {
+  const applyBucketWrite = createBatchedWrite((get, set, write: BucketWrite) => {
     const { bucketKey, entities } = write;
 
     const buckets = get(registry.bucketsAtom);
@@ -311,8 +312,7 @@ export const createJotaiGraphStore = (
    * The one write that removes an entity, so that readers see the entity and,
    * where it was the last one, its bucket go in one change.
    */
-  const removeEntityAtom = atom(
-    null,
+  const applyEntityRemoval = createBatchedWrite(
     (get, set, bucketKey: string, id: string): boolean => {
       return removeEntity({ get, set }, registry, bucketKey, id);
     }
@@ -321,7 +321,7 @@ export const createJotaiGraphStore = (
   const applyIngest = createBatchedWrite(
     (_get, set, ingestWrite: IngestWrite) => {
       for (const bucketWrite of ingestWrite.buckets) {
-        set(writeEntitiesAtom, bucketWrite);
+        applyBucketWrite(set, bucketWrite);
       }
 
       if (Object.hasOwn(ingestWrite, 'result')) {
@@ -332,10 +332,9 @@ export const createJotaiGraphStore = (
 
   return {
     readEntity,
-    writeEntities: (bucketKey, entities) => {
-      store.set(writeEntitiesAtom, { bucketKey, entities });
-    },
-    removeEntity: (bucketKey, id) => store.set(removeEntityAtom, bucketKey, id),
+    writeEntities: (bucketKey, entities) =>
+      applyBucketWrite(store.set, { bucketKey, entities }),
+    removeEntity: (bucketKey, id) => applyEntityRemoval(store.set, bucketKey, id),
     readEntityLists,
     readResult: () => store.get(registry.rootResultAtom),
     writeIngest: ingestWrite => applyIngest(store.set, ingestWrite)
