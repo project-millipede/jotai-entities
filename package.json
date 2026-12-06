@@ -25,6 +25,7 @@
   "bugs": {
     "url": "https://github.com/project-millipede/jotai-entities/issues"
   },
+  "license": "MIT",
   "sideEffects": false,
   "main": "./dist/index.cjs",
   "types": "./dist/index.d.ts",
@@ -53,7 +54,8 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE-MIT"
   ],
   "scripts": {
     "test": "vitest run",
