@@ -1,6 +1,6 @@
 {
   "name": "jotai-entities",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "Keep server data in Jotai, normalized, and let React re-render only what changed.",
   "keywords": [
