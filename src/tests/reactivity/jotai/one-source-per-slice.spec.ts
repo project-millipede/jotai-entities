@@ -2,7 +2,10 @@ import { describe, expect, expectTypeOf, test } from 'vitest';
 import { createStore, type Atom } from 'jotai/vanilla';
 import {
   createSchemaBoundGraphAdapter,
-  type GraphAdapterMutationEvent
+  type GraphAdapterHandle,
+  type GraphAdapterMutationEvent,
+  type GraphBucketMapFromSchema,
+  type GraphResultFromSchema
 } from '../../../adapter';
 import { schema } from '../../../normalizer';
 
@@ -46,13 +49,21 @@ const createPostP1 = (): StoredPost => ({
   comments: ['c1']
 });
 
+const user = schema<User>().entity('users');
+const comment = schema<Comment>().entity('comments');
+const post = schema<Post>().entity('posts', {
+  comments: [comment],
+  meta: { editors: [user] }
+});
+
+type PostListSchema = (typeof post)[];
+
+type PostGraph = GraphAdapterHandle<
+  GraphBucketMapFromSchema<PostListSchema>,
+  GraphResultFromSchema<PostListSchema>
+>;
+
 const createAdapter = () => {
-  const user = schema<User>().entity('users');
-  const comment = schema<Comment>().entity('comments');
-  const post = schema<Post>().entity('posts', {
-    comments: [comment],
-    meta: { editors: [user] }
-  });
   const events: GraphAdapterMutationEvent[] = [];
   const { graph, ingestPayload } = createSchemaBoundGraphAdapter({
     store: createStore(),
@@ -82,7 +93,7 @@ type SliceCounts = {
 };
 
 /** Subscribes to every slice of posts/p1 and counts the notifications. */
-const watchP1 = (graph: ReturnType<typeof createAdapter>['graph']) => {
+const watchP1 = (graph: PostGraph) => {
   const { store, selectors } = graph;
   const atoms = {
     whole: selectors.entityAtom('posts', 'p1'),
