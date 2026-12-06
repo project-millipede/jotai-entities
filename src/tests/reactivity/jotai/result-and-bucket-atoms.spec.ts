@@ -1,5 +1,5 @@
-import { describe, expect, expectTypeOf, test } from 'vitest';
-import { createStore, type Atom } from 'jotai/vanilla';
+import { describe, expect, expectTypeOf, test, vi } from 'vitest';
+import { atom, createStore, type Atom } from 'jotai/vanilla';
 import { createSchemaBoundGraphAdapter } from '../../../adapter';
 import {
   createSeedGraphAdapter,
@@ -42,6 +42,35 @@ describe('resultAtom', () => {
     unsubscribe();
   });
 
+  test('publishes both buckets and clears the result together', ({
+    onTestFinished
+  }) => {
+    const { store, selectors, ingestPayload } = createSeedGraphAdapter();
+    ingestPayload({ entities: {}, result: 'previous' });
+    expect(store.get(selectors.resultAtom)).toBe('previous');
+
+    const postIds = selectors.orderAtom('posts');
+    const commentIds = selectors.orderAtom('comments');
+    const snapshot = atom(get => ({
+      posts: get(postIds),
+      comments: get(commentIds),
+      result: get(selectors.resultAtom)
+    }));
+
+    const onSnapshot = vi.fn();
+    const unsubscribe = store.sub(snapshot, () => onSnapshot(store.get(snapshot)));
+    onTestFinished(unsubscribe);
+
+    const { posts, comments } = createGraphSeedPayload().entities;
+    ingestPayload({ entities: { posts, comments }, result: undefined });
+
+    expect(onSnapshot).toHaveBeenCalledExactlyOnceWith({
+      posts: ['p1', 'p2'],
+      comments: ['c1', 'c2'],
+      result: undefined
+    });
+  });
+
   test('an equal result ingested again keeps its reference and notifies nobody', () => {
     const adapter = createSeedGraphAdapter(createStore());
     const { resultAtom } = adapter.selectors;
@@ -54,8 +83,11 @@ describe('resultAtom', () => {
       notifications += 1;
     });
 
-    // A new array with the same ids: the same result.
-    adapter.ingestPayload({ entities: {}, result: ['p1', 'p2'] });
+    // The buckets change, but the result contains the same ids.
+    adapter.ingestPayload({
+      entities: createGraphSeedPayload().entities,
+      result: ['p1', 'p2']
+    });
 
     expect(notifications).toBe(0);
     expect(adapter.store.get(resultAtom)).toBe(resultBefore);

@@ -67,6 +67,24 @@ export type EntityWrite = {
 };
 
 /**
+ * Everything one write of entities carries: the bucket, and what to store
+ * for each entity.
+ */
+export type BucketWrite = {
+  bucketKey: string;
+  entities: readonly EntityWrite[];
+};
+
+/**
+ * The bucket writes and optional result of one ingest. Omit `result` to keep
+ * the stored value. A present `result` replaces it, even when it is `undefined`.
+ */
+export type IngestWrite = {
+  buckets: readonly BucketWrite[];
+  result?: unknown;
+};
+
+/**
  * The operations a store has to offer the graph rules.
  *
  * 1. Entities are addressed by bucket key and id, lists by bucket key, id and
@@ -181,17 +199,15 @@ export type GraphStore = {
   readResult: () => unknown;
 
   /**
-   * Stores the `result` of the payload that was ingested last.
+   * Applies the changed buckets in order and the result last. Readers see
+   * all changes from this ingest together.
    *
-   * 1. The result is a slice like an entity or a list: a caller that finds
-   *    the new result equal to the stored one does not write it, so the
-   *    stored reference stays and nobody reading it is notified.
-   *
-   * @param result - The result as the payload carried it.
-   * @returns Nothing.
+   * @param ingestWrite - The prepared bucket writes and the result if it changed.
    *
    * @example
-   * store.writeResult(['p1', 'p2']);
+   * store.writeIngest({ buckets: [posts, comments], result: ['p1', 'p2'] });
+   * store.writeIngest({ buckets: [posts] }); // keep the result
+   * store.writeIngest({ buckets: [], result: undefined }); // clear the result
    */
-  writeResult: (result: unknown) => void;
+  writeIngest: (ingestWrite: IngestWrite) => void;
 };
