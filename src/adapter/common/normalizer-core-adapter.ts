@@ -11,7 +11,13 @@ import {
   declaredListRelationPaths,
   type RelationResolver
 } from './schema-relations';
-import type { EntityLists, EntityWrite, GraphStore } from './store-port';
+import type {
+  BucketWrite,
+  EntityLists,
+  EntityWrite,
+  GraphStore,
+  IngestWrite
+} from './store-port';
 import type {
   DeleteEntityPatch,
   EntityMergePatch,
@@ -299,10 +305,8 @@ const prepareEntityWrite = (
  *    slice equal to the stored one, compared by content, keeps its
  *    reference, so nobody reading it is notified. An entity whose merge
  *    changes nothing is not written at all.
- * 4. All entities of one bucket are stored in one write. A reader of a
- *    whole entity is notified once, also when fields and lists both change,
- *    and a reader of the bucket's order is notified once, however many
- *    entities are new.
+ * 4. Changes are collected per bucket. The store applies all changed buckets
+ *    and the result in one write so readers see them together.
  * 5. An entity that is not stored yet is created, and joins the end of its
  *    bucket's order.
  * 6. A bucket, or an entity, that is not a plain object is skipped.
@@ -358,7 +362,7 @@ export const ingestNormalizedPayload = (
     return false;
   }
 
-  let changed = false;
+  const bucketWrites: BucketWrite[] = [];
 
   // Checked as a whole before the first write: a payload that breaks an input
   // rule stores nothing.
@@ -400,18 +404,24 @@ export const ingestNormalizedPayload = (
     }
 
     if (writes.length > 0) {
-      store.writeEntities(bucketKey, writes);
-      changed = true;
+      bucketWrites.push({ bucketKey, entities: writes });
     }
   }
 
+  const ingestWrite: IngestWrite = {
+    buckets: bucketWrites
+  };
+
   // The result is a slice like any other: an equal one keeps its reference.
   if (!areEntityValuesEqual(store.readResult(), payload.result)) {
-    store.writeResult(payload.result);
-    changed = true;
+    ingestWrite.result = payload.result;
+  } else if (bucketWrites.length === 0) {
+    return false;
   }
 
-  return changed;
+  store.writeIngest(ingestWrite);
+
+  return true;
 };
 
 /**

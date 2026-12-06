@@ -9,17 +9,15 @@ import {
   type EntityRelationMap,
   type RelationIdsAtom
 } from './atom-graph-registry';
-import type { EntityLists, EntityWrite, GraphStore } from './store-port';
+import { createBatchedWrite } from './create-batched-write';
+import type {
+  BucketWrite,
+  EntityLists,
+  EntityWrite,
+  GraphStore,
+  IngestWrite
+} from './store-port';
 import type { AdapterStore, EntityRecord } from './types';
-
-/**
- * Everything one write of entities carries: the bucket, and what to store
- * for each entity.
- */
-type BucketWrite = {
-  bucketKey: string;
-  entities: readonly EntityWrite[];
-};
 
 /** The entities of a bucket that holds none. Shared and never written to. */
 const NO_ENTITIES: BucketEntities = new Map<string, EntityAtoms>();
@@ -168,7 +166,8 @@ const writeEntityLists = (
  * 4. A stored value is replaced only when a different reference is given, so
  *    an unchanged value notifies nobody.
  * 5. One call of `writeEntities` is one write: readers are notified once,
- *    when all of it is stored.
+ *    when all of it is stored. An ingest groups all its bucket writes and
+ *    the result in one action.
  *
  * @param store - The Jotai store that holds the values.
  * @param registry - The two root atoms of the adapter.
@@ -319,6 +318,18 @@ export const createJotaiGraphStore = (
     }
   );
 
+  const applyIngest = createBatchedWrite(
+    (_get, set, ingestWrite: IngestWrite) => {
+      for (const bucketWrite of ingestWrite.buckets) {
+        set(writeEntitiesAtom, bucketWrite);
+      }
+
+      if (Object.hasOwn(ingestWrite, 'result')) {
+        set(registry.rootResultAtom, ingestWrite.result);
+      }
+    }
+  );
+
   return {
     readEntity,
     writeEntities: (bucketKey, entities) => {
@@ -327,8 +338,6 @@ export const createJotaiGraphStore = (
     removeEntity: (bucketKey, id) => store.set(removeEntityAtom, bucketKey, id),
     readEntityLists,
     readResult: () => store.get(registry.rootResultAtom),
-    writeResult: result => {
-      store.set(registry.rootResultAtom, result);
-    }
+    writeIngest: ingestWrite => applyIngest(store.set, ingestWrite)
   };
 };
