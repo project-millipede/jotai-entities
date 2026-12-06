@@ -6,9 +6,9 @@
  */
 
 import {
-  applyEntityMergePatch as applyEntityMergePatchOperation,
-  applyRelationOps as applyRelationOpsOperation,
-  deleteEntityPatch as deleteEntityPatchOperation,
+  applyEntityMergePatch,
+  applyRelationOps,
+  deleteEntityPatch,
   type GraphWriteContext
 } from '../../common/normalizer-core-adapter';
 import type { AdapterMutationEvent, EntityBucketMap } from '../../common/types';
@@ -54,7 +54,7 @@ export const buildWritePrimitives = <TBuckets extends EntityBucketMap>(input: {
 
   return {
     applyEntityMergePatch: patch => {
-      const changed = applyEntityMergePatchOperation(writeContext, patch);
+      const changed = applyEntityMergePatch(writeContext, patch);
 
       emitMutation({
         kind: AdapterMutationKind.ENTITY_MERGE,
@@ -66,7 +66,7 @@ export const buildWritePrimitives = <TBuckets extends EntityBucketMap>(input: {
       return changed;
     },
     applyRelationOps: patch => {
-      const changed = applyRelationOpsOperation(writeContext, patch);
+      const changed = applyRelationOps(writeContext, patch);
 
       emitMutation({
         kind: AdapterMutationKind.RELATION_OPS,
@@ -79,7 +79,7 @@ export const buildWritePrimitives = <TBuckets extends EntityBucketMap>(input: {
       return changed;
     },
     deleteEntity: patch => {
-      const deleted = deleteEntityPatchOperation(writeContext, patch);
+      const deleted = deleteEntityPatch(writeContext, patch);
 
       emitMutation({
         kind: AdapterMutationKind.ENTITY_DELETE,

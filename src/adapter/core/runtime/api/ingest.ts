@@ -7,7 +7,7 @@
 
 import type { Atom } from 'jotai/vanilla';
 import {
-  ingestNormalizedPayload as ingestNormalizedPayloadOperation,
+  ingestNormalizedPayload,
   type GraphWriteContext
 } from '../../../common/normalizer-core-adapter';
 import type {
@@ -72,7 +72,7 @@ export const buildIngest = <TResult>(input: {
   const { writeContext, emitMutation, resultAtom } = input;
 
   const ingestPayload: IngestPayloadFn<TResult> = payload => {
-    const changed = ingestNormalizedPayloadOperation(writeContext, payload);
+    const changed = ingestNormalizedPayload(writeContext, payload);
 
     emitMutation({
       kind: AdapterMutationKind.INGEST,
