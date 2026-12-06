@@ -1,4 +1,4 @@
-import type { Atom, Store } from 'jotai/vanilla';
+import type { Atom, createStore } from 'jotai/vanilla';
 import type { RelationLink } from '../../normalizer';
 import type { PlanKind } from '../../normalizer/schema-plan';
 import type {
@@ -12,7 +12,10 @@ import type {
   ValueOfKey
 } from '../../utils/type-utils';
 
-export type AdapterStore = Store;
+export type AdapterStore = Pick<
+  ReturnType<typeof createStore>,
+  'get' | 'set' | 'sub'
+>;
 
 /**
  * Type-level tag for a bucket map that states its list relation paths.

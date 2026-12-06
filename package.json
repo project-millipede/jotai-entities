@@ -64,14 +64,17 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p src/tests/tsconfig.json --noEmit"
   },
   "dependencies": {
-    "jotai": "^3.1.0",
     "type-fest": "^6.0.3"
+  },
+  "peerDependencies": {
+    "jotai": "^3.0.0"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "happy-dom": "^21.0.4",
+    "jotai": "^3.1.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tsdown": "^0.23.8",
