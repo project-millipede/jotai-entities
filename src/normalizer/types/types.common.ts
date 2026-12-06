@@ -43,7 +43,7 @@ export type Dictionary<T> = { [id: string]: T | undefined };
  * - `schema<T>()` does not accept a data type whose `id` is anything else,
  *   and `normalize` throws a `TypeError` for an entity whose `id` is present
  *   but not a string.
- * - Numbers are not accepted: the merge engine (`RelationId`) and the adapter
+ * - Numbers are not accepted: the merge engine and the adapter
  *   work with string ids only.
  *
  * Example:

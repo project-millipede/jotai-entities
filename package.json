@@ -35,11 +35,6 @@
       "import": "./dist/index.mjs",
       "require": "./dist/index.cjs"
     },
-    "./merge-v2": {
-      "types": "./dist/merge-v2/index.d.ts",
-      "import": "./dist/merge-v2/index.mjs",
-      "require": "./dist/merge-v2/index.cjs"
-    },
     "./adapter": {
       "types": "./dist/adapter/index.d.ts",
       "import": "./dist/adapter/index.mjs",
