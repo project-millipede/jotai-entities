@@ -8,19 +8,11 @@ import {
 import type { EntityRecord } from './types';
 
 /**
- * What the registry functions need to read and write atoms.
+ * The getter and setter used by the registry functions.
  *
- * 1. A Jotai store has both, so a store can be passed as it is.
- * 2. So can the `get` and `set` a write atom receives. Everything written
- *    through those belongs to one write: readers are notified once, when it
- *    is complete.
- *
- * @example
- * removeEntity(store, registry, 'posts', 'p1');
- *
- * const writeAtom = atom(null, (get, set) => {
- *   removeEntity({ get, set }, registry, 'posts', 'p1');
- * });
+ * 1. A Jotai store provides both functions.
+ * 2. The adapter passes the `{ get, set }` supplied by the current action
+ *    so that all synchronous updates share the same write.
  */
 export type AtomAccess = {
   get: Getter;
@@ -196,28 +188,33 @@ export const ensureEntityRelationSlotAtom = (
 };
 
 /**
- * Removes an entity from the store.
+ * Removes an entity from its bucket.
  *
- * 1. The entity leaves its bucket: a new map without it goes into the
- *    bucket's atom, so the id leaves the bucket's order and readers of the
- *    entity see that it is gone.
- * 2. A bucket that loses its last entity leaves the map of buckets.
- * 3. Nothing else refers to the entity's atoms. Once no reader holds them
- *    either, they can be given up.
+ * 1. The bucket gets a new map without the entity. Its remaining ids
+ *    keep their order.
+ * 2. Removing the last entity also removes the bucket from `bucketsAtom`.
+ * 3. The adapter applies both updates in one action. A subscriber that
+ *    reads the bucket names and entity ids sees the completed removal once.
  *
- * @param store - Reads and writes atoms: a store, or the `get` and `set` of
- *   a write atom.
+ * The entity's atoms can be collected once nothing else holds them.
+ *
+ * @param store - A Jotai store or the `{ get, set }` of the current action.
  * @param registry - The registry of the adapter.
  * @param entityType - The bucket the entity belongs to.
  * @param id - The id of the entity.
  * @returns `true` when an entity was removed, `false` when there was none.
  *
  * @example
- * // stored: posts/p1, the only entity of 'posts'.
- * removeEntity(store, registry, 'posts', 'p1');   // => true
- * removeEntity(store, registry, 'posts', 'p1');   // => false, already gone
+ * import { createBatchedWrite } from './create-batched-write';
  *
- * store.get(registry.bucketsAtom).has('posts');   // => false
+ * const removePost = createBatchedWrite((get, set, id: string) =>
+ *   removeEntity({ get, set }, registry, 'posts', id)
+ * );
+ *
+ * // posts holds only p1.
+ * removePost(store.set, 'p1');                 // => true
+ * store.get(registry.bucketsAtom).has('posts'); // => false
+ * removePost(store.set, 'p1');                 // => false, already gone
  */
 export const removeEntity = (
   store: AtomAccess,
