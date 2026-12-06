@@ -1,6 +1,5 @@
 import {
   atom,
-  type Atom,
   type Getter,
   type PrimitiveAtom,
   type Setter
@@ -153,38 +152,6 @@ export const findEntityAtoms = (
   const bucketAtom = findBucketAtom(get, registry, entityType);
 
   return bucketAtom ? get(bucketAtom).get(id) : undefined;
-};
-
-/**
- * Creates a read-only atom of the map of list atoms of one entity.
- *
- * 1. `undefined` while the entity is not stored; the map once it is.
- * 2. The map is the one in the entity's `listsAtom`: it changes only when a
- *    list is added or dropped, not when ids change.
- * 3. Every call creates a new atom. Keep the atom to subscribe to it.
- *
- * @param registry - The registry of the adapter.
- * @param entityType - The bucket the entity belongs to.
- * @param id - The id of the entity.
- * @returns An atom of the entity's list atoms by path.
- *
- * @example
- * const listSlotAtom = ensureEntityRelationSlotAtom(registry, 'posts', 'p1');
- *
- * store.get(listSlotAtom);
- * // => undefined before posts/p1 is written, afterwards for example
- * //    Map { 'comments' => <atom of ['c1']> }
- */
-export const ensureEntityRelationSlotAtom = (
-  registry: AdapterRegistry,
-  entityType: string,
-  id: string
-): Atom<EntityRelationMap | undefined> => {
-  return atom(get => {
-    const entityAtoms = findEntityAtoms(get, registry, entityType, id);
-
-    return entityAtoms ? get(entityAtoms.listsAtom) : undefined;
-  });
 };
 
 /**
