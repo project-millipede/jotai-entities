@@ -13,10 +13,10 @@ import { atom, type Getter, type Setter } from 'jotai/vanilla';
  *    Each call to `createBatchedWrite` creates one action atom. Reuse the
  *    returned function to run that same action with different arguments.
  *
- * 2. Choose the store
+ * 2. Start a write
  *
- *    Pass `store.set` as the first argument. If the setter uses `this`,
- *    pass `(atom, ...args) => store.set(atom, ...args)`.
+ *    From outside an action, pass `store.set` as the first argument.
+ *    Each call starts a separate write in that store.
  *
  * 3. Pass the arguments
  *
@@ -25,8 +25,8 @@ import { atom, type Getter, type Setter } from 'jotai/vanilla';
  *
  * 4. Compose actions
  *
- *    Inside another action, pass its `set` to run both operations within
- *    the same write.
+ *    Inside an action, use the `set` supplied by Jotai. Pass it to any
+ *    nested action so all updates share the same write.
  *
  * 5. Read intermediate values
  *
