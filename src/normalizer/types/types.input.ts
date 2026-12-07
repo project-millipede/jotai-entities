@@ -33,7 +33,7 @@
 // ============================================================================
 
 import type { EntityOrListSchema, RouteSchema } from './types.atomic';
-import type { IsWideSchema } from './types.common';
+import type { EntitySchemaNode, IsWideSchema } from './types.common';
 import type { EntitySchemaShape, InputOf } from './types.shape';
 
 // ============================================================================
@@ -220,3 +220,79 @@ export type ExtractInputType<S> =
     : S extends unknown // Union distribution
       ? ProcessExtractInput<S>
       : never;
+
+/**
+ * Describes what `denormalize` returns for a literal root schema.
+ *
+ * The root is the schema passed directly to `denormalize`. Read the two
+ * lines of this type as `A | B`. A value of either type is a possible
+ * result. The leading `|` before `ExtractInputType<S>` is optional and
+ * has no effect on the type.
+ *
+ * 1. Read the left side
+ *
+ *    `ExtractInputType<S>` supplies the data type described by the schema.
+ *    For a user schema, it supplies `User` with its declared fields.
+ *
+ * 2. Read the right side
+ *
+ *    `S extends EntitySchemaNode ? undefined : never` checks the root
+ *    schema type. For one entity it adds `undefined` because the requested
+ *    ID might be absent. For a list or object it contributes `never`.
+ *    No value has type `never`, so it adds no possible result.
+ *
+ * 3. Combine the results for each root
+ *
+ *    - For `user`, the type is `User | undefined`. At runtime an existing
+ *      ID gives the user and a missing ID gives `undefined`.
+ *    - For `[user]`, `User[] | never` simplifies to `User[]`.
+ *    - For `{ me: user }`, `{ me: User } | never` simplifies to `{ me: User }`.
+ *    - If the root can be `user` or `[user]`, the conditional checks each
+ *      member separately. The left side gives `User | User[]` and the right
+ *      side gives `undefined | never`. Together they give `User | User[] | undefined`.
+ *
+ * 4. Check where a value is missing
+ *
+ *    The conditional only accounts for the root. An existing user can
+ *    still have an optional `name`. A missing ID inside a list or object
+ *    can also produce `undefined` at that position at runtime, even though
+ *    the root type keeps the declared element or field type. For example,
+ *    a list containing one missing user ID gives `[undefined]` at runtime
+ *    even though its declared type is `User[]`.
+ *
+ * @example
+ * // Read the inferred type for each root schema.
+ * import { schema, type DenormalizedResult } from 'jotai-entities';
+ *
+ * type User = { id: string; name: string };
+ * const user = schema<User>().entity('users');
+ *
+ * type One = DenormalizedResult<typeof user>;         // User | undefined
+ * type List = DenormalizedResult<[typeof user]>;      // User[] | never simplifies to User[]
+ * type Page = DenormalizedResult<{ me: typeof user }>; // { me: User }
+ * type OneOrMany = DenormalizedResult<typeof user | [typeof user]>;
+ * // User | User[] | undefined
+ *
+ * @example
+ * // Distinguish a missing user from an existing user with no name.
+ * import { denormalize, schema } from 'jotai-entities';
+ *
+ * type UserWithOptionalName = { id: string; name?: string };
+ * const userSchema = schema<UserWithOptionalName>().entity('users');
+ * const rows = { users: { u1: { id: 'u1' } } };
+ *
+ * const missing = denormalize('u2', userSchema, rows); // undefined
+ * const found = denormalize('u1', userSchema, rows);   // { id: 'u1' }
+ * if (found !== undefined) {
+ *   found.name; // Type is string | undefined. This user has no name.
+ * }
+ *
+ * @typeParam S - The root schema passed to the literal-schema overload of
+ *   `denormalize`. It can be an entity, list, or object schema, or a union
+ *   of those schema types.
+ *
+ * @see {@link ExtractInputType}
+ */
+export type DenormalizedResult<S> =
+  | ExtractInputType<S>
+  | (S extends EntitySchemaNode ? undefined : never);

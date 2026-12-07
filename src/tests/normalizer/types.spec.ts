@@ -148,6 +148,26 @@ describe('normalizer inferred types', () => {
     expect(restored).toEqual(input);
   });
 
+  describe('denormalize with a literal root', () => {
+    const userSchema = schema<User>().entity('users');
+    const ada = { id: 'u1', name: 'Ada' };
+    const entities = { users: { u1: ada } };
+
+    test('returns undefined for a missing entity ID', () => {
+      const result = denormalize('u2', userSchema, entities);
+
+      expectTypeOf(result).toEqualTypeOf<User | undefined>();
+      expect(result).toBeUndefined();
+    });
+
+    test('keeps the object and replaces its me field with the user', () => {
+      const result = denormalize({ me: 'u1' }, { me: userSchema }, entities);
+
+      expectTypeOf(result).toEqualTypeOf<{ me: User }>();
+      expect(result).toEqual({ me: ada });
+    });
+  });
+
   test('schema definitions reject fields that cannot be relations', () => {
     const { vote, user } = createSchemas();
 

@@ -1,4 +1,5 @@
 import type {
+  DenormalizedResult,
   EntityFields,
   EntityId,
   Entities,
@@ -326,9 +327,7 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
  * Denormalizes a result along a schema of the literal notation: every id
  * is exchanged for its entity, read from the buckets.
  *
- * 1. The result is typed from the type of the schema:
- *    `ExtractInputType<S>`. That type is stated, and the compiler does
- *    not check it. See the summary above the three declarations.
+ * 1. {@link DenormalizedResult} describes the result for the root schema.
  * 2. An id that is not stored gives `undefined` in its place.
  * 3. The schema is prepared at its first use (`prepareSchemasOf`): every
  *    schema it reaches is locked, and nothing is compiled from the
@@ -344,7 +343,7 @@ export class Denormalizer implements EntityWalk<EntityId, EntityFields> {
  * @param schema - The schema that describes it, written as a literal: an
  *   entity schema, a list `[post]`, or a plain object of schemas.
  * @param entities - The buckets to read from.
- * @returns The nested data, typed from the schema.
+ * @returns The nested data, or `undefined` if the root entity id is missing.
  * @throws {Error} When no buckets are handed in.
  *
  * @example
@@ -398,7 +397,7 @@ export function denormalize<S extends SchemaNode>(
   input: NormalizedResult<ExtractInputType<S>, S>,
   schema: S,
   entities: NormalizedEntities<S>
-): ExtractInputType<S>;
+): DenormalizedResult<S>;
 /**
  * Denormalizes a result along a schema of the builder notation: every id
  * is exchanged for its entity, read from the buckets.
