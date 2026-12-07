@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 import { denormalize, normalize, schema } from '../../normalizer';
 
 /**
@@ -28,6 +28,17 @@ describe('denormalize: what counts as already visited', () => {
 
     const back = denormalize(result, personSchema, entities);
 
+    /*
+     * 1. What the round trip guarantees
+     *    `result` is Ada's ID, `'u1'`, and `normalize` stored her record
+     *    at `entities.people[result]`.
+     *
+     * 2. Why the assertion is needed
+     *    `result` has type `string`. TypeScript cannot prove that the bucket
+     *    contains that key, so `back` has type `Person | undefined`.
+     *    The assertion narrows `back` to `Person` before the cycle check.
+     */
+    assert.isDefined(back);
     const { friends = [] } = back;
     const [firstFriend] = friends;
     expect(back.name).toBe('Ada');

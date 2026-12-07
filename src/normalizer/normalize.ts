@@ -3,6 +3,7 @@ import type {
   EntityId,
   Entities,
   EntitySchemaNode,
+  ExtractInputType,
   NormalizedData,
   SchemaNode
 } from './types';
@@ -393,6 +394,7 @@ type NormalizedOutput = {
  *
  * Type parameters:
  * - `I`: the type of the nested data.
+ *   `object` rules out `normalize(42, {})` because TypeScript's `{}` type accepts `42`.
  * - `S`: the type of the schema.
  *
  * @param input - The nested data.
@@ -452,10 +454,10 @@ type NormalizedOutput = {
  * //   comments: { c1: { id: 'c1', text: 'Hi' } }
  * // }
  */
-export function normalize<I extends object, S extends SchemaNode>(
-  input: I,
-  schema: S
-): NormalizedData<I, S>;
+export function normalize<
+  I extends object & ExtractInputType<S>,
+  S extends SchemaNode
+>(input: I, schema: S): NormalizedData<I, S>;
 /**
  * Normalizes an input along a schema of the builder notation: every
  * entity is stored once, in the bucket of its schema, and every relation

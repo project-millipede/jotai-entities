@@ -204,8 +204,8 @@ describe('type engine: cases that were once wrong', () => {
   });
 });
 
-describe('type engine: a schema known only as "some schema"', () => {
-  test('every entry point gives its widest honest type', () => {
+describe('type engine: wide schemas', () => {
+  test('a wide schema gives each entry point its fallback type', () => {
     expectTypeOf<NormalizedEntities<SchemaNode>>().toEqualTypeOf<Entities>();
     expectTypeOf<NormalizedResult<Post[], SchemaNode>>().toEqualTypeOf<
       EntityId | object | undefined
@@ -215,8 +215,9 @@ describe('type engine: a schema known only as "some schema"', () => {
       Record<string, string>
     >();
 
-    // An untyped schema and a list of "some schema" are the same case.
     expectTypeOf<NormalizedEntities<unknown>>().toEqualTypeOf<Entities>();
+
+    // The list shape is known even though its element schema is wide.
     expectTypeOf<ExtractInputType<SchemaNode[]>>().toEqualTypeOf<object[]>();
   });
 });

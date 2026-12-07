@@ -53,7 +53,7 @@ export type {
   NormalizedResult
 } from './types.result';
 
-export type { ExtractInputType } from './types.input';
+export type { DenormalizedResult, ExtractInputType } from './types.input';
 
 export type {
   ListRelationPath,

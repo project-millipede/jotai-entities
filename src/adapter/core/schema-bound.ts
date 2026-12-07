@@ -2,6 +2,7 @@ import type { Atom } from 'jotai/vanilla';
 import { denormalize, normalize } from '../../normalizer';
 import type { ValueOf } from 'type-fest';
 import type {
+  DenormalizedResult,
   ExtractInputType,
   ListRelationPathsByBucket,
   NormalizedData,
@@ -157,7 +158,7 @@ export type SchemaBoundGraphAdapter<S extends SchemaNode> = {
   denormalize: (
     input: NormalizedResult<ExtractInputType<S>, S>,
     entities: NormalizedEntities<S>
-  ) => ExtractInputType<S>;
+  ) => DenormalizedResult<S>;
   ingestPayload: (
     payload: NormalizedData<ExtractInputType<S>, S>
   ) => IngestedPayload<
@@ -203,7 +204,7 @@ export function createSchemaBoundGraphAdapter<S extends SchemaNode>(
   const denormalizeWithSchema = (
     value: NormalizedResult<ExtractInputType<S>, S>,
     entities: NormalizedEntities<S>
-  ): ExtractInputType<S> => {
+  ): DenormalizedResult<S> => {
     return denormalize(value, input.schema, entities);
   };
 

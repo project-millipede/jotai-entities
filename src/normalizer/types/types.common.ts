@@ -7,6 +7,7 @@
 // schema".
 // ============================================================================
 
+import type { ExtendsStrict } from 'type-fest';
 import type { EntityPlan } from '../schema-plan';
 
 // ============================================================================
@@ -382,30 +383,40 @@ export type DefineArgument<Self, Input, Definition> =
 // ============================================================================
 
 /**
- * WIDE SCHEMA KILL SWITCH
+ * Wide-schema recursion guard
  *
- * `true` when `S` is not a specific schema but "some schema": the bare
- * `SchemaNode`, or an untyped value. Such a type matches the entity, array and
- * object branch all at once, and each of those leads back to "some schema", so
- * the type engine would expand forever (TS2589).
+ * Checks whether `S` is too broad to extract a specific data model.
  *
- * The compiler produces these on its own: it substitutes the constraint
- * `SchemaNode` when it inspects a generic `S extends SchemaNode`, and an
- * untyped placeholder when it checks an overload against its implementation.
- * Each entry point of the engine asks this first and answers with its widest
- * honest result instead of recursing.
+ * 1) When the guard applies
+ *    A caller may know only `SchemaNode`. The schema type may also be
+ *    unknown while TypeScript checks an overload against its implementation.
+ *
+ * 2) Why recursion stops
+ *    A list element or object field inside `SchemaNode` can itself be
+ *    `SchemaNode`. Following those types can reach TypeScript's
+ *    instantiation depth limit (TS2589).
+ *
+ * 3) Which fallback is used
+ *    Each caller of this guard chooses its fallback. For example,
+ *    `ExtractInputType<SchemaNode>` gives `object`, while
+ *    `NormalizedEntities<SchemaNode>` gives `Entities`.
  *
  * How it decides:
- * - `unknown extends S`: `S` is untyped.
- * - `[SchemaNode] extends [S]`: every kind of schema fits into `S`. That is
- *   also true of the empty definition `{}`, which is a perfectly specific
- *   schema ("no relations"). `{}` additionally accepts a `string`, the bare
- *   `SchemaNode` does not, and that is what tells the two apart.
+ * - If `string extends S`, use `ExtendsStrict<unknown, S>`. Both `unknown`
+ *   and `any` accept every value. The empty schema `{}` also accepts strings
+ *   in TypeScript, but excludes null and undefined. It stays concrete
+ *   because it declares no fields.
+ * - Otherwise, `ExtendsStrict<SchemaNode, S>` checks whether the entire
+ *   `SchemaNode` union is assignable to `S`. This gives `true` for
+ *   `SchemaNode` and `false` for a particular entity schema.
+ *
+ * @example
+ * type Unspecified = IsWideSchema<SchemaNode>; // true
+ * type Untyped = IsWideSchema<unknown>;        // true
+ * type AnyObject = IsWideSchema<object>;       // true
+ * type Empty = IsWideSchema<{}>;               // false
  */
-export type IsWideSchema<S> = unknown extends S
-  ? true
-  : [SchemaNode] extends [S]
-    ? string extends S
-      ? false
-      : true
-    : false;
+export type IsWideSchema<S> =
+  string extends S
+    ? ExtendsStrict<unknown, S>
+    : ExtendsStrict<SchemaNode, S>;
